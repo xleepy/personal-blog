@@ -9,6 +9,7 @@ import Paint from "@/components/Paint";
 import RecentPostsExplorer, { type RecentPost } from "@/components/RecentPostsExplorer";
 import {
   desktopAppTitles,
+  desktopPageShortcuts,
   DesktopWindowsContext,
   type DesktopAppId,
   type DesktopWindowId,
@@ -24,9 +25,8 @@ type DesktopState = {
 
 export default function Desktop({ posts, children }: { posts: RecentPost[]; children: ReactNode }) {
   const pathname = usePathname().replace(/\/$/, "") || "/";
-  const pageTitle = pathname === "/about"
-    ? "About Me"
-    : posts.find((post) => `/${post.path}` === pathname)?.title;
+  const pageTitle = desktopPageShortcuts.find(({ href }) => href === pathname)?.title
+    ?? posts.find((post) => `/${post.path}` === pathname)?.title;
 
   const [desktop, setDesktop] = useState<DesktopState>(() => ({
     pathname,
@@ -89,15 +89,18 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
             <span aria-hidden="true" className="win98-folder-icon"><span /></span>
             <span className="win98-shortcut-label">Recent Posts</span>
           </button>
-          <Link
-            href="/about"
-            className="win98-desktop-shortcut"
-            aria-current={pathname === "/about" ? "page" : undefined}
-            onNavigate={() => restorePage("/about")}
-          >
-            <span aria-hidden="true" className="win98-computer-icon"><span /></span>
-            <span className="win98-shortcut-label">About Me</span>
-          </Link>
+          {desktopPageShortcuts.map(({ href, icon, title }) => (
+            <Link
+              key={href}
+              href={href}
+              className="win98-desktop-shortcut"
+              aria-current={pathname === href ? "page" : undefined}
+              onNavigate={() => restorePage(href)}
+            >
+              <span aria-hidden="true" className={`win98-${icon}-icon`}><span /></span>
+              <span className="win98-shortcut-label">{title}</span>
+            </Link>
+          ))}
         </div>
         {explorer && (
           <RecentPostsExplorer
@@ -114,7 +117,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
           <Paint onClose={() => closeWindow("paint")} />
         )}
       </main>
-      <Header tasks={tasks} onOpenAbout={() => restorePage("/about")} />
+      <Header tasks={tasks} onOpenPage={restorePage} />
     </DesktopWindowsContext>
   );
 }

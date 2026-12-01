@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AlertTriangle } from "react-feather";
 import Win98Clock from "@/components/Win98Clock";
 import {
+  desktopPageShortcuts,
   type DesktopAppId,
   type DesktopWindowId,
   useDesktopWindows,
@@ -15,10 +16,10 @@ const locationDisclaimer =
 
 type HeaderProps = {
   tasks: { id: DesktopWindowId; title: string }[];
-  onOpenAbout: () => void;
+  onOpenPage: (href: string) => void;
 };
 
-export default function Header({ tasks, onOpenAbout }: HeaderProps) {
+export default function Header({ tasks, onOpenPage }: HeaderProps) {
   const [isStartOpen, setIsStartOpen] = useState(false);
   const { activeWindowId, activateWindow, minimizeWindow } = useDesktopWindows();
 
@@ -37,13 +38,23 @@ export default function Header({ tasks, onOpenAbout }: HeaderProps) {
               <span aria-hidden="true" className="win98-menu-folder" />
               <span><strong>Recent Posts</strong><small>Browse the latest blog entries</small></span>
             </button>
-            <Link href="/about" role="menuitem" className="win98-start-menu-item" onNavigate={() => {
-              onOpenAbout();
-              setIsStartOpen(false);
-            }}>
-              <span aria-hidden="true" className="win98-menu-computer">▣</span>
-              <span><strong>About Me</strong><small>Open author information</small></span>
-            </Link>
+            {desktopPageShortcuts.map(({ href, icon, title, description }) => (
+              <Link
+                key={href}
+                href={href}
+                role="menuitem"
+                className="win98-start-menu-item"
+                onNavigate={() => {
+                  onOpenPage(href);
+                  setIsStartOpen(false);
+                }}
+              >
+                <span aria-hidden="true" className={`win98-menu-${icon}`}>
+                  {icon === "computer" && "▣"}
+                </span>
+                <span><strong>{title}</strong><small>{description}</small></span>
+              </Link>
+            ))}
             <div className="win98-start-menu-rule" />
             <button type="button" role="menuitem" className="win98-start-menu-item" onClick={() => openApp("minesweeper")}>
               <span aria-hidden="true" className="win98-menu-app-icon win98-menu-mine">✹</span>

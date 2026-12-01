@@ -8,6 +8,21 @@ export const desktopAppTitles = {
   paint: "Paint",
 };
 
+export const desktopPageShortcuts = [
+  {
+    href: "/projects",
+    title: "My Projects",
+    icon: "folder",
+    description: "Browse my project portfolio",
+  },
+  {
+    href: "/about",
+    title: "About Me",
+    icon: "computer",
+    description: "Open author information",
+  },
+] as const;
+
 export type DesktopAppId = keyof typeof desktopAppTitles;
 export type DesktopWindowId = DesktopAppId | "page";
 

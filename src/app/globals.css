@@ -794,7 +794,8 @@ a {
   display: flex;
   width: 342px;
   max-width: calc(100vw - 6px);
-  min-height: 390px;
+  min-height: min(390px, calc(100dvh - 46px));
+  max-height: calc(100dvh - 46px);
   padding: 3px;
   color: #000;
   background: var(--win98-face);
@@ -833,6 +834,7 @@ a {
   flex-direction: column;
   justify-content: flex-start;
   padding: 3px 2px;
+  overflow-y: auto;
 }
 
 .win98-start-menu-item {
@@ -1360,7 +1362,7 @@ a {
   }
 
   .win98-start-menu {
-    min-height: 370px;
+    min-height: min(370px, calc(100dvh - 46px));
   }
 
   .win98-minesweeper-window {
