@@ -29,6 +29,13 @@ Use the [Next.js best practices](docs/agent-guides/nextjs-best-practices.md) for
 - If tasks are already running in parallel across the same repository, use one worktree and branch per task to isolate edits and build outputs. Check the task's base and preserve edits in the original working tree.
 - Ask for clarification when project direction, architecture or feature scope depends on a material choice that the repository and task do not resolve.
 
+## Weather and scene reviews
+
+- Keep frame clocks, crossing decisions and traffic transitions in the city simulation. Let React Three Fiber components own mesh updates, visual transforms and resource lifetimes.
+- Name conditions for the decision they represent. Put shared rules in the module that owns the relevant state, such as traffic deciding when a car has completed a turn or the weather preview deciding which settings override live data.
+- Express precedence with ordered checks and use lookups for fixed values such as cloud shape parameters. Check combinations when the ordering differs by outcome, such as fog affecting grip while rain determines clothing.
+- Exercise the production frame step in scene tests. Check affected transitions at their boundaries, including a redraw during reduced motion, a resumed tab, or a crossing that becomes available.
+
 ## Commands
 
 | Command | Description |
