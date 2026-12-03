@@ -21,16 +21,17 @@ type Walk = {
   pace: number;
   rest: number;
   offset: number;
+  laneOffset: number;
 };
 
 export const PARK_WALKERS: readonly Walk[] = [
-  { path: 'park', start: -12, end: 9.8, pace: 0.59, rest: 2.1, offset: 19.2 },
-  { path: 'park', start: -10.6, end: 12.4, pace: 0.62, rest: 1.4, offset: 55.8 },
-  { path: 'entrance', start: 9.1, end: 22.4, pace: 0.54, rest: 2.7, offset: 7.1 },
-  { path: 'park', start: -12.7, end: 8.3, pace: 0.47, rest: 1.6, offset: 9.8 },
-  { path: 'garden', start: -11.2, end: 8.1, pace: 0.60, rest: 2.4, offset: 49.4 },
-  { path: 'park', start: -8.7, end: 12.8, pace: 0.67, rest: 1.4, offset: 16.8 },
-  { path: 'garden', start: -10.5, end: 9.9, pace: 0.53, rest: 2.6, offset: 18.6 },
+  { path: 'park', start: -12, end: 9.8, pace: 0.59, rest: 2.1, offset: 19.2, laneOffset: -0.36 },
+  { path: 'park', start: -10.6, end: 12.4, pace: 0.62, rest: 1.4, offset: 55.8, laneOffset: -0.12 },
+  { path: 'entrance', start: 9.1, end: 22.4, pace: 0.54, rest: 2.7, offset: 7.1, laneOffset: 0 },
+  { path: 'park', start: -12.7, end: 8.3, pace: 0.47, rest: 1.6, offset: 9.8, laneOffset: 0.36 },
+  { path: 'garden', start: -11.2, end: 8.1, pace: 0.60, rest: 2.4, offset: 49.4, laneOffset: -0.185 },
+  { path: 'park', start: -8.7, end: 12.8, pace: 0.67, rest: 1.4, offset: 16.8, laneOffset: 0.12 },
+  { path: 'garden', start: -10.5, end: 9.9, pace: 0.53, rest: 2.6, offset: 18.6, laneOffset: 0.185 },
 ];
 
 function parkPoint(path: Walk['path'], position: number, lateral: number) {
@@ -40,7 +41,7 @@ function parkPoint(path: Walk['path'], position: number, lateral: number) {
 }
 
 export function parkWalkerPose(walk: Walk, time: number) {
-  const { path, start, end, pace, rest, offset } = walk;
+  const { path, start, end, pace, rest, offset, laneOffset } = walk;
   const length = end - start;
   const duration = length / pace + WALK_RAMP;
   const leg = duration + rest;
@@ -51,9 +52,8 @@ export function parkWalkerPose(walk: Walk, time: number) {
   const movement = elapsed < duration ? walkSegment(length, pace, elapsed) : { distance: length, speed: 0 };
   const position = (returning ? end : start) + direction * movement.distance;
   const turn = MathUtils.smoothstep(elapsed, duration, leg);
-  const lateral = direction * Math.cos(turn * Math.PI) * 0.185;
-  const point = parkPoint(path, position, lateral);
-  const ahead = parkPoint(path, position + 0.04, lateral);
+  const point = parkPoint(path, position, laneOffset);
+  const ahead = parkPoint(path, position + 0.04, laneOffset);
   return {
     ...point,
     heading: Math.atan2(point.z - ahead.z, ahead.x - point.x) + Math.PI * (Number(returning) + turn),

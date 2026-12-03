@@ -9,7 +9,7 @@ const TURN_SPEED = 1.48;
 const ENTRY_CLEARANCE = CAR_CLEARANCE + 0.16;
 
 type TurningCar = { car: Car; distance: number };
-type LaneTraffic = {
+export type LaneTraffic = {
   street: SideStreet;
   cars: Car[];
   turning: TurningCar | null;

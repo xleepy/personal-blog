@@ -113,6 +113,44 @@ test('both side streets join their own lane and cars yield and recycle with lane
   }
 });
 
+test('daylight adds sidewalk walkers only when their crossing is available', () => {
+  const { getSidewalkActivity } = load('metropolis/sidewalkActivity.ts');
+  const { streetSignal } = load('metropolis/street.ts');
+  const { advanceCityTraffic, createCityTraffic } = load('metropolis/traffic.ts');
+  const delta = 1 / 24;
+  let time = 0;
+  let signalTime = 5;
+  let traffic = createCityTraffic();
+  let walkers = [];
+  function tick(daylight) {
+    time += delta;
+    signalTime += delta;
+    const activity = getSidewalkActivity({
+      previousWalkers: walkers, traffic, time, walkingRate: 1, grip: 1, daylight, parkActivity: 1,
+    });
+    walkers = activity.walkers;
+    traffic = advanceCityTraffic(traffic, {
+      signal: streetSignal(signalTime), delta, time: signalTime, grip: 1, daylight, crossingBusy: activity.crossingBusy,
+    });
+  }
+  const walkerIsVisible = (index) => walkers.some((walker) => walker.index === index);
+
+  for (let frame = 0; frame < 8870; frame++) tick(0);
+  const { street, turning } = traffic[0];
+  assert.ok(turning && turning.distance > street.crossing.yieldAt && turning.distance < street.crossing.clearAt);
+
+  for (let frame = 0; frame < 13; frame++) {
+    tick(1);
+    assert.ok(!walkerIsVisible(7), 'the new walker stays out of the committed turn');
+    assert.ok(walkerIsVisible(6) && walkerIsVisible(8), 'unaffected walkers can appear immediately');
+  }
+
+  for (let frame = 0; frame < 96 && traffic[0].turning?.distance < street.crossing.clearAt; frame++) tick(1);
+  tick(1);
+  assert.ok(traffic[0].turning?.distance >= street.crossing.clearAt);
+  assert.ok(walkerIsVisible(7), 'the walker appears after the car clears the crossing');
+});
+
 test('park walkers pause and turn around on their path', () => {
   const { WALK_RAMP } = load('metropolis/street.ts');
   const { PARK_WALKERS, parkPathDepth, parkWalkerPose } = load('metropolis/parkRoutes.ts');
@@ -121,9 +159,26 @@ test('park walkers pause and turn around on their path', () => {
   const waiting = parkWalkerPose(walk, arrives + walk.rest / 2);
   assert.equal(waiting.stride, 0);
   assert.equal(waiting.x, walk.end);
-  assert.ok(Math.abs(waiting.z - parkPathDepth(walk.end)) < 0.05);
+  assert.ok(Math.abs(waiting.z - parkPathDepth(walk.end) - walk.laneOffset) < 1e-8);
   const leaving = parkWalkerPose(walk, arrives + walk.rest + 0.5);
   assert.ok(leaving.stride > 0 && leaving.x < walk.end);
+  assert.ok(Math.abs(leaving.z - parkPathDepth(leaving.x) - walk.laneOffset) < 1e-8);
+});
+
+test('walkers sharing a park path stay apart through passing and reversals', () => {
+  const { PARK_WALKERS, parkPathDepth, gardenPathDepth, parkWalkerPose } = load('metropolis/parkRoutes.ts');
+  for (const [pathName, depth, halfWidth] of [['park', parkPathDepth, 0.51], ['garden', gardenPathDepth, 0.58]]) {
+    const walks = PARK_WALKERS.filter((walk) => walk.path === pathName);
+    for (let frame = 0; frame < 100 * 24; frame++) {
+      const poses = walks.map((walk) => parkWalkerPose(walk, frame / 24));
+      for (const [index, first] of poses.entries()) {
+        assert.ok(Math.abs(first.z - depth(first.x)) + 0.12 <= halfWidth, 'the walker stays on the pavement');
+        for (const second of poses.slice(index + 1)) {
+          assert.ok(Math.hypot(first.x - second.x, first.z - second.z) > 0.22, 'walkers keep their distance');
+        }
+      }
+    }
+  }
 });
 
 function createSkySimulation(t) {

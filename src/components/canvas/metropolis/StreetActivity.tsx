@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { BoxGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MathUtils, Object3D, SphereGeometry } from 'three';
 import type { Outfit } from './appearance';
 import { PARK_WALKERS, PARK_WALKWAY_Y, parkWalkerPose } from './parkRoutes';
-import { cityStreet, parkStreet, type SideStreet } from './sideStreet';
+import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
 import {
   CROSSING_X, LANE_OFFSET, SIDEWALK_OFFSET, STREET_Y, WALKERS,
-  carX, streetDepth, streetHeading, streetSignal, walkerPose, type Car,
+  carX, streetDepth, streetHeading, streetSignal, type Car,
 } from './street';
-import { advanceCityTraffic, createCityTraffic, sideStreetCrossingTime } from './traffic';
+import { advanceCityTraffic, createCityTraffic } from './traffic';
 
 type Position = [along: number, height: number, across: number];
 type Paint = string | Color;
@@ -175,6 +175,7 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
   const [paintParts] = useState(createPartPainter);
   const [lampPaint] = useState(() => new Color());
   const movement = useRef({ traffic: createCityTraffic(), seconds: 5, walkingSeconds: 0 });
+  const sidewalkWalkers = useRef<SidewalkWalker[]>([]);
 
   useEffect(() => () => {
     geometry.dispose();
@@ -195,25 +196,14 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
     motion.seconds += step;
     motion.walkingSeconds += step * walkingRate;
     const signal = streetSignal(motion.seconds);
-    const sidewalkCount = Math.round(WALKERS.length * MathUtils.lerp(0.65, 1, daylight) * MathUtils.lerp(0.90, 1, parkActivity));
-    const walkers = WALKERS.slice(0, sidewalkCount).map((walker) => ({ walker, pose: walkerPose(walker, motion.walkingSeconds) }));
+    const { walkers, crossingBusy } = getSidewalkActivity({
+      previousWalkers: sidewalkWalkers.current, traffic: motion.traffic, time: motion.walkingSeconds,
+      walkingRate, grip, daylight, parkActivity,
+    });
+    sidewalkWalkers.current = walkers;
     if (step > 0) {
-      function crossingIsBusy(street: SideStreet) {
-        const crossingRadius = 1.12;
-        const deadline = motion.walkingSeconds + sideStreetCrossingTime(street, grip) * walkingRate;
-        return walkers.some(({ walker, pose }) => {
-          if (walker.sidewalk !== street.direction) return false;
-          const from = (pose.x - street.crossing.x) * walker.direction;
-          if (Math.abs(from) <= crossingRadius) return true;
-          if (from > 0) return false;
-          const upcoming = walkerPose(walker, deadline);
-          return (upcoming.x - street.crossing.x) * walker.direction >= -crossingRadius;
-        });
-      }
-
       motion.traffic = advanceCityTraffic(motion.traffic, {
-        signal, delta: step, time: motion.seconds, grip, daylight,
-        crossingBusy: { 1: crossingIsBusy(parkStreet), [-1]: crossingIsBusy(cityStreet) },
+        signal, delta: step, time: motion.seconds, grip, daylight, crossingBusy,
       });
     }
 
@@ -239,7 +229,7 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
         phase: pose.phase, stride: reducedMotion ? 0 : pose.stride, index, outfit, umbrella,
       });
     };
-    for (const [index, { walker, pose }] of walkers.entries()) {
+    for (const { index, walker, pose } of walkers) {
       const z = streetDepth(pose.x) + walker.sidewalk * SIDEWALK_OFFSET + walker.direction * WALKING_LANE_OFFSET;
       const heading = streetHeading(pose.x, walker.direction);
       pedestrian({ x: pose.x, z, heading, height: STREET_Y + 0.034 }, pose, index);
