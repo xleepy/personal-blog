@@ -1,13 +1,15 @@
 import type { Color } from 'three';
 import type { AddPart } from './actorPainter';
 import type { Bus, Car, Vehicle } from './traffic';
-import { BUS_HALF_LENGTH, BUS_STOP, BUS_WIDTH } from './transit';
+import { BUS_DOOR, BUS_HALF_LENGTH, BUS_WIDTH } from './transit';
 
 const CAR_PAINT = ['#68878d', '#a16b62', '#aab4ba', '#747b9c', '#9d8d72', '#59747b'];
 const TURN_SIGNAL_PAINT = '#ffb452';
+const DOOR_REAR_X = BUS_DOOR.along - BUS_DOOR.width / 2;
+const DOOR_FRONT_X = BUS_DOOR.along + BUS_DOOR.width / 2;
 
 export const CAR_PARTS = 13;
-export const BUS_PARTS = 27;
+export const BUS_PARTS = 31;
 
 function drawCar(part: AddPart, car: Car, headlamps: number, lampPaint: Color, indicating = false) {
   const van = car.paint === 2;
@@ -33,27 +35,46 @@ function drawCar(part: AddPart, car: Car, headlamps: number, lampPaint: Color, i
   }
 }
 
+function drawBusLayer(part: AddPart, { length, base, top, color }: {
+  length: number;
+  base: number;
+  top: number;
+  color: string;
+}) {
+  const y = (base + top) / 2;
+  const height = top - base;
+  const innerWidth = BUS_WIDTH - BUS_DOOR.recess;
+  part([0, y, -BUS_DOOR.recess / 2], [length, height, innerWidth], color);
+
+  const across = (BUS_WIDTH - BUS_DOOR.recess) / 2;
+  for (const [from, to] of [[-length / 2, DOOR_REAR_X], [DOOR_FRONT_X, length / 2]]) {
+    part([(from + to) / 2, y, across], [to - from, height, BUS_DOOR.recess], color);
+  }
+}
+
 function drawBus(part: AddPart, bus: Bus, headlamps: number, lampPaint: Color) {
   const halfWidth = BUS_WIDTH / 2;
   const length = BUS_HALF_LENGTH * 2 - 0.036;
   const teal = '#428c85';
   const cream = '#e4dac1';
   const glass = '#354e61';
-  part([0, 0.11, 0], [length - 0.14, 0.12, BUS_WIDTH - 0.06], '#384752');
-  part([0, 0.30, 0], [length, 0.34, BUS_WIDTH], teal);
-  part([0, 0.47, 0], [length - 0.04, 0.17, BUS_WIDTH - 0.016], cream);
-  part([-0.07, 0.565, 0], [length - 0.22, 0.055, BUS_WIDTH - 0.063], cream);
-  part([length / 2 - 0.005, 0.442, 0], [0.023, 0.134, BUS_WIDTH - 0.095], glass);
-  part([length / 2 - 0.025, 0.532, 0], [0.017, 0.040, 0.29], '#ffd481', 0, true);
-  part([-length / 2 + 0.005, 0.445, 0], [0.021, 0.104, 0.46], glass);
+  part([0, BUS_DOOR.sill - 0.05, 0], [length - 0.14, 0.10, BUS_WIDTH - 0.06], '#384752');
+  drawBusLayer(part, { length, base: BUS_DOOR.sill, top: 0.47, color: teal });
+  drawBusLayer(part, { length, base: 0.47, top: BUS_DOOR.header, color: cream });
+  part([0, BUS_DOOR.header + 0.028, 0], [length - 0.064, 0.056, BUS_WIDTH - 0.025], cream);
+  part([length / 2 - 0.005, 0.585, 0], [0.023, 0.192, BUS_WIDTH - 0.095], glass);
+  part([length / 2 - 0.019, 0.707, 0], [0.031, 0.040, 0.29], '#ffd481', 0, true);
+  part([-length / 2 + 0.005, 0.590, 0], [0.021, 0.163, 0.46], glass);
 
   for (const side of [-1, 1]) {
     const across = side * halfWidth;
-    part([-0.13, 0.447, across], [1.86, 0.126, 0.018], glass);
+    const windowFrom = -1.06;
+    const windowTo = side === 1 ? DOOR_REAR_X - 0.039 : 0.83;
+    part([(windowFrom + windowTo) / 2, 0.59, across], [windowTo - windowFrom, 0.176, 0.018], glass);
     for (const pillar of [-0.62, -0.12, 0.39]) {
-      part([pillar, 0.447, across], [0.032, 0.128, 0.025], cream);
+      part([pillar, 0.59, across], [0.032, 0.176, 0.025], cream);
     }
-    for (const axle of [-0.81, 0.75]) {
+    for (const axle of [-0.81, DOOR_REAR_X - 0.13]) {
       part([axle, 0.101, side * (halfWidth - 0.029)], [0.215, 0.202, 0.081], '#252f39');
     }
     part([length / 2 + 0.008, 0.23, side * 0.23], [0.017, 0.055, 0.122], lampPaint, 0, headlamps > 0.2);
@@ -61,13 +82,16 @@ function drawBus(part: AddPart, bus: Bus, headlamps: number, lampPaint: Color) {
       bus.braking ? '#ff725c' : '#9d5a58', 0, bus.braking || headlamps > 0.4);
   }
 
-  const door = BUS_STOP.doorOffset;
-  const panelOffset = bus.visit.phase === 'stopped' ? 0.15 : 0.079;
-  part([door, 0.328, halfWidth + 0.009], [0.37, 0.384, 0.022], '#26343d');
+  const doorHeight = BUS_DOOR.header - BUS_DOOR.sill;
+  const doorY = (BUS_DOOR.header + BUS_DOOR.sill) / 2;
+  const panelWidth = BUS_DOOR.width / 2 - 0.012;
+  const openOffset = (BUS_DOOR.width + panelWidth) / 2 + 0.006;
+  const panelOffset = bus.visit.phase === 'stopped' ? openOffset : BUS_DOOR.width / 4;
+  part([BUS_DOOR.along, doorY, halfWidth - BUS_DOOR.recess + 0.004], [BUS_DOOR.width, doorHeight, 0.012], '#28363f');
   for (const side of [-1, 1]) {
-    part([door + side * panelOffset, 0.345, halfWidth + 0.022], [0.126, 0.334, 0.017], '#5f7c83');
+    part([BUS_DOOR.along + side * panelOffset, doorY, halfWidth + 0.019], [panelWidth, doorHeight - 0.018, 0.020], '#5f7c83');
   }
-  part([door, 0.146, halfWidth - 0.003], [0.32, 0.037, 0.11], '#b6a36f');
+  part([BUS_DOOR.along, BUS_DOOR.sill - 0.013, halfWidth - BUS_DOOR.recess / 2], [BUS_DOOR.width, 0.030, BUS_DOOR.recess], '#b6a36f');
 }
 
 export function drawVehicle(part: AddPart, vehicle: Vehicle, headlamps: number, lampPaint: Color, indicating = false) {

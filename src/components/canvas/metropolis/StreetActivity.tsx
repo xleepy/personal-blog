@@ -6,10 +6,10 @@ import type { Outfit } from './appearance';
 import { PARK_WALKERS, PARK_WALKWAY_Y, parkWalkerPose } from './parkRoutes';
 import { boulevardWalkingHeight } from './sideStreet';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
-import { CROSSING_X, LANE_OFFSET, SIDEWALK_OFFSET, STREET_Y, WALKERS, streetDepth, streetHeading } from './street';
+import { CROSSING_X, STREET_Y, WALKERS, boulevardVehiclePose, streetDepth, streetHeading } from './street';
 import { advanceStreetSimulation, createStreetSimulation, type StreetSimulation } from './streetSimulation';
 import { CITY_VEHICLE_COUNT, getCarOnSideStreet, vehicleX } from './traffic';
-import { BUS_STOP_PASSENGERS } from './transit';
+import { BUS_STOP_PASSENGER_COUNT } from './transit';
 import { BUS_PARTS, CAR_PARTS, drawVehicle } from './vehicleModels';
 
 const CLOTHES: Record<Outfit, readonly string[]> = {
@@ -28,10 +28,9 @@ const SIGNAL_BULB = {
   amber: { offset: 0, paint: '#efb678' },
   red: { offset: 0.045, paint: '#e66c64' },
 };
-const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + BUS_STOP_PASSENGERS.length;
+const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + BUS_STOP_PASSENGER_COUNT;
 const WALKER_PARTS = 14;
 const MAX_PARTS = (CITY_VEHICLE_COUNT - 1) * CAR_PARTS + BUS_PARTS + MAX_PEDESTRIANS * WALKER_PARTS + 6;
-const WALKING_LANE_OFFSET = 0.18;
 
 function createUmbrellaGeometry() {
   const geometry = new SphereGeometry(0.5, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -150,10 +149,8 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
     for (const lane of frame.traffic) {
       const { vehicles, turnId } = lane;
       for (const vehicle of vehicles) {
-        const x = vehicleX(vehicle);
-        const heading = streetHeading(x, vehicle.direction);
-        const z = streetDepth(x) + vehicle.direction * LANE_OFFSET;
-        drawVehicle(place({ x, z, heading, height: STREET_Y }), vehicle, headlamps, lampPaint, blink && vehicle.id === turnId);
+        const pose = boulevardVehiclePose(vehicleX(vehicle), vehicle.direction);
+        drawVehicle(place(pose), vehicle, headlamps, lampPaint, blink && vehicle.id === turnId);
       }
       const sideStreetCar = getCarOnSideStreet(lane);
       if (sideStreetCar) {
@@ -162,14 +159,16 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
       }
     }
 
-    const pedestrian = (actor: Actor, pose: { phase: number; stride: number }, index: number) => {
-      const umbrella = index % 3 !== 1 ? canopies?.place(actor) : undefined;
+    const pedestrian = (
+      actor: Actor, pose: { phase: number; stride: number }, index: number, { carryUmbrella = true } = {},
+    ) => {
+      const umbrella = carryUmbrella && index % 3 !== 1 ? canopies?.place(actor) : undefined;
       drawWalker(place(actor), {
         phase: pose.phase, stride: reducedMotion ? 0 : pose.stride, index, outfit, umbrella,
       });
     };
-    for (const { index, walker, pose } of frame.sidewalkWalkers) {
-      const z = streetDepth(pose.x) + walker.sidewalk * SIDEWALK_OFFSET + walker.direction * WALKING_LANE_OFFSET;
+    for (const { index, walker, pose, sidewalkOffset } of frame.sidewalkWalkers) {
+      const z = streetDepth(pose.x) + sidewalkOffset;
       const heading = streetHeading(pose.x, walker.direction);
       pedestrian({ x: pose.x, z, heading, height: boulevardWalkingHeight(pose.x) }, pose, index);
     }
@@ -182,8 +181,8 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
       const pose = sideStreetWalkerPose(SIDE_STREET_WALKS[index], frame.walkingSeconds);
       pedestrian(pose, pose, sideStreetIndex + index);
     }
-    for (const [index, pose] of BUS_STOP_PASSENGERS.entries()) {
-      pedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + index);
+    for (const { index, pose } of frame.busStopPassengers) {
+      pedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + index, { carryUmbrella: false });
     }
 
     const { offset, paint } = SIGNAL_BULB[frame.signal];

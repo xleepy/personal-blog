@@ -1,8 +1,10 @@
 import { MathUtils } from 'three';
-import { WALKERS, walkerPose, type Direction } from './street';
+import { SIDEWALK_OFFSET, WALKERS, walkerPose, type Direction } from './street';
 import type { SidewalkCrossing } from './traffic';
+import { BUS_STOP, busStopPassingOffset } from './transit';
 
 const CROSSING_RADIUS = 1.12;
+const WALKING_LANE_OFFSET = 0.18;
 
 type Walker = (typeof WALKERS)[number];
 
@@ -10,6 +12,7 @@ export type SidewalkWalker = {
   index: number;
   walker: Walker;
   pose: ReturnType<typeof walkerPose>;
+  sidewalkOffset: number;
 };
 
 function reachesCrossing(walker: Walker, position: number, crossingX: number, deadline: number) {
@@ -44,7 +47,10 @@ export function getSidewalkActivity({ previousWalkers, crossings, time, walkingR
       if (newWalkerMustWait) continue;
       crossingBusy[walker.sidewalk] = true;
     }
-    walkers.push({ index, walker, pose });
+    const walksBesideQueue = walker.sidewalk === BUS_STOP.direction && walker.direction !== BUS_STOP.direction;
+    const passingRoom = walksBesideQueue ? BUS_STOP.direction * busStopPassingOffset(pose.x) : 0;
+    const sidewalkOffset = walker.sidewalk * SIDEWALK_OFFSET + walker.direction * WALKING_LANE_OFFSET + passingRoom;
+    walkers.push({ index, walker, pose, sidewalkOffset });
   }
   return { walkers, crossingBusy };
 }

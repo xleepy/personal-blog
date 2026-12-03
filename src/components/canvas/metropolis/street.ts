@@ -29,6 +29,13 @@ export function streetHeading(x: number, direction: Direction) {
   return Math.atan2(-direction * streetSlope(x), direction);
 }
 
+export function boulevardVehiclePose(x: number, direction: Direction) {
+  return {
+    x, z: streetDepth(x) + direction * LANE_OFFSET,
+    heading: streetHeading(x, direction), height: STREET_Y,
+  };
+}
+
 export function streetSignal(time: number): Signal {
   const phase = time % 19;
   if (phase < 8) return 'green';

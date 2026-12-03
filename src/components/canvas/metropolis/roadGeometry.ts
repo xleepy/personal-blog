@@ -9,6 +9,7 @@ import {
   STREET_HALF_WIDTH, STREET_Y, streetDepth,
 } from './street';
 import { BUS_STOP } from './transit';
+import { buildBench } from './streetFurniture';
 
 const ASPHALT = new Color('#465360');
 const ROAD_MARKING = new Color('#acb5bd');
@@ -133,11 +134,7 @@ function buildBusStop(body: MeshBuilder) {
 
   const benchX = x - 2.30;
   const benchZ = streetDepth(benchX) + 2.68;
-  body.box(benchX, SIDEWALK_Y + 0.22, benchZ, 1.28, 0.042, 0.20, STOP_BLUE);
-  body.box(benchX, SIDEWALK_Y + 0.27, benchZ + 0.10, 1.28, 0.20, 0.04, STOP_BLUE);
-  for (const along of [-0.50, 0.50]) {
-    body.box(benchX + along, SIDEWALK_Y, benchZ, 0.057, 0.22, 0.15, LAMP_POST);
-  }
+  buildBench(body, { position: [benchX, SIDEWALK_Y, benchZ], backDirection: 1, seat: STOP_BLUE, supports: LAMP_POST });
   boulevardStrip(body, x - 2.13, x + 0.73, { near: 1.13, far: 1.07, height: SIDEWALK_Y + 0.002, color: STOP_MARKING });
 }
 

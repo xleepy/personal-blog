@@ -1,7 +1,7 @@
 import { MathUtils } from 'three';
 import { cityStreet, parkStreet, type SideStreet } from './sideStreet';
 import { CROSSING_X, LONGEST_CAR_HALF_LENGTH, STREET_END, STREET_LENGTH, type Direction, type Signal } from './street';
-import { BUS_HALF_LENGTH, BUS_STOP, BUS_STOP_DISTANCE } from './transit';
+import { BUS_HALF_LENGTH, BUS_STOP, BUS_STOP_DISTANCE, type BusVisit } from './transit';
 
 export const CAR_CLEARANCE = 1.65;
 const APPROACH_DISTANCE = 4.7;
@@ -26,7 +26,6 @@ type MovingVehicle = {
 };
 
 export type Car = MovingVehicle & { kind: 'car'; paint: number };
-type BusVisit = { phase: 'approaching' } | { phase: 'stopped'; departAt: number } | { phase: 'departed' };
 export type Bus = MovingVehicle & { kind: 'bus'; visit: BusVisit };
 export type Vehicle = Car | Bus;
 
@@ -61,7 +60,7 @@ function createBoulevardVehicles(direction: Direction, laneIndex: number): Vehic
     if (position === 'bus') {
       return {
         kind: 'bus', id, direction, distance: BUS_STOP_DISTANCE - 2.9,
-        speed: 2.05, cruiseSpeed: 2.5, braking: false, visit: { phase: 'approaching' },
+        speed: 2.05, cruiseSpeed: 2.5, braking: false, visit: { phase: 'approaching', loopStartedAt: null },
       };
     }
 
@@ -140,7 +139,7 @@ function distanceToBusStop(bus: Bus, time: number) {
 }
 
 function updateBusVisit(bus: Bus, time: number, wrapped: boolean): Bus {
-  if (wrapped) return { ...bus, visit: { phase: 'approaching' } };
+  if (wrapped) return { ...bus, visit: { phase: 'approaching', loopStartedAt: time } };
   if (bus.visit.phase === 'approaching' && bus.distance >= BUS_STOP_DISTANCE - DISTANCE_EPSILON) {
     return {
       ...bus, distance: BUS_STOP_DISTANCE, speed: 0, braking: true,

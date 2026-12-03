@@ -204,10 +204,11 @@ test('the longest turning car stays in the opening as it leaves the boulevard', 
   }
 });
 
-test('the bus stops at the platform, holds during reduced motion and starts a new trip after wrapping', () => {
+test('passengers board in order, keep their place during reduced motion and refill for the next bus visit', () => {
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const { vehicleX } = load('metropolis/traffic.ts');
-  const { BUS_STOP, BUS_STOP_DISTANCE } = load('metropolis/transit.ts');
+  const { SIDEWALK_Y, boulevardVehiclePose, streetDepth } = load('metropolis/street.ts');
+  const { BUS_DOOR, BUS_STOP, BUS_STOP_DISTANCE, BUS_WIDTH } = load('metropolis/transit.ts');
   const busIn = (frame) => frame.traffic[0].vehicles.find(({ kind }) => kind === 'bus');
   for (const { fps, grip } of [{ fps: 12, grip: 0.66 }, { fps: 24, grip: 1 }]) {
     let frame = createStreetSimulation();
@@ -215,37 +216,112 @@ test('the bus stops at the platform, holds during reduced motion and starts a ne
     let arrivals = 0;
     let departures = 0;
     let wraps = 0;
+    let order = [];
+    let pausedMidBoarding = false;
+    const refilling = new Set();
+    const steppedThroughDoor = new Set();
     for (let tick = 0; tick < fps * 220 && departures < 2; tick++) {
       const previous = busIn(frame);
+      const previousPassengers = frame.busStopPassengers;
       frame = advanceStreetSimulation(frame, settings);
       const bus = busIn(frame);
+      const passengers = frame.busStopPassengers;
       assert.equal(bus.id, previous.id);
       assert.notEqual(frame.traffic[0].turnId, bus.id);
+      for (const { pose } of passengers) {
+        for (const walker of frame.sidewalkWalkers.filter(({ walker }) => walker.sidewalk === BUS_STOP.direction)) {
+          const x = walker.pose.x;
+          const z = streetDepth(x) + walker.sidewalkOffset;
+          assert.ok(Math.hypot(pose.x - x, pose.z - z) > 0.22, 'passing pedestrians have room beside the queue');
+        }
+      }
       if (bus.visit.phase === 'stopped') {
         assert.equal(bus.distance, BUS_STOP_DISTANCE);
-        assert.ok(Math.abs(vehicleX(bus) + BUS_STOP.doorOffset - BUS_STOP.x) < 1e-8);
+        assert.ok(Math.abs(vehicleX(bus) + BUS_DOOR.along - BUS_STOP.x) < 1e-8);
         assert.equal(bus.speed, 0);
         assert.equal(bus.braking, true);
         if (previous.visit.phase !== 'stopped') {
           arrivals++;
           assert.equal(bus.visit.departAt, frame.trafficSeconds + BUS_STOP.dwellSeconds);
-          const paused = advanceStreetSimulation(frame, { ...settings, delta: 60, reducedMotion: true });
-          assert.equal(paused.trafficSeconds, frame.trafficSeconds);
-          assert.equal(busIn(paused), bus);
+          assert.equal(passengers.length, 3);
+          order = [3];
+          steppedThroughDoor.clear();
+        }
+        const parked = boulevardVehiclePose(vehicleX(bus), bus.direction);
+        const cos = Math.cos(parked.heading);
+        const sin = Math.sin(parked.heading);
+        for (const { index, pose } of passengers) {
+          if (pose.height <= SIDEWALK_Y + 0.008) continue;
+          const dx = pose.x - parked.x;
+          const dz = pose.z - parked.z;
+          assert.ok(Math.abs(dx * cos - dz * sin - BUS_DOOR.along) < 1e-8);
+          assert.ok(pose.height <= parked.height + BUS_DOOR.sill);
+          steppedThroughDoor.add(index);
+          if (!pausedMidBoarding && pose.stride > 0) {
+            const paused = advanceStreetSimulation(frame, { ...settings, delta: 60, reducedMotion: true, grip: 0.57 });
+            assert.equal(paused.trafficSeconds, frame.trafficSeconds);
+            assert.equal(busIn(paused), bus);
+            assert.deepEqual(paused.busStopPassengers, passengers);
+            pausedMidBoarding = true;
+          }
+        }
+        const expectedIndices = Array.from({ length: passengers.length }, (_, i) => 3 - passengers.length + i);
+        assert.deepEqual(Array.from(passengers, ({ index }) => index), expectedIndices);
+        if (order.at(-1) !== passengers.length) {
+          order.push(passengers.length);
+          const boarded = previousPassengers[0];
+          const dx = boarded.pose.x - parked.x;
+          const dz = boarded.pose.z - parked.z;
+          assert.ok(dx * sin + dz * cos < BUS_WIDTH / 2 - BUS_DOOR.recess,
+            'a passenger disappears only after reaching behind the door recess');
+          if (passengers.length === 0) assert.ok(bus.visit.departAt - frame.trafficSeconds > 0.4);
         }
       } else if (previous.visit.phase === 'stopped') {
         assert.equal(bus.visit.phase, 'departed');
         assert.ok(frame.trafficSeconds >= previous.visit.departAt);
+        assert.deepEqual(order, [3, 2, 1, 0]);
+        assert.equal(steppedThroughDoor.size, 3);
         departures++;
       }
+      if (bus.visit.phase === 'departed') assert.equal(passengers.length, 0);
       if (bus.distance < previous.distance) {
         wraps++;
         assert.equal(bus.visit.phase, 'approaching');
+        assert.equal(passengers.length, 0);
       }
+      if (wraps && bus.visit.phase === 'approaching') refilling.add(passengers.length);
     }
     assert.equal(arrivals, 2);
     assert.equal(departures, 2);
     assert.equal(wraps, 1);
+    assert.ok(pausedMidBoarding);
+    assert.deepEqual([...refilling], [0, 1, 2, 3]);
+  }
+});
+
+test('the drawn bus has clearance through the open doorway above the boarding step', () => {
+  const { createCityTraffic } = load('metropolis/traffic.ts');
+  const { BUS_DOOR, BUS_WIDTH } = load('metropolis/transit.ts');
+  const { BUS_PARTS, drawVehicle } = load('metropolis/vehicleModels.ts');
+  const bus = createCityTraffic()[0].vehicles.find(({ kind }) => kind === 'bus');
+  const partsFor = (visit) => {
+    const parts = [];
+    drawVehicle((center, size) => parts.push({ center, size }), { ...bus, visit }, 0, new THREE.Color('white'));
+    assert.equal(parts.length, BUS_PARTS);
+    return parts;
+  };
+  const open = partsFor({ phase: 'stopped', departAt: 12 });
+  const closed = partsFor({ phase: 'departed' });
+  const contains = (parts, point) => parts.some(({ center, size }) => (
+    point.every((coordinate, axis) => Math.abs(coordinate - center[axis]) < size[axis] / 2)
+  ));
+  for (const along of [-0.11, 0.11]) {
+    const doorX = BUS_DOOR.along + along;
+    for (const y of [BUS_DOOR.sill + 0.04, BUS_DOOR.header - 0.04]) {
+      assert.ok(!contains(open, [doorX, y, BUS_WIDTH / 2 - 0.03]), 'the body leaves an actual recess for boarding');
+      assert.ok(!contains(open, [doorX, y, BUS_WIDTH / 2 + 0.019]));
+      assert.ok(contains(closed, [doorX, y, BUS_WIDTH / 2 + 0.019]));
+    }
   }
 });
 
@@ -428,7 +504,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   });
   step(null, 1 / 24);
   assert.ok(actors.count > 420, 'parts written: ' + actors.count + ', canopies: ' + umbrellas.count);
-  assert.equal(umbrellas.count, 17);
+  assert.equal(umbrellas.count, 15, 'the curb queue wears raincoats');
 });
 
 function createSkySimulation(t) {

@@ -4,6 +4,7 @@ import { SIDE_STREET_WALKS } from './sideStreetWalkers';
 import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
 import { streetSignal, type Signal } from './street';
 import { advanceCityTraffic, createCityTraffic, getSidewalkCrossings, type LaneTraffic } from './traffic';
+import { BUS_STOP, getBusStopPassengers, type BusStopPassenger } from './transit';
 
 const INITIAL_TRAFFIC_SECONDS = 5;
 const MAX_FRAME_SECONDS = 0.10;
@@ -15,6 +16,7 @@ export type StreetSimulation = {
   sidewalkWalkers: readonly SidewalkWalker[];
   parkWalkerCount: number;
   sideStreetWalkerCount: number;
+  busStopPassengers: readonly BusStopPassenger[];
   signal: Signal;
 };
 
@@ -26,6 +28,7 @@ export function createStreetSimulation(): StreetSimulation {
     sidewalkWalkers: [],
     parkWalkerCount: 0,
     sideStreetWalkerCount: 0,
+    busStopPassengers: [],
     signal: streetSignal(INITIAL_TRAFFIC_SECONDS),
   };
 }
@@ -56,8 +59,11 @@ export function advanceStreetSimulation(previous: StreetSimulation, { delta, red
   const traffic = step > 0
     ? advanceCityTraffic(previous.traffic, { signal, delta: step, time: trafficSeconds, grip, daylight, crossingBusy })
     : previous.traffic;
+  const stopLane = traffic.find(({ street }) => street.direction === BUS_STOP.direction);
+  const bus = stopLane?.vehicles.find((vehicle) => vehicle.kind === 'bus');
+  const busStopPassengers = bus ? getBusStopPassengers(bus.visit, trafficSeconds) : [];
   const parkWalkerCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
   const streetActivity = MathUtils.lerp(0.62, 1, daylight) * MathUtils.lerp(0.78, 1, parkActivity);
   const sideStreetWalkerCount = Math.round(SIDE_STREET_WALKS.length * streetActivity);
-  return { trafficSeconds, walkingSeconds, traffic, sidewalkWalkers, parkWalkerCount, sideStreetWalkerCount, signal };
+  return { trafficSeconds, walkingSeconds, traffic, sidewalkWalkers, parkWalkerCount, sideStreetWalkerCount, busStopPassengers, signal };
 }

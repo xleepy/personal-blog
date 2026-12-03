@@ -3,6 +3,7 @@ import type { MeshBuilder, Point } from './meshBuilder';
 import { PARK_WALKWAY_Y, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
 import { isNearSideStreet } from './sideStreet';
 import { streetDepth } from './street';
+import { buildBench } from './streetFurniture';
 
 const FAR_RIDGE: readonly Point[] = [
   [-100, 1, -48], [-70, 2.0, -49], [-55, 3.7, -47], [-44, 4.2, -46], [-34, 3.6, -45],
@@ -104,14 +105,6 @@ function buildTree(body: MeshBuilder, snow: MeshBuilder, x: number, z: number, h
   }
 }
 
-function buildBench(body: MeshBuilder, x: number, z: number) {
-  body.box(x, 0.105, z, 0.67, 0.045, 0.205, TIMBER);
-  body.box(x, 0.168, z - 0.093, 0.67, 0.105, 0.033, TIMBER);
-  for (const leg of [-0.245, 0.245]) {
-    body.box(x + leg, PARK_Y, z, 0.043, 0.112, 0.17, METAL);
-  }
-}
-
 function buildPathLight(body: MeshBuilder, lights: MeshBuilder, x: number, z: number) {
   body.box(x, PARK_Y, z, 0.038, 0.56, 0.038, METAL);
   body.box(x, 0.56, z, 0.13, 0.032, 0.13, METAL);
@@ -151,14 +144,16 @@ export function buildPark(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuil
 
   for (const x of [-21, -14.9, -8.7, 0.4, 6.8, 12.3]) {
     const z = parkPathDepth(x) + 0.83;
-    if (!isNearSideStreet(x, z, 0.42)) buildBench(body, x, z);
+    if (!isNearSideStreet(x, z, 0.42)) {
+      buildBench(body, { position: [x, PARK_Y, z], backDirection: -1, seat: TIMBER, supports: METAL });
+    }
   }
   for (const x of [-31, -23.8, -16.7, -11.0, -6.8, -0.5, 4.8, 10.8, 17.8, 23.8]) {
     const z = parkPathDepth(x) - 0.72;
     if (!isNearSideStreet(x, z, 0.11)) buildPathLight(body, lights, x, z);
   }
   for (const x of [-6.1, 2.9]) {
-    buildBench(body, x, gardenPathDepth(x) + 0.87);
+    buildBench(body, { position: [x, PARK_Y, gardenPathDepth(x) + 0.87], backDirection: -1, seat: TIMBER, supports: METAL });
   }
   for (const x of [-11.4, -5.3, 3.7, 10.6]) {
     buildPathLight(body, lights, x, gardenPathDepth(x) - 0.78);
