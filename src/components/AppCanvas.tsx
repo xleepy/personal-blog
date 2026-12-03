@@ -12,6 +12,7 @@ import {
 } from './canvas';
 import { getAtmosphere } from './canvas/atmosphere';
 import { DEFAULT_DEBUG_SETTINGS, getDebugTime, getDebugWeather, isWeatherDebugActive } from './canvas/debug';
+import { Metropolis } from './canvas/Metropolis';
 import { blendColor } from './canvas/utils';
 import { WeatherCanvas } from './canvas/WeatherCanvas';
 
@@ -89,6 +90,7 @@ export const AppCanvas = () => {
             <SceneBackground timeVisuals={timeVisuals} visuals={visuals} />
             <Sky windSpeed={weather?.windSpeed} windDirection={weather?.windDirection} visuals={visuals}
               sky={sky} reducedMotion={reducedMotion} />
+            <Metropolis sky={sky} visuals={visuals} weather={weather} reducedMotion={reducedMotion} />
             <Rain intensity={visuals.rainIntensity} precipitation={visuals.precipitation}
               windSpeed={weather?.windSpeed} windDirection={weather?.windDirection} reducedMotion={reducedMotion} />
             <Lightning active={!reducedMotion && weather?.condition === 'thunderstorm'} />

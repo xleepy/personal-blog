@@ -15,9 +15,116 @@ function load(name, overrides = {}) {
   }).outputText;
   const exports = {};
   vm.runInNewContext(source, { exports, require: (id) => overrides[id]
-    ?? (id.startsWith('./') ? load(`${id.slice(2)}.ts`, overrides) : require(id)) }, { filename });
+    ?? (id.startsWith('.') ? load(path.join(path.dirname(name), `${id}.ts`), overrides) : require(id)) }, { filename });
   return exports;
 }
+
+test('city outfits and ground snow follow forecasts and the local winter', () => {
+  const { getCityAppearance } = load('metropolis/appearance.ts');
+  const preview = (overrides = {}) => getCityAppearance({
+    month: 11, latitude: 50, temperature: 0, condition: 'clear', precipitation: 'none', ...overrides,
+  });
+  assert.equal(preview().snowCover, true);
+  assert.equal(preview().holidaySeason, true);
+  assert.equal(preview().outfit, 'coat');
+  assert.equal(preview({ month: 1 }).holidaySeason, false);
+  assert.equal(preview({ temperature: 0.1 }).snowCover, false);
+  assert.equal(preview({ temperature: undefined }).snowCover, false);
+  assert.equal(preview({ latitude: -34 }).snowCover, false);
+  assert.equal(preview({ latitude: -34, month: 6 }).snowCover, true);
+  const rain = preview({ condition: 'rain', precipitation: 'rain' });
+  assert.equal(rain.outfit, 'raincoat');
+  assert.equal(rain.snowCover, false);
+  assert.equal(rain.grip, 0.78);
+  const snow = preview({ month: 2, condition: 'snow', precipitation: 'snow' });
+  assert.equal(snow.snowCover, true);
+  assert.equal(snow.grip, 0.66);
+});
+
+test('both side streets join their own lane and cars yield and recycle with lane clearance', () => {
+  const street = load('metropolis/street.ts');
+  const { advanceCityTraffic, createCityTraffic } = load('metropolis/traffic.ts');
+
+  for (const { street: branch } of createCityTraffic()) {
+    const { direction, startX, poseAt, length, crossing } = branch;
+    const start = poseAt(0);
+    const end = poseAt(length);
+    const expectedHeading = street.streetHeading(startX, direction);
+    assert.equal(start.x, startX);
+    assert.equal(start.z, street.streetDepth(start.x) + direction * street.LANE_OFFSET);
+    assert.ok(Math.cos(start.heading - expectedHeading) > 0.99999);
+    assert.ok((end.z - start.z) * direction > 10);
+    assert.ok(crossing.yieldAt < crossing.distance && crossing.distance < crossing.clearAt);
+  }
+
+  for (const fps of [12, 24]) {
+    let traffic = createCityTraffic();
+    const outcomes = new Map(traffic.map(({ street: branch }) =>
+      [branch.direction, { yielded: false, returned: false, exits: 0 }]));
+    for (let frame = 0; frame < 100 * fps; frame++) {
+      const time = 5 + frame / fps;
+      const crossingBusy = time < 28;
+      const previous = traffic;
+      traffic = advanceCityTraffic(traffic, {
+        signal: street.streetSignal(time), delta: 1 / fps, time, grip: 0.78, daylight: 1,
+        crossingBusy: { 1: crossingBusy, [-1]: crossingBusy },
+      });
+      const activeIds = [];
+      for (const [index, { street: branch, cars, turning }] of traffic.entries()) {
+        const oldTurn = previous[index].turning;
+        const outcome = outcomes.get(branch.direction);
+        activeIds.push(...cars.map((car) => car.id));
+        if (turning) {
+          assert.equal(turning.car.direction, branch.direction);
+          activeIds.push(turning.car.id);
+          if (oldTurn?.car.id !== turning.car.id) outcome.exits++;
+          if (crossingBusy) {
+            assert.ok(turning.distance <= branch.crossing.yieldAt);
+            if (turning.car.speed < 0.02) {
+              const pose = branch.poseAt(turning.distance);
+              const cos = Math.cos(pose.heading);
+              const sin = Math.sin(pose.heading);
+              for (const across of [-0.27, 0.27]) {
+                const frontX = pose.x + 0.66 * cos + across * sin;
+                const frontZ = pose.z - 0.66 * sin + across * cos;
+                const curbOffset = (frontZ - street.streetDepth(frontX)) * branch.direction;
+                assert.ok(curbOffset < street.STREET_HALF_WIDTH, 'the van stays behind the sidewalk');
+              }
+              outcome.yielded = true;
+            }
+          }
+        }
+        if (oldTurn && turning?.car.id !== oldTurn.car.id) {
+          assert.ok(cars.some((car) => car.id === oldTurn.car.id));
+          outcome.returned = true;
+        }
+        const distances = cars.map((car) => car.distance).sort((a, b) => a - b);
+        for (let car = 0; car < distances.length; car++) {
+          const gap = (distances[(car + 1) % distances.length] - distances[car] + street.STREET_LENGTH) % street.STREET_LENGTH;
+          assert.ok(gap >= street.CAR_CLEARANCE - 1e-7);
+        }
+      }
+      assert.equal(activeIds.length, 12);
+      assert.equal(new Set(activeIds).size, activeIds.length);
+    }
+    for (const [direction, { yielded, returned, exits }] of outcomes) {
+      assert.ok(yielded && returned && exits >= 2, `street ${direction} works at ${fps} frames per second`);
+    }
+  }
+});
+
+test('park walkers pause and turn around on their path', () => {
+  const { WALK_RAMP } = load('metropolis/street.ts');
+  const { PARK_WALKERS, parkPathDepth, parkWalkerPose } = load('metropolis/parkRoutes.ts');
+  const walk = PARK_WALKERS[0];
+  const arrives = (walk.end - walk.start) / walk.pace + WALK_RAMP - walk.offset;
+  const waiting = parkWalkerPose(walk, arrives + walk.rest / 2);
+  assert.equal(waiting.stride, 0);
+  assert.equal(waiting.x, walk.end);
+  assert.ok(Math.abs(waiting.z - parkPathDepth(walk.end)) < 0.05);
+  const leaving = parkWalkerPose(walk, arrives + walk.rest + 0.5);
+  assert.ok(leaving.stride > 0 && leaving.x < walk.end);
+});
 
 function createSkySimulation(t) {
   let frame, cursor = 0, mounted = false;

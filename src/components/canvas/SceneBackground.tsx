@@ -1,5 +1,5 @@
+import { Color } from 'three';
 import type { TimeVisuals, WeatherVisuals } from './types';
-import { blendColor } from './utils';
 
 export function SceneBackground({
   timeVisuals,
@@ -8,7 +8,11 @@ export function SceneBackground({
   timeVisuals: TimeVisuals;
   visuals: WeatherVisuals;
 }) {
-  const fogColor = blendColor(timeVisuals.horizonColor, timeVisuals.cloudTint, visuals.skyMute * 0.6);
+  const horizon = new Color(timeVisuals.horizonColor).lerp(new Color(timeVisuals.zenithColor), 0.23);
+  const luminance = 0.2126 * horizon.r + 0.7152 * horizon.g + 0.0722 * horizon.b;
+  const muted = new Color().setScalar(luminance)
+    .lerp(new Color(timeVisuals.cloudTint), 0.18).multiplyScalar(0.67);
+  const fogColor = horizon.lerp(muted, visuals.skyMute);
 
   return (
     <>

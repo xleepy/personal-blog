@@ -68,6 +68,8 @@ export function getSolarVisuals(now: Date, latitude = 50.0755, longitude = 14.43
   else period = 'afternoon';
   return {
     ...solar,
+    calendarMonth: now.getMonth(),
+    latitude,
     period,
     timeVisuals: { ...timeVisuals, sunPosition: solar.direction },
     moon: getLunarVisuals(now, latitude, longitude, solar.direction),
