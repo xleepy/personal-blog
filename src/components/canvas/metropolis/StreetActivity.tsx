@@ -1,14 +1,11 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef, useState } from 'react';
-import { BoxGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MathUtils, Object3D, SphereGeometry } from 'three';
+import { BoxGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, Object3D, SphereGeometry } from 'three';
 import type { Outfit } from './appearance';
 import { PARK_WALKERS, PARK_WALKWAY_Y, parkWalkerPose } from './parkRoutes';
-import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
-import {
-  CROSSING_X, LANE_OFFSET, SIDEWALK_OFFSET, STREET_Y, WALKERS,
-  carX, streetDepth, streetHeading, streetSignal, type Car,
-} from './street';
-import { advanceCityTraffic, createCityTraffic } from './traffic';
+import { CROSSING_X, LANE_OFFSET, SIDEWALK_OFFSET, STREET_Y, WALKERS, streetDepth, streetHeading } from './street';
+import { advanceStreetSimulation, createStreetSimulation, type StreetSimulation } from './streetSimulation';
+import { carX, getCarOnSideStreet, type Car } from './traffic';
 
 type Position = [along: number, height: number, across: number];
 type Paint = string | Color;
@@ -27,7 +24,12 @@ const SKIN = '#bc9883';
 const TROUSERS = '#3a4958';
 const HEADLAMP_OFF = new Color('#a4b7c1');
 const HEADLAMP_ON = new Color('#ffebbe');
-const SIGNAL_PAINT = { green: '#84c8a9', amber: '#efb678', red: '#e66c64' };
+const TURN_SIGNAL_PAINT = '#ffb452';
+const SIGNAL_BULB = {
+  green: { offset: -0.045, paint: '#84c8a9' },
+  amber: { offset: 0, paint: '#efb678' },
+  red: { offset: 0.045, paint: '#e66c64' },
+};
 const MAX_PARTS = 420;
 const WALKING_LANE_OFFSET = 0.18;
 
@@ -89,10 +91,13 @@ function drawCar(part: AddPart, car: Car, headlamps: number, lampPaint: Color, i
       part([axle * bodyLength * 0.31, 0.073, side * 0.228], [0.159, 0.146, 0.078], '#252f39');
     }
     const turnLight = indicating && side === 1;
-    const front = turnLight ? '#ffb452' : lampPaint;
-    part([bodyLength / 2 + 0.006, 0.166, side * 0.16], [0.016, 0.041, 0.085], front, 0, turnLight || headlamps > 0.2);
-    const tail = turnLight ? '#ffb452' : car.braking ? '#ff725c' : '#9d5a58';
-    part([-bodyLength / 2 - 0.006, 0.17, side * 0.17], [0.018, 0.042, 0.08], tail, 0, turnLight || car.braking || headlamps > 0.4);
+    const frontPaint = turnLight ? TURN_SIGNAL_PAINT : lampPaint;
+    const frontLit = turnLight || headlamps > 0.2;
+    part([bodyLength / 2 + 0.006, 0.166, side * 0.16], [0.016, 0.041, 0.085], frontPaint, 0, frontLit);
+    const brakePaint = car.braking ? '#ff725c' : '#9d5a58';
+    const tailPaint = turnLight ? TURN_SIGNAL_PAINT : brakePaint;
+    const tailLit = turnLight || car.braking || headlamps > 0.4;
+    part([-bodyLength / 2 - 0.006, 0.17, side * 0.17], [0.018, 0.042, 0.08], tailPaint, 0, tailLit);
   }
 }
 
@@ -174,8 +179,8 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
   const [umbrellaGeometry] = useState(createUmbrellaGeometry);
   const [paintParts] = useState(createPartPainter);
   const [lampPaint] = useState(() => new Color());
-  const movement = useRef({ traffic: createCityTraffic(), seconds: 5, walkingSeconds: 0 });
-  const sidewalkWalkers = useRef<SidewalkWalker[]>([]);
+  const simulation = useRef<StreetSimulation | null>(null);
+  const showUmbrellas = outfit === 'raincoat';
 
   useEffect(() => () => {
     geometry.dispose();
@@ -189,37 +194,27 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
   useFrame((_, delta) => {
     const mesh = actors.current;
     if (!mesh) return;
-    const motion = movement.current;
-    // Keep motion tied to elapsed time, with a bound on resuming a hidden tab.
-    const step = reducedMotion ? 0 : Math.min(Math.max(delta, 0), 0.10);
-    const walkingRate = 0.7 + grip * 0.3;
-    motion.seconds += step;
-    motion.walkingSeconds += step * walkingRate;
-    const signal = streetSignal(motion.seconds);
-    const { walkers, crossingBusy } = getSidewalkActivity({
-      previousWalkers: sidewalkWalkers.current, traffic: motion.traffic, time: motion.walkingSeconds,
-      walkingRate, grip, daylight, parkActivity,
-    });
-    sidewalkWalkers.current = walkers;
-    if (step > 0) {
-      motion.traffic = advanceCityTraffic(motion.traffic, {
-        signal, delta: step, time: motion.seconds, grip, daylight, crossingBusy,
-      });
-    }
+    const previous = simulation.current ?? createStreetSimulation();
+    const frame = advanceStreetSimulation(previous, { delta, reducedMotion, grip, daylight, parkActivity });
+    simulation.current = frame;
 
     const { place, commit } = paintParts(mesh, tint);
-    const canopies = outfit === 'raincoat' && umbrellas.current ? paintParts(umbrellas.current, tint) : undefined;
+    const umbrellaMesh = umbrellas.current;
+    const canopies = showUmbrellas && umbrellaMesh ? paintParts(umbrellaMesh, tint) : undefined;
     lampPaint.copy(HEADLAMP_OFF).lerp(HEADLAMP_ON, headlamps);
-    const blink = Math.floor(motion.seconds * 3) % 2 === 0;
-    for (const { street, cars, turning, turnId } of motion.traffic) {
+    const blink = Math.floor(frame.trafficSeconds * 3) % 2 === 0;
+    for (const lane of frame.traffic) {
+      const { cars, turnId } = lane;
       for (const car of cars) {
         const x = carX(car);
         const heading = streetHeading(x, car.direction);
         const z = streetDepth(x) + car.direction * LANE_OFFSET;
         drawCar(place({ x, z, heading, height: STREET_Y }), car, headlamps, lampPaint, blink && car.id === turnId);
       }
-      if (turning && turning.distance < street.length - 1e-8) {
-        drawCar(place(street.poseAt(turning.distance)), turning.car, headlamps, lampPaint, blink && turning.distance < 6);
+      const sideStreetCar = getCarOnSideStreet(lane);
+      if (sideStreetCar) {
+        const { pose, car, distance } = sideStreetCar;
+        drawCar(place(pose), car, headlamps, lampPaint, blink && distance < 6);
       }
     }
 
@@ -229,25 +224,24 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
         phase: pose.phase, stride: reducedMotion ? 0 : pose.stride, index, outfit, umbrella,
       });
     };
-    for (const { index, walker, pose } of walkers) {
+    for (const { index, walker, pose } of frame.sidewalkWalkers) {
       const z = streetDepth(pose.x) + walker.sidewalk * SIDEWALK_OFFSET + walker.direction * WALKING_LANE_OFFSET;
       const heading = streetHeading(pose.x, walker.direction);
       pedestrian({ x: pose.x, z, heading, height: STREET_Y + 0.034 }, pose, index);
     }
-    const parkCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
-    for (const [index, walk] of PARK_WALKERS.slice(0, parkCount).entries()) {
-      const pose = parkWalkerPose(walk, motion.walkingSeconds);
+    for (const [index, walk] of PARK_WALKERS.slice(0, frame.parkWalkerCount).entries()) {
+      const pose = parkWalkerPose(walk, frame.walkingSeconds);
       pedestrian({ x: pose.x, z: pose.z, heading: pose.heading, height: PARK_WALKWAY_Y }, pose, WALKERS.length + index);
     }
 
+    const { offset, paint } = SIGNAL_BULB[frame.signal];
     for (const direction of [-1, 1]) {
       const x = CROSSING_X - direction * 0.90;
       const z = streetDepth(x) + direction * 0.97;
       const part = place({ x, z, heading: 0, height: STREET_Y });
       part([0, 0.32, 0], [0.038, 0.65, 0.039], '#3f5260');
       part([0, 0.65, 0], [0.088, 0.164, 0.095], '#334653');
-      part([0, 0.65 + (signal === 'green' ? -0.045 : signal === 'red' ? 0.045 : 0), 0],
-        [0.10, 0.043, 0.10], SIGNAL_PAINT[signal], 0, true);
+      part([0, 0.65 + offset, 0], [0.10, 0.043, 0.10], paint, 0, true);
     }
     commit();
     canopies?.commit();
@@ -259,7 +253,7 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
       <instancedMesh ref={umbrellas} name="pedestrian-umbrellas" args={[umbrellaGeometry, undefined, WALKERS.length + PARK_WALKERS.length]}
-        visible={outfit === 'raincoat'} count={0} frustumCulled={false}>
+        visible={showUmbrellas} count={0} frustumCulled={false}>
         <meshBasicMaterial vertexColors toneMapped={false} />
       </instancedMesh>
     </>

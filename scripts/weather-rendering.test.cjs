@@ -39,11 +39,15 @@ test('city outfits and ground snow follow forecasts and the local winter', () =>
   const snow = preview({ month: 2, condition: 'snow', precipitation: 'snow' });
   assert.equal(snow.snowCover, true);
   assert.equal(snow.grip, 0.66);
+  const rainAndFog = preview({ condition: 'fog', precipitation: 'rain' });
+  assert.equal(rainAndFog.grip, 0.57);
+  assert.equal(rainAndFog.outfit, 'raincoat');
+  assert.equal(rainAndFog.parkActivity, 0.52);
 });
 
 test('both side streets join their own lane and cars yield and recycle with lane clearance', () => {
   const street = load('metropolis/street.ts');
-  const { advanceCityTraffic, createCityTraffic } = load('metropolis/traffic.ts');
+  const { advanceCityTraffic, CAR_CLEARANCE, createCityTraffic } = load('metropolis/traffic.ts');
 
   for (const { street: branch } of createCityTraffic()) {
     const { direction, startX, poseAt, length, crossing } = branch;
@@ -101,7 +105,7 @@ test('both side streets join their own lane and cars yield and recycle with lane
         const distances = cars.map((car) => car.distance).sort((a, b) => a - b);
         for (let car = 0; car < distances.length; car++) {
           const gap = (distances[(car + 1) % distances.length] - distances[car] + street.STREET_LENGTH) % street.STREET_LENGTH;
-          assert.ok(gap >= street.CAR_CLEARANCE - 1e-7);
+          assert.ok(gap >= CAR_CLEARANCE - 1e-7);
         }
       }
       assert.equal(activeIds.length, 12);
@@ -113,42 +117,85 @@ test('both side streets join their own lane and cars yield and recycle with lane
   }
 });
 
+test('a completed turn stays hidden until both ends of the boulevard entry are clear', () => {
+  const { STREET_LENGTH } = load('metropolis/street.ts');
+  const { advanceCityTraffic, createCityTraffic, getCarOnSideStreet } = load('metropolis/traffic.ts');
+  const [lane] = createCityTraffic();
+  const [returning, blocker, ...cars] = lane.cars;
+  const frame = {
+    delta: 1 / 24, time: 5, signal: 'green', grip: 1, daylight: 1, crossingBusy: { 1: false, [-1]: false },
+  };
+
+  for (const distance of [0.05, STREET_LENGTH - 0.05]) {
+    const [blocked] = advanceCityTraffic([{
+      ...lane, cars: [{ ...blocker, distance }, ...cars], turning: { car: returning, distance: lane.street.length },
+    }], frame);
+    assert.equal(blocked.turning?.car.id, returning.id);
+    assert.equal(getCarOnSideStreet(blocked), null);
+    assert.ok(blocked.cars.every((car) => car.id !== returning.id));
+
+    const [rejoined] = advanceCityTraffic([{
+      ...blocked, cars: blocked.cars.map((car) => car.id === blocker.id ? blocker : car),
+    }], frame);
+    assert.equal(rejoined.turning, null);
+    assert.equal(rejoined.cars.filter((car) => car.id === returning.id).length, 1);
+  }
+});
+
 test('daylight adds sidewalk walkers only when their crossing is available', () => {
-  const { getSidewalkActivity } = load('metropolis/sidewalkActivity.ts');
-  const { streetSignal } = load('metropolis/street.ts');
-  const { advanceCityTraffic, createCityTraffic } = load('metropolis/traffic.ts');
-  const delta = 1 / 24;
-  let time = 0;
-  let signalTime = 5;
-  let traffic = createCityTraffic();
-  let walkers = [];
-  function tick(daylight) {
-    time += delta;
-    signalTime += delta;
-    const activity = getSidewalkActivity({
-      previousWalkers: walkers, traffic, time, walkingRate: 1, grip: 1, daylight, parkActivity: 1,
-    });
-    walkers = activity.walkers;
-    traffic = advanceCityTraffic(traffic, {
-      signal: streetSignal(signalTime), delta, time: signalTime, grip: 1, daylight, crossingBusy: activity.crossingBusy,
-    });
-  }
-  const walkerIsVisible = (index) => walkers.some((walker) => walker.index === index);
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const initial = createStreetSimulation();
+  const [lane, ...otherLanes] = initial.traffic;
+  const { yieldAt, clearAt } = lane.street.crossing;
+  const [car, ...cars] = lane.cars;
+  const day = { delta: 1 / 24, reducedMotion: false, grip: 1, daylight: 1, parkActivity: 1 };
+  // At this walking time, walker 7 is about to reach the park-side crossing.
+  const withTurningCar = (distance, sidewalkWalkers = []) => ({
+    ...initial,
+    walkingSeconds: 38,
+    traffic: [{ ...lane, cars, turning: { car, distance } }, ...otherLanes],
+    sidewalkWalkers,
+  });
+  const walkerIsVisible = (frame, index) => frame.sidewalkWalkers.some((walker) => walker.index === index);
 
-  for (let frame = 0; frame < 8870; frame++) tick(0);
-  const { street, turning } = traffic[0];
-  assert.ok(turning && turning.distance > street.crossing.yieldAt && turning.distance < street.crossing.clearAt);
+  const nearlyClear = withTurningCar(clearAt - 0.01);
+  const night = advanceStreetSimulation(nearlyClear, { ...day, delta: 0, daylight: 0 });
+  assert.ok(!walkerIsVisible(night, 7));
+  const clearing = advanceStreetSimulation(night, day);
+  assert.ok(clearing.traffic[0].turning?.distance >= clearAt);
+  assert.ok(!walkerIsVisible(clearing, 7), 'the walker is admitted based on the crossing at the start of the frame');
+  assert.ok(walkerIsVisible(clearing, 6) && walkerIsVisible(clearing, 8), 'unaffected walkers can appear immediately');
+  const cleared = advanceStreetSimulation(clearing, day);
+  assert.ok(walkerIsVisible(cleared, 7), 'the walker appears after the car clears the crossing');
 
-  for (let frame = 0; frame < 13; frame++) {
-    tick(1);
-    assert.ok(!walkerIsVisible(7), 'the new walker stays out of the committed turn');
-    assert.ok(walkerIsVisible(6) && walkerIsVisible(8), 'unaffected walkers can appear immediately');
-  }
+  const yielding = advanceStreetSimulation(withTurningCar(yieldAt), day);
+  assert.ok(walkerIsVisible(yielding, 7), 'a car at the yield line can still wait for a new walker');
+  assert.equal(yielding.traffic[0].turning?.distance, yieldAt);
+  const atClearance = advanceStreetSimulation(withTurningCar(clearAt), { ...day, delta: 0 });
+  assert.ok(walkerIsVisible(atClearance, 7), 'a car at the clearance point no longer blocks admission');
+  const committed = advanceStreetSimulation(withTurningCar(lane.street.crossing.distance, cleared.sidewalkWalkers), day);
+  assert.ok(walkerIsVisible(committed, 7), 'a pedestrian already visible stays visible during the turn');
+});
 
-  for (let frame = 0; frame < 96 && traffic[0].turning?.distance < street.crossing.clearAt; frame++) tick(1);
-  tick(1);
-  assert.ok(traffic[0].turning?.distance >= street.crossing.clearAt);
-  assert.ok(walkerIsVisible(7), 'the walker appears after the car clears the crossing');
+test('the street redraws for weather changes while paused and caps the first resumed step', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const day = { delta: 1 / 24, reducedMotion: false, grip: 1, daylight: 1, parkActivity: 1 };
+  const moving = advanceStreetSimulation(createStreetSimulation(), day);
+  const paused = advanceStreetSimulation(moving, {
+    ...day, delta: 60, reducedMotion: true, daylight: 0, grip: 0.78, parkActivity: 0.52,
+  });
+  assert.equal(paused.trafficSeconds, moving.trafficSeconds);
+  assert.equal(paused.walkingSeconds, moving.walkingSeconds);
+  assert.equal(paused.traffic, moving.traffic);
+  assert.equal(paused.signal, moving.signal);
+  assert.ok(paused.sidewalkWalkers.length < moving.sidewalkWalkers.length);
+  assert.ok(paused.parkWalkerCount < moving.parkWalkerCount);
+
+  const resumed = advanceStreetSimulation(paused, { ...day, delta: 60 });
+  const bounded = advanceStreetSimulation(paused, { ...day, delta: 0.10 });
+  assert.deepEqual(resumed, bounded);
+  assert.ok(resumed.trafficSeconds > paused.trafficSeconds);
+  assert.ok(resumed.walkingSeconds > paused.walkingSeconds);
 });
 
 test('park walkers pause and turn around on their path', () => {

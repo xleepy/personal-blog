@@ -43,6 +43,9 @@ export function Metropolis({ sky, visuals, weather, reducedMotion }: {
     precipitation: visuals.precipitation,
   });
   const headlamps = Math.max(lamps, minimumHeadlamps);
+  const showLights = lamps > 0.04;
+  const showHolidayLights = holidaySeason && showLights;
+  const showSnowman = holidaySeason && snowCover;
 
   useEffect(() => () => {
     geometry.body.dispose();
@@ -79,16 +82,16 @@ export function Metropolis({ sky, visuals, weather, reducedMotion }: {
         <mesh geometry={geometry.snow} name="city-snow-cover" visible={snowCover}>
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
         </mesh>
-        <mesh geometry={geometry.lights} visible={lamps > 0.04}>
+        <mesh geometry={geometry.lights} visible={showLights}>
           <meshBasicMaterial vertexColors color={lights} toneMapped={false} />
         </mesh>
         <mesh geometry={winterPark.tree} name="holiday-tree" visible={holidaySeason}>
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
         </mesh>
-        <mesh geometry={winterPark.lights} visible={holidaySeason && lamps > 0.04}>
+        <mesh geometry={winterPark.lights} visible={showHolidayLights}>
           <meshBasicMaterial vertexColors color={lights} toneMapped={false} />
         </mesh>
-        <mesh geometry={winterPark.snowman} name="snowman" visible={holidaySeason && snowCover}>
+        <mesh geometry={winterPark.snowman} name="snowman" visible={showSnowman}>
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
         </mesh>
         <StreetActivity tint={tint} headlamps={headlamps} grip={grip} outfit={outfit} daylight={1 - lamps}
