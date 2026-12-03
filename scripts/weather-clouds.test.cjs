@@ -71,6 +71,7 @@ test('convective conditions retain a lower cloud body even with high-only layer 
     const manual = getAtmosphere(weather, 'cirrus');
     assert.equal(manual.cloudProfile, 'cirrus');
     assert.equal(manual.lowCloudCover, 0);
+    assert.equal(getAtmosphere(weather, 'stratocumulus').cloudDepth, 0.18);
   }
 });
 
@@ -158,6 +159,13 @@ test('reset returns the exact unmodified live reading', () => {
   assert.equal(getDebugWeather(live, DEFAULT_DEBUG_SETTINGS), live);
   assert.equal(live.cloudCoverLow, 40);
   assert.equal(live.windSpeed, 8);
+});
+
+test('a time-only preview is active and keeps the original live weather', () => {
+  const timeOnly = settings({ time: 'midday' });
+  assert.equal(isWeatherDebugActive(timeOnly), true);
+  assert.equal(getDebugWeather(live, timeOnly), live);
+  assert.equal(getDebugWeather(null, timeOnly), null);
 });
 
 test('all time presets return their named period independently of live location', () => {

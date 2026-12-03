@@ -1,7 +1,8 @@
 'use client';
 
 import type { WeatherData } from '@/hooks/useWeather';
-import { DEFAULT_DEBUG_SETTINGS, type WeatherDebugSettings } from '@/components/canvas/debug';
+import { WEATHER_VISUALS } from '@/components/canvas/constants';
+import { DEFAULT_DEBUG_SETTINGS, isWeatherDebugActive, type WeatherDebugSettings } from '@/components/canvas/debug';
 import styles from './WeatherDebugPanel.module.css';
 
 type Props = {
@@ -19,10 +20,23 @@ const measurements: { key: Measurement; label: string; unit: string; max: number
   { key: 'windDirection', label: 'Направление ветра', unit: '°', max: 360, step: 15, fallback: 180 },
 ];
 
+const cloudCoverPresets = [
+  { value: 0, label: '0% — без облаков' },
+  { value: 5, label: '5% — единичные' },
+  { value: 20, label: '20% — отдельные' },
+  { value: 40, label: '40% — рассеянные' },
+  { value: 70, label: '70% — разорванный покров' },
+  { value: 100, label: '100% — сплошной' },
+];
+
 export default function WeatherDebugPanel({ settings, onChange, weather }: Props) {
-  const active = settings.weather !== 'live' || settings.time !== 'live' || settings.clouds !== 'auto' || measurements.some(({ key }) => settings[key] !== null);
+  const active = isWeatherDebugActive(settings);
   const hour = Math.floor(settings.hour);
   const minutes = Math.round((settings.hour - hour) * 60);
+  const { cloudCover } = settings;
+  const coverPreset = cloudCoverPresets.find(({ value }) => value === cloudCover);
+  const selectedCover = cloudCover === null ? 'auto' : coverPreset?.value ?? 'custom';
+  const wetWeather = weather !== null && WEATHER_VISUALS[weather.condition].precipitation !== 'none';
 
   return (
     <details className={`win98-window ${styles.panel}`} open>
@@ -88,27 +102,37 @@ export default function WeatherDebugPanel({ settings, onChange, weather }: Props
           <legend>Параметры погоды</legend>
           <label className={styles.selectField}>
             Покров неба
-            <select value={settings.cloudCover === null ? 'auto' : [0, 5, 20, 40, 70, 100].includes(settings.cloudCover) ? String(settings.cloudCover) : 'custom'} onChange={(event) => onChange({ ...settings, cloudCover: event.target.value === 'auto' ? null : Number(event.target.value) })}>
+            <select
+              value={selectedCover}
+              onChange={(event) => {
+                const value = event.target.value;
+                onChange({ ...settings, cloudCover: value === 'auto' ? null : Number(value) });
+              }}
+            >
               <option value="auto">Авто</option>
-              <option value="0">0% — без облаков</option>
-              <option value="5">5% — единичные</option>
-              <option value="20">20% — отдельные</option>
-              <option value="40">40% — рассеянные</option>
-              <option value="70">70% — разорванный покров</option>
-              <option value="100">100% — сплошной</option>
+              {cloudCoverPresets.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
               <option value="custom" disabled>Своё значение</option>
             </select>
           </label>
           {measurements.map(({ key, label, unit, max, step, fallback }) => {
             const value = settings[key];
-            const precipitationDisabled = key === 'precipitation' && !['drizzle', 'rain', 'snow', 'thunderstorm'].includes(weather?.condition ?? '');
+            const precipitationDisabled = key === 'precipitation' && !wetWeather;
+            const currentMeasurement = Math.min(max, Math.max(0, weather?.[key] ?? fallback));
             return (
               <div className={styles.measurement} key={key}>
                 <div className={styles.measurementHeader}>
                   <label htmlFor={`debug-${key}`}>{label}: {value === null ? 'авто' : `${value} ${unit}`}</label>
-                  <label><input type="checkbox" aria-label={`${label}: автоматически`} disabled={precipitationDisabled} checked={value === null} onChange={(event) => onChange({ ...settings, [key]: event.target.checked ? null : Math.min(max, Math.max(0, weather?.[key] ?? fallback)) })} /> Авто</label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      aria-label={`${label}: автоматически`}
+                      disabled={precipitationDisabled}
+                      checked={value === null}
+                      onChange={(event) => onChange({ ...settings, [key]: event.target.checked ? null : currentMeasurement })}
+                    /> Авто
+                  </label>
                 </div>
-                <input id={`debug-${key}`} type="range" min="0" max={max} step={step} value={value ?? Math.min(max, Math.max(0, weather?.[key] ?? fallback))} disabled={value === null || precipitationDisabled} onChange={(event) => onChange({ ...settings, [key]: Number(event.target.value) })} />
+                <input id={`debug-${key}`} type="range" min="0" max={max} step={step} value={value ?? currentMeasurement} disabled={value === null || precipitationDisabled} onChange={(event) => onChange({ ...settings, [key]: Number(event.target.value) })} />
                 {precipitationDisabled && <p className={styles.note}>Выберите морось, дождь, снег или грозу.</p>}
               </div>
             );

@@ -32,17 +32,25 @@ const PRESETS: Record<WeatherCondition, { code: number; cover: number; rain: num
   thunderstorm: { code: 95, cover: 100, rain: 6, wind: 40 },
 };
 
-export function isWeatherDebugActive(settings: WeatherDebugSettings) {
-  return settings.weather !== 'live' || settings.time !== 'live' || settings.clouds !== 'auto'
+function hasWeatherOverride(settings: WeatherDebugSettings) {
+  return settings.weather !== 'live' || settings.clouds !== 'auto'
     || settings.cloudCover !== null || settings.precipitation !== null
     || settings.windSpeed !== null || settings.windDirection !== null;
 }
 
+export function isWeatherDebugActive(settings: WeatherDebugSettings) {
+  return settings.time !== 'live' || hasWeatherOverride(settings);
+}
+
+function previewCloudCover(profile: CloudProfile) {
+  if (profile === 'stratocumulus') return 70;
+  const solidStratus = profile.startsWith('stratus') && profile !== 'stratus-fractus';
+  return solidStratus ? 100 : 45;
+}
+
 export function getDebugWeather(live: WeatherData | null, settings: WeatherDebugSettings): WeatherData | null {
   if (settings.weather === 'unavailable') return null;
-  const manual = settings.clouds !== 'auto' || settings.cloudCover !== null || settings.precipitation !== null
-    || settings.windSpeed !== null || settings.windDirection !== null;
-  if (settings.weather === 'live' && !manual) return live;
+  if (!hasWeatherOverride(settings)) return live;
 
   const condition = settings.weather === 'live' ? live?.condition ?? 'clear' : settings.weather;
   const preset = PRESETS[condition];
@@ -53,15 +61,16 @@ export function getDebugWeather(live: WeatherData | null, settings: WeatherDebug
     windSpeed: preset.wind, windDirection: 270,
     latitude: live?.latitude ?? 50.0755, longitude: live?.longitude ?? 14.4378,
   };
+  const defaultCover = settings.clouds === 'auto' ? base.cloudCover
+    : Math.max(base.cloudCover ?? 0, previewCloudCover(settings.clouds));
+  const replacesLayers = settings.cloudCover !== null;
   return {
     ...base,
-    cloudCover: settings.cloudCover ?? (settings.clouds !== 'auto'
-      ? Math.max(base.cloudCover ?? 0, settings.clouds.startsWith('stratus') && settings.clouds !== 'stratus-fractus'
-        ? 100 : settings.clouds === 'stratocumulus' ? 70 : 45) : base.cloudCover),
+    cloudCover: settings.cloudCover ?? defaultCover,
     // A manual total replaces the observed layers, so the coverage slider has a predictable effect.
-    cloudCoverLow: settings.cloudCover !== null ? undefined : base.cloudCoverLow,
-    cloudCoverMid: settings.cloudCover !== null ? undefined : base.cloudCoverMid,
-    cloudCoverHigh: settings.cloudCover !== null ? undefined : base.cloudCoverHigh,
+    cloudCoverLow: replacesLayers ? undefined : base.cloudCoverLow,
+    cloudCoverMid: replacesLayers ? undefined : base.cloudCoverMid,
+    cloudCoverHigh: replacesLayers ? undefined : base.cloudCoverHigh,
     precipitation: settings.precipitation ?? base.precipitation,
     windSpeed: settings.windSpeed ?? base.windSpeed,
     windDirection: settings.windDirection ?? base.windDirection,
