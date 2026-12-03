@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { PARK_WALKERS } from './parkRoutes';
+import { SIDE_STREET_WALKS } from './sideStreetWalkers';
 import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
 import { streetSignal, type Signal } from './street';
 import { advanceCityTraffic, createCityTraffic, getSidewalkCrossings, type LaneTraffic } from './traffic';
@@ -13,6 +14,7 @@ export type StreetSimulation = {
   traffic: readonly LaneTraffic[];
   sidewalkWalkers: readonly SidewalkWalker[];
   parkWalkerCount: number;
+  sideStreetWalkerCount: number;
   signal: Signal;
 };
 
@@ -23,6 +25,7 @@ export function createStreetSimulation(): StreetSimulation {
     traffic: createCityTraffic(),
     sidewalkWalkers: [],
     parkWalkerCount: 0,
+    sideStreetWalkerCount: 0,
     signal: streetSignal(INITIAL_TRAFFIC_SECONDS),
   };
 }
@@ -54,5 +57,7 @@ export function advanceStreetSimulation(previous: StreetSimulation, { delta, red
     ? advanceCityTraffic(previous.traffic, { signal, delta: step, time: trafficSeconds, grip, daylight, crossingBusy })
     : previous.traffic;
   const parkWalkerCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
-  return { trafficSeconds, walkingSeconds, traffic, sidewalkWalkers, parkWalkerCount, signal };
+  const streetActivity = MathUtils.lerp(0.62, 1, daylight) * MathUtils.lerp(0.78, 1, parkActivity);
+  const sideStreetWalkerCount = Math.round(SIDE_STREET_WALKS.length * streetActivity);
+  return { trafficSeconds, walkingSeconds, traffic, sidewalkWalkers, parkWalkerCount, sideStreetWalkerCount, signal };
 }

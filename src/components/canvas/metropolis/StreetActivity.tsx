@@ -1,18 +1,17 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef, useState } from 'react';
-import { BoxGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, Object3D, SphereGeometry } from 'three';
+import { BoxGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, SphereGeometry } from 'three';
+import { createPartPainter, type Actor, type AddPart, type Paint, type Position } from './actorPainter';
 import type { Outfit } from './appearance';
 import { PARK_WALKERS, PARK_WALKWAY_Y, parkWalkerPose } from './parkRoutes';
+import { boulevardWalkingHeight } from './sideStreet';
+import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { CROSSING_X, LANE_OFFSET, SIDEWALK_OFFSET, STREET_Y, WALKERS, streetDepth, streetHeading } from './street';
 import { advanceStreetSimulation, createStreetSimulation, type StreetSimulation } from './streetSimulation';
-import { carX, getCarOnSideStreet, type Car } from './traffic';
+import { CITY_VEHICLE_COUNT, getCarOnSideStreet, vehicleX } from './traffic';
+import { BUS_STOP_PASSENGERS } from './transit';
+import { BUS_PARTS, CAR_PARTS, drawVehicle } from './vehicleModels';
 
-type Position = [along: number, height: number, across: number];
-type Paint = string | Color;
-type Actor = { x: number; z: number; heading: number; height: number };
-type AddPart = (position: Position, size: Position, paint: Paint, lean?: number, lamp?: boolean) => void;
-
-const CAR_PAINT = ['#68878d', '#a16b62', '#aab4ba', '#747b9c', '#9d8d72', '#59747b'];
 const CLOTHES: Record<Outfit, readonly string[]> = {
   shirt: ['#a56566', '#d2ba92', '#659991', '#9590aa', '#acc0be'],
   coat: ['#70494f', '#655c70', '#425e6e', '#665850', '#76848a'],
@@ -24,13 +23,14 @@ const SKIN = '#bc9883';
 const TROUSERS = '#3a4958';
 const HEADLAMP_OFF = new Color('#a4b7c1');
 const HEADLAMP_ON = new Color('#ffebbe');
-const TURN_SIGNAL_PAINT = '#ffb452';
 const SIGNAL_BULB = {
   green: { offset: -0.045, paint: '#84c8a9' },
   amber: { offset: 0, paint: '#efb678' },
   red: { offset: 0.045, paint: '#e66c64' },
 };
-const MAX_PARTS = 420;
+const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + BUS_STOP_PASSENGERS.length;
+const WALKER_PARTS = 14;
+const MAX_PARTS = (CITY_VEHICLE_COUNT - 1) * CAR_PARTS + BUS_PARTS + MAX_PEDESTRIANS * WALKER_PARTS + 6;
 const WALKING_LANE_OFFSET = 0.18;
 
 function createUmbrellaGeometry() {
@@ -43,62 +43,6 @@ function createUmbrellaGeometry() {
   }
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
   return geometry;
-}
-
-function createPartPainter() {
-  const transform = new Object3D();
-  const color = new Color();
-
-  return (mesh: InstancedMesh, tint: Color) => {
-    let count = 0;
-    const place = ({ x, z, heading, height }: Actor): AddPart => {
-      const cos = Math.cos(heading);
-      const sin = Math.sin(heading);
-      return ([along, y, across], [width, h, depth], paint, lean = 0, lamp = false) => {
-        transform.position.set(x + along * cos + across * sin, height + y, z - along * sin + across * cos);
-        transform.rotation.set(0, heading, lean, 'YXZ');
-        transform.scale.set(width, h, depth);
-        transform.updateMatrix();
-        mesh.setMatrixAt(count, transform.matrix);
-        color.set(paint);
-        mesh.setColorAt(count, lamp ? color : color.multiply(tint));
-        count += 1;
-      };
-    };
-
-    return {
-      place,
-      commit() {
-        mesh.count = count;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      },
-    };
-  };
-}
-
-function drawCar(part: AddPart, car: Car, headlamps: number, lampPaint: Color, indicating = false) {
-  const van = car.paint === 2;
-  const bodyLength = van ? 1.28 : 1.10;
-  const top = van ? 0.37 : 0.29;
-  const paint = CAR_PAINT[car.paint];
-  part([0, 0.154, 0], [bodyLength, 0.145, 0.48], paint);
-  part([-0.04, top - 0.05, 0], [van ? 0.73 : 0.51, 0.16, 0.428], paint);
-  part([van ? 0.32 : 0.238, top - 0.045, 0], [0.072, 0.103, 0.37], '#3c596c', -0.37);
-  for (const side of [-1, 1]) {
-    part([-0.01, top - 0.051, side * 0.216], [van ? 0.53 : 0.39, 0.078, 0.008], '#354b59');
-    for (const axle of [-1, 1]) {
-      part([axle * bodyLength * 0.31, 0.073, side * 0.228], [0.159, 0.146, 0.078], '#252f39');
-    }
-    const turnLight = indicating && side === 1;
-    const frontPaint = turnLight ? TURN_SIGNAL_PAINT : lampPaint;
-    const frontLit = turnLight || headlamps > 0.2;
-    part([bodyLength / 2 + 0.006, 0.166, side * 0.16], [0.016, 0.041, 0.085], frontPaint, 0, frontLit);
-    const brakePaint = car.braking ? '#ff725c' : '#9d5a58';
-    const tailPaint = turnLight ? TURN_SIGNAL_PAINT : brakePaint;
-    const tailLit = turnLight || car.braking || headlamps > 0.4;
-    part([-bodyLength / 2 - 0.006, 0.17, side * 0.17], [0.018, 0.042, 0.08], tailPaint, 0, tailLit);
-  }
 }
 
 function drawLimb(part: AddPart, start: Position, end: Position, width: number, paint: Paint) {
@@ -204,17 +148,17 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
     lampPaint.copy(HEADLAMP_OFF).lerp(HEADLAMP_ON, headlamps);
     const blink = Math.floor(frame.trafficSeconds * 3) % 2 === 0;
     for (const lane of frame.traffic) {
-      const { cars, turnId } = lane;
-      for (const car of cars) {
-        const x = carX(car);
-        const heading = streetHeading(x, car.direction);
-        const z = streetDepth(x) + car.direction * LANE_OFFSET;
-        drawCar(place({ x, z, heading, height: STREET_Y }), car, headlamps, lampPaint, blink && car.id === turnId);
+      const { vehicles, turnId } = lane;
+      for (const vehicle of vehicles) {
+        const x = vehicleX(vehicle);
+        const heading = streetHeading(x, vehicle.direction);
+        const z = streetDepth(x) + vehicle.direction * LANE_OFFSET;
+        drawVehicle(place({ x, z, heading, height: STREET_Y }), vehicle, headlamps, lampPaint, blink && vehicle.id === turnId);
       }
       const sideStreetCar = getCarOnSideStreet(lane);
       if (sideStreetCar) {
         const { pose, car, distance } = sideStreetCar;
-        drawCar(place(pose), car, headlamps, lampPaint, blink && distance < 6);
+        drawVehicle(place(pose), car, headlamps, lampPaint, blink && distance < 6);
       }
     }
 
@@ -227,11 +171,19 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
     for (const { index, walker, pose } of frame.sidewalkWalkers) {
       const z = streetDepth(pose.x) + walker.sidewalk * SIDEWALK_OFFSET + walker.direction * WALKING_LANE_OFFSET;
       const heading = streetHeading(pose.x, walker.direction);
-      pedestrian({ x: pose.x, z, heading, height: STREET_Y + 0.034 }, pose, index);
+      pedestrian({ x: pose.x, z, heading, height: boulevardWalkingHeight(pose.x) }, pose, index);
     }
     for (const [index, walk] of PARK_WALKERS.slice(0, frame.parkWalkerCount).entries()) {
       const pose = parkWalkerPose(walk, frame.walkingSeconds);
       pedestrian({ x: pose.x, z: pose.z, heading: pose.heading, height: PARK_WALKWAY_Y }, pose, WALKERS.length + index);
+    }
+    const sideStreetIndex = WALKERS.length + PARK_WALKERS.length;
+    for (let index = 0; index < frame.sideStreetWalkerCount; index++) {
+      const pose = sideStreetWalkerPose(SIDE_STREET_WALKS[index], frame.walkingSeconds);
+      pedestrian(pose, pose, sideStreetIndex + index);
+    }
+    for (const [index, pose] of BUS_STOP_PASSENGERS.entries()) {
+      pedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + index);
     }
 
     const { offset, paint } = SIGNAL_BULB[frame.signal];
@@ -249,10 +201,10 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
 
   return (
     <>
-      <instancedMesh ref={actors} args={[geometry, undefined, MAX_PARTS]} count={0} frustumCulled={false}>
+      <instancedMesh ref={actors} name="street-actors" args={[geometry, undefined, MAX_PARTS]} count={0} frustumCulled={false}>
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
-      <instancedMesh ref={umbrellas} name="pedestrian-umbrellas" args={[umbrellaGeometry, undefined, WALKERS.length + PARK_WALKERS.length]}
+      <instancedMesh ref={umbrellas} name="pedestrian-umbrellas" args={[umbrellaGeometry, undefined, MAX_PEDESTRIANS]}
         visible={showUmbrellas} count={0} frustumCulled={false}>
         <meshBasicMaterial vertexColors toneMapped={false} />
       </instancedMesh>

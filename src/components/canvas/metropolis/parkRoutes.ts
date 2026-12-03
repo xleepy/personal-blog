@@ -1,5 +1,4 @@
-import { MathUtils } from 'three';
-import { CROSSING_X, WALK_RAMP, streetDepth, walkSegment } from './street';
+import { CROSSING_X, streetDepth, walkRoundTrip } from './street';
 
 export const PARK_WALKWAY_Y = 0.035;
 export const parkPathDepth = (x: number) => 12.35 + Math.sin(x * 0.12) * 0.83;
@@ -41,23 +40,14 @@ function parkPoint(path: Walk['path'], position: number, lateral: number) {
 }
 
 export function parkWalkerPose(walk: Walk, time: number) {
-  const { path, start, end, pace, rest, offset, laneOffset } = walk;
-  const length = end - start;
-  const duration = length / pace + WALK_RAMP;
-  const leg = duration + rest;
-  const lap = (time + offset) % (2 * leg);
-  const returning = lap >= leg;
-  const direction = returning ? -1 : 1;
-  const elapsed = lap - (returning ? leg : 0);
-  const movement = elapsed < duration ? walkSegment(length, pace, elapsed) : { distance: length, speed: 0 };
-  const position = (returning ? end : start) + direction * movement.distance;
-  const turn = MathUtils.smoothstep(elapsed, duration, leg);
+  const { path, laneOffset } = walk;
+  const { position, turnAngle, stride, phase } = walkRoundTrip(walk, time);
   const point = parkPoint(path, position, laneOffset);
   const ahead = parkPoint(path, position + 0.04, laneOffset);
   return {
     ...point,
-    heading: Math.atan2(point.z - ahead.z, ahead.x - point.x) + Math.PI * (Number(returning) + turn),
-    stride: movement.speed / pace,
-    phase: (movement.distance + (returning ? length : 0)) * 2 * Math.PI / 0.78,
+    heading: Math.atan2(point.z - ahead.z, ahead.x - point.x) + turnAngle,
+    stride,
+    phase,
   };
 }

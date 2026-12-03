@@ -11,7 +11,7 @@ const { applyProps } = require('@react-three/fiber');
 function load(name, overrides = {}) {
   const filename = path.join(__dirname, '../src/components/canvas', name);
   const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2017, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
   vm.runInNewContext(source, { exports, require: (id) => overrides[id]
@@ -48,6 +48,8 @@ test('city outfits and ground snow follow forecasts and the local winter', () =>
 test('both side streets join their own lane and cars yield and recycle with lane clearance', () => {
   const street = load('metropolis/street.ts');
   const { advanceCityTraffic, CAR_CLEARANCE, createCityTraffic } = load('metropolis/traffic.ts');
+  const { BUS_HALF_LENGTH } = load('metropolis/transit.ts');
+  const busOverhang = BUS_HALF_LENGTH - street.LONGEST_CAR_HALF_LENGTH;
 
   for (const { street: branch } of createCityTraffic()) {
     const { direction, startX, poseAt, length, crossing } = branch;
@@ -74,10 +76,10 @@ test('both side streets join their own lane and cars yield and recycle with lane
         crossingBusy: { 1: crossingBusy, [-1]: crossingBusy },
       });
       const activeIds = [];
-      for (const [index, { street: branch, cars, turning }] of traffic.entries()) {
+      for (const [index, { street: branch, vehicles, turning }] of traffic.entries()) {
         const oldTurn = previous[index].turning;
         const outcome = outcomes.get(branch.direction);
-        activeIds.push(...cars.map((car) => car.id));
+        activeIds.push(...vehicles.map(({ id }) => id));
         if (turning) {
           assert.equal(turning.car.direction, branch.direction);
           activeIds.push(turning.car.id);
@@ -99,13 +101,15 @@ test('both side streets join their own lane and cars yield and recycle with lane
           }
         }
         if (oldTurn && turning?.car.id !== oldTurn.car.id) {
-          assert.ok(cars.some((car) => car.id === oldTurn.car.id));
+          assert.ok(vehicles.some(({ id }) => id === oldTurn.car.id));
           outcome.returned = true;
         }
-        const distances = cars.map((car) => car.distance).sort((a, b) => a - b);
-        for (let car = 0; car < distances.length; car++) {
-          const gap = (distances[(car + 1) % distances.length] - distances[car] + street.STREET_LENGTH) % street.STREET_LENGTH;
-          assert.ok(gap >= CAR_CLEARANCE - 1e-7);
+        const ordered = [...vehicles].sort((a, b) => a.distance - b.distance);
+        for (const [index, vehicle] of ordered.entries()) {
+          const leader = ordered[(index + 1) % ordered.length];
+          const gap = (leader.distance - vehicle.distance + street.STREET_LENGTH) % street.STREET_LENGTH;
+          const besideBus = vehicle.kind === 'bus' || leader.kind === 'bus';
+          assert.ok(gap >= CAR_CLEARANCE + (besideBus ? busOverhang : 0) - 1e-7);
         }
       }
       assert.equal(activeIds.length, 12);
@@ -121,25 +125,155 @@ test('a completed turn stays hidden until both ends of the boulevard entry are c
   const { STREET_LENGTH } = load('metropolis/street.ts');
   const { advanceCityTraffic, createCityTraffic, getCarOnSideStreet } = load('metropolis/traffic.ts');
   const [lane] = createCityTraffic();
-  const [returning, blocker, ...cars] = lane.cars;
+  const [returning, blocker, ...vehicles] = lane.vehicles;
   const frame = {
     delta: 1 / 24, time: 5, signal: 'green', grip: 1, daylight: 1, crossingBusy: { 1: false, [-1]: false },
   };
 
   for (const distance of [0.05, STREET_LENGTH - 0.05]) {
     const [blocked] = advanceCityTraffic([{
-      ...lane, cars: [{ ...blocker, distance }, ...cars], turning: { car: returning, distance: lane.street.length },
+      ...lane, vehicles: [{ ...blocker, distance }, ...vehicles], turning: { car: returning, distance: lane.street.length },
     }], frame);
     assert.equal(blocked.turning?.car.id, returning.id);
     assert.equal(getCarOnSideStreet(blocked), null);
-    assert.ok(blocked.cars.every((car) => car.id !== returning.id));
+    assert.ok(blocked.vehicles.every((car) => car.id !== returning.id));
 
     const [rejoined] = advanceCityTraffic([{
-      ...blocked, cars: blocked.cars.map((car) => car.id === blocker.id ? blocker : car),
+      ...blocked, vehicles: blocked.vehicles.map((car) => car.id === blocker.id ? blocker : car),
     }], frame);
     assert.equal(rejoined.turning, null);
-    assert.equal(rejoined.cars.filter((car) => car.id === returning.id).length, 1);
+    assert.equal(rejoined.vehicles.filter((car) => car.id === returning.id).length, 1);
   }
+});
+
+test('both mouths meet the boulevard flush and the zebra lies between sidewalks', (t) => {
+  const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
+  const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const { JUNCTION_X, SIDE_STREET_HALF_WIDTH, boulevardWalkingHeight } = load('metropolis/sideStreet.ts');
+  const { SIDEWALK_Y, STREET_HALF_WIDTH, STREET_Y, streetDepth } = load('metropolis/street.ts');
+  const body = new MeshBuilder();
+  buildRoadNetwork(body, new MeshBuilder());
+  const geometry = body.build();
+  const material = new THREE.MeshBasicMaterial();
+  t.after(() => { geometry.dispose(); material.dispose(); });
+  const mesh = new THREE.Mesh(geometry, material);
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+  const heightAt = (x, outward) => {
+    ray.ray.origin.set(x, 0.3, streetDepth(x) + outward);
+    return ray.intersectObject(mesh)[0]?.point.y;
+  };
+  const expectHeight = (x, outward, height) => {
+    assert.ok(Math.abs(heightAt(x, outward) - height) < 1e-5, 'the rendered surface has the expected height');
+  };
+
+  for (const direction of [-1, 1]) {
+    const gapBetweenStripes = JUNCTION_X + 0.12;
+    expectHeight(gapBetweenStripes, direction * (STREET_HALF_WIDTH - 0.08), STREET_Y);
+    expectHeight(gapBetweenStripes, direction * (STREET_HALF_WIDTH + 0.08), STREET_Y);
+    expectHeight(gapBetweenStripes, direction * 1.51, STREET_Y);
+    expectHeight(JUNCTION_X + 0.24, direction * 1.51, STREET_Y + 0.004);
+    expectHeight(JUNCTION_X + SIDE_STREET_HALF_WIDTH + 0.12, direction * 1.51, SIDEWALK_Y);
+  }
+  assert.equal(boulevardWalkingHeight(JUNCTION_X), STREET_Y);
+  assert.equal(boulevardWalkingHeight(JUNCTION_X + SIDE_STREET_HALF_WIDTH + 0.12), SIDEWALK_Y);
+});
+
+test('the longest turning car stays in the opening as it leaves the boulevard', () => {
+  const { cityStreet, parkStreet, JUNCTION_LEFT, JUNCTION_RIGHT } = load('metropolis/sideStreet.ts');
+  const { LONGEST_CAR_HALF_LENGTH, LONGEST_CAR_HALF_WIDTH, STREET_HALF_WIDTH, streetDepth } = load('metropolis/street.ts');
+  for (const branch of [cityStreet, parkStreet]) {
+    assert.ok(branch.crossing.yieldAt > 0.15, 'a long frame still leaves room to yield to walkers');
+    let testedEdges = 0;
+    for (let distance = 0; distance < 3.8; distance += 0.025) {
+      const { x, z, heading } = branch.poseAt(distance);
+      const cos = Math.cos(heading);
+      const sin = Math.sin(heading);
+      for (const along of [-LONGEST_CAR_HALF_LENGTH, 0, LONGEST_CAR_HALF_LENGTH]) {
+        for (const across of [-LONGEST_CAR_HALF_WIDTH, LONGEST_CAR_HALF_WIDTH]) {
+          const edgeX = x + along * cos + across * sin;
+          const edgeZ = z - along * sin + across * cos;
+          const outward = (edgeZ - streetDepth(edgeX)) * branch.direction;
+          if (outward <= STREET_HALF_WIDTH + 0.01 || outward >= 3.9) continue;
+          testedEdges++;
+          assert.ok(edgeX >= JUNCTION_LEFT - 0.01 && edgeX <= JUNCTION_RIGHT + 0.01,
+            'no car edge cuts across the sidewalk corner');
+        }
+      }
+    }
+    assert.ok(testedEdges > 100);
+  }
+});
+
+test('the bus stops at the platform, holds during reduced motion and starts a new trip after wrapping', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const { vehicleX } = load('metropolis/traffic.ts');
+  const { BUS_STOP, BUS_STOP_DISTANCE } = load('metropolis/transit.ts');
+  const busIn = (frame) => frame.traffic[0].vehicles.find(({ kind }) => kind === 'bus');
+  for (const { fps, grip } of [{ fps: 12, grip: 0.66 }, { fps: 24, grip: 1 }]) {
+    let frame = createStreetSimulation();
+    const settings = { delta: 1 / fps, reducedMotion: false, grip, daylight: 1, parkActivity: 1 };
+    let arrivals = 0;
+    let departures = 0;
+    let wraps = 0;
+    for (let tick = 0; tick < fps * 220 && departures < 2; tick++) {
+      const previous = busIn(frame);
+      frame = advanceStreetSimulation(frame, settings);
+      const bus = busIn(frame);
+      assert.equal(bus.id, previous.id);
+      assert.notEqual(frame.traffic[0].turnId, bus.id);
+      if (bus.visit.phase === 'stopped') {
+        assert.equal(bus.distance, BUS_STOP_DISTANCE);
+        assert.ok(Math.abs(vehicleX(bus) + BUS_STOP.doorOffset - BUS_STOP.x) < 1e-8);
+        assert.equal(bus.speed, 0);
+        assert.equal(bus.braking, true);
+        if (previous.visit.phase !== 'stopped') {
+          arrivals++;
+          assert.equal(bus.visit.departAt, frame.trafficSeconds + BUS_STOP.dwellSeconds);
+          const paused = advanceStreetSimulation(frame, { ...settings, delta: 60, reducedMotion: true });
+          assert.equal(paused.trafficSeconds, frame.trafficSeconds);
+          assert.equal(busIn(paused), bus);
+        }
+      } else if (previous.visit.phase === 'stopped') {
+        assert.equal(bus.visit.phase, 'departed');
+        assert.ok(frame.trafficSeconds >= previous.visit.departAt);
+        departures++;
+      }
+      if (bus.distance < previous.distance) {
+        wraps++;
+        assert.equal(bus.visit.phase, 'approaching');
+      }
+    }
+    assert.equal(arrivals, 2);
+    assert.equal(departures, 2);
+    assert.equal(wraps, 1);
+  }
+});
+
+test('a bus waiting at the red signal keeps its nose clear of the boulevard crosswalk', () => {
+  const { CROSSING_X, STREET_END } = load('metropolis/street.ts');
+  const { advanceCityTraffic, createCityTraffic, vehicleX } = load('metropolis/traffic.ts');
+  const { BUS_HALF_LENGTH } = load('metropolis/transit.ts');
+  const [lane] = createCityTraffic();
+  const bus = lane.vehicles.find(({ kind }) => kind === 'bus');
+  const leader = lane.vehicles.find(({ kind }) => kind === 'car');
+  let traffic = [{
+    ...lane, nextTurnAt: Infinity,
+    vehicles: [
+      { ...bus, distance: STREET_END + CROSSING_X - 4, speed: 2 },
+      { ...leader, distance: STREET_END + CROSSING_X + 13 },
+    ],
+  }];
+  const delta = 1 / 24;
+  for (let frame = 0; frame < 4 * 24; frame++) {
+    traffic = advanceCityTraffic(traffic, {
+      delta, time: frame * delta, signal: 'red', grip: 1, daylight: 1, crossingBusy: { 1: false, [-1]: false },
+    });
+  }
+  const stopped = traffic[0].vehicles.find(({ kind }) => kind === 'bus');
+  const nose = vehicleX(stopped) + BUS_HALF_LENGTH;
+  assert.equal(stopped.speed, 0);
+  assert.equal(stopped.visit.phase, 'approaching');
+  assert.ok(nose >= CROSSING_X - 1 && nose <= CROSSING_X - 0.54);
 });
 
 test('daylight adds sidewalk walkers only when their crossing is available', () => {
@@ -147,13 +281,13 @@ test('daylight adds sidewalk walkers only when their crossing is available', () 
   const initial = createStreetSimulation();
   const [lane, ...otherLanes] = initial.traffic;
   const { yieldAt, clearAt } = lane.street.crossing;
-  const [car, ...cars] = lane.cars;
+  const [car, ...vehicles] = lane.vehicles;
   const day = { delta: 1 / 24, reducedMotion: false, grip: 1, daylight: 1, parkActivity: 1 };
   // At this walking time, walker 7 is about to reach the park-side crossing.
   const withTurningCar = (distance, sidewalkWalkers = []) => ({
     ...initial,
     walkingSeconds: 38,
-    traffic: [{ ...lane, cars, turning: { car, distance } }, ...otherLanes],
+    traffic: [{ ...lane, vehicles, turning: { car, distance } }, ...otherLanes],
     sidewalkWalkers,
   });
   const walkerIsVisible = (frame, index) => frame.sidewalkWalkers.some((walker) => walker.index === index);
@@ -226,6 +360,75 @@ test('walkers sharing a park path stay apart through passing and reversals', () 
       }
     }
   }
+});
+
+test('pedestrians cover both side streets on the rendered pavement through their reversals', (t) => {
+  const { SIDE_STREET_WALKS, sideStreetWalkerPose } = load('metropolis/sideStreetWalkers.ts');
+  const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
+  const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const { WALK_RAMP } = load('metropolis/street.ts');
+  const body = new MeshBuilder();
+  buildRoadNetwork(body, new MeshBuilder());
+  const geometry = body.build();
+  const material = new THREE.MeshBasicMaterial();
+  t.after(() => { geometry.dispose(); material.dispose(); });
+  const mesh = new THREE.Mesh(geometry, material);
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 0.1);
+  assert.equal(new Set(SIDE_STREET_WALKS.map(({ street }) => street.direction)).size, 2);
+  for (const walk of SIDE_STREET_WALKS) {
+    const { start, end, pace, rest, offset, street } = walk;
+    assert.ok(start > street.sidewalkStart && end < street.roadLength);
+    const leg = (end - start) / pace + WALK_RAMP + rest;
+    const farPause = leg * 3 - rest * 0.5 - offset;
+    assert.equal(sideStreetWalkerPose(walk, farPause).stride, 0);
+    assert.ok(sideStreetWalkerPose(walk, farPause + rest + 0.2).stride > 0);
+    for (let sample = 0; sample < 40; sample++) {
+      const pose = sideStreetWalkerPose(walk, sample * 2 * leg / 40);
+      ray.ray.origin.set(pose.x, pose.height + 0.05, pose.z);
+      const surface = ray.intersectObject(mesh)[0]?.point.y;
+      assert.ok(Math.abs(surface - pose.height) < 0.002, 'feet follow the raised pavement');
+    }
+  }
+  for (let time = 0; time < 80; time += 0.5) {
+    const poses = SIDE_STREET_WALKS.map((walk) => sideStreetWalkerPose(walk, time));
+    for (const [index, first] of poses.entries()) {
+      for (const second of poses.slice(index + 1)) {
+        assert.ok(Math.hypot(first.x - second.x, first.z - second.z) > 0.32, 'walkers have room to pass');
+      }
+    }
+  }
+});
+
+test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) => {
+  let step;
+  const cleanups = [];
+  const { StreetActivity } = load('metropolis/StreetActivity.tsx', {
+    react: {
+      useRef: (current) => ({ current }),
+      useState: (initialize) => [initialize()],
+      useEffect: (effect) => { cleanups.push(effect()); },
+    },
+    '@react-three/fiber': { useFrame: (callback) => { step = callback; } },
+  });
+  const scene = StreetActivity({
+    tint: new THREE.Color('white'), headlamps: 0, grip: 1, outfit: 'raincoat', daylight: 1, parkActivity: 1, reducedMotion: false,
+  });
+  const material = new THREE.MeshBasicMaterial();
+  t.after(() => { for (const cleanup of cleanups) cleanup?.(); material.dispose(); });
+  const [actors, umbrellas] = scene.props.children.map(({ props }) => {
+    const [geometry, , capacity] = props.args;
+    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    const setMatrixAt = mesh.setMatrixAt.bind(mesh);
+    mesh.setMatrixAt = (index, matrix) => {
+      assert.ok(index < capacity, 'the painter cannot write a part beyond the instance buffer');
+      setMatrixAt(index, matrix);
+    };
+    props.ref.current = mesh;
+    return mesh;
+  });
+  step(null, 1 / 24);
+  assert.ok(actors.count > 420, 'parts written: ' + actors.count + ', canopies: ' + umbrellas.count);
+  assert.equal(umbrellas.count, 17);
 });
 
 function createSkySimulation(t) {

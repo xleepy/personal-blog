@@ -1,7 +1,7 @@
 import { Color } from 'three';
 import { MeshBuilder, type Point } from './meshBuilder';
 import { parkPathDepth, parkPlaza } from './parkRoutes';
-import { isNearSideStreet, SIDE_STREET_HALF_WIDTH } from './sideStreet';
+import { isNearSideStreet } from './sideStreet';
 import { streetDepth } from './street';
 
 type Radius = [x: number, y: number, z: number];
@@ -48,7 +48,7 @@ export function buildSnowdrifts(snow: MeshBuilder) {
   for (const [index, x] of [-14.6, -11.9, -8.7, -5.8, -0.5, 3.2, 6.7, 9.5, 13.6, 18.1].entries()) {
     const z = streetDepth(x) + 3.18 + (index % 2) * 0.18;
     const width = 0.63 + (index % 3) * 0.22;
-    if (!isNearSideStreet(x, z, SIDE_STREET_HALF_WIDTH + width)) {
+    if (!isNearSideStreet(x, z, width)) {
       ellipsoid(snow, [x, 0.019, z], [width, 0.13 + (index % 4) * 0.034, 0.27], PACKED_SNOW, true);
     }
   }

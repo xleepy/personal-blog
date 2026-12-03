@@ -1,10 +1,9 @@
 import { Color } from 'three';
 import { buildHills, buildPark } from './landscape';
 import { MeshBuilder } from './meshBuilder';
-import { SIDE_STREET_HALF_WIDTH, cityStreet, isNearSideStreet, parkStreet, type SideStreet } from './sideStreet';
-import {
-  CROSSING_X, LANE_OFFSET, SIDEWALK_OFFSET, SIDEWALK_OUTSIDE, STREET_HALF_WIDTH, STREET_Y, streetDepth,
-} from './street';
+import { buildRoadNetwork } from './roadGeometry';
+import { isNearSideStreet } from './sideStreet';
+import { streetDepth } from './street';
 import { buildSnowdrifts } from './winterPark';
 
 const STEEL = ['#657c8e', '#687486', '#51697c', '#858698', '#82949d'].map((color) => new Color(color));
@@ -14,10 +13,6 @@ const NEON = new Color('#6baebf');
 const BEACON = new Color('#ec7c68');
 const ROOF_SNOW = new Color('#e1eaf0');
 const SNOW_CAP_HEIGHT = 0.048;
-const ASPHALT = new Color('#465360');
-const ROAD_MARKING = new Color('#9caaaf');
-const CURB = new Color('#687784');
-const LAMP_POST = new Color('#4e616e');
 
 type Tower = [x: number, z: number, width: number, height: number, crown: 'flat' | 'step' | 'spire'];
 type CityLayers = { body: MeshBuilder; lights: MeshBuilder; snow: MeshBuilder };
@@ -25,7 +20,7 @@ type CityLayers = { body: MeshBuilder; lights: MeshBuilder; snow: MeshBuilder };
 const TOWERS: readonly Tower[] = [
   [-17.2, -5.5, 1.44, 2.8, 'flat'],
   [-18.55, -3.85, 1.9, 3.5, 'step'],
-  [-13.55, -5.8, 1.4, 4.3, 'step'],
+  [-12.65, -5.8, 1.4, 4.3, 'step'],
   [-12.5, -1.2, 1.45, 2.4, 'flat'],
   [-10.8, -1.9, 1.24, 4.2, 'step'],
   [-9.1, -2.4, 1.32, 3.2, 'flat'],
@@ -131,66 +126,6 @@ function buildTower({ body, lights, snow }: CityLayers, tower: Tower, index: num
   }
 }
 
-function streetStrip(body: MeshBuilder, from: number, to: number, near: number, far: number, y: number, color: Color) {
-  for (let left = from; left < to; left += 0.32) {
-    const right = Math.min(left + 0.32, to);
-    const leftDepth = streetDepth(left);
-    const rightDepth = streetDepth(right);
-    body.quad([left, y, leftDepth + near], [right, y, rightDepth + near],
-      [right, y, rightDepth + far], [left, y, leftDepth + far], color);
-  }
-}
-
-function buildStreetLamp(body: MeshBuilder, lights: MeshBuilder, x: number, z: number) {
-  body.box(x, STREET_Y, z, 0.045, 0.79, 0.045, LAMP_POST);
-  body.box(x, 0.80, z + 0.07, 0.10, 0.044, 0.18, LAMP_POST);
-  lights.box(x, 0.795, z + 0.11, 0.078, 0.032, 0.12, WINDOW_LIGHT[0]);
-}
-
-function buildStreet(body: MeshBuilder, lights: MeshBuilder) {
-  const sidewalk = new Color('#76818a');
-  streetStrip(body, -68, 51, STREET_HALF_WIDTH, -STREET_HALF_WIDTH, STREET_Y, ASPHALT);
-  streetStrip(body, -68, 51, SIDEWALK_OUTSIDE, STREET_HALF_WIDTH, STREET_Y + 0.034, sidewalk);
-  streetStrip(body, -68, 51, -STREET_HALF_WIDTH, -SIDEWALK_OUTSIDE, STREET_Y + 0.034, sidewalk);
-  for (let x = -44; x < 42; x += 1.46) {
-    const acrossJunction = x + 0.48 >= parkStreet.startX && x <= cityStreet.startX;
-    if (!acrossJunction && Math.abs(x + 0.24 - CROSSING_X) > 0.90) {
-      streetStrip(body, x, x + 0.48, 0.021, -0.021, STREET_Y + 0.003, ROAD_MARKING);
-    }
-  }
-  for (let lane = -3; lane <= 3; lane++) {
-    const center = lane * LANE_OFFSET / 2;
-    streetStrip(body, CROSSING_X - 0.54, CROSSING_X + 0.54,
-      center + 0.065, center - 0.065, STREET_Y + 0.004, ROAD_MARKING);
-  }
-  for (let x = -25; x < 25; x += 3.8) {
-    const z = streetDepth(x) - SIDEWALK_OFFSET - 0.56;
-    if (!isNearSideStreet(x, z, 0.94)) buildStreetLamp(body, lights, x, z);
-  }
-}
-
-function paveSideStreet(body: MeshBuilder, street: SideStreet, { from, to, halfWidth, offset, color }: {
-  from: number; to: number; halfWidth: number; offset: number; color: Color;
-}) {
-  const edge = (pose: ReturnType<SideStreet['poseAt']>, width: number): [number, number, number] =>
-    [pose.x + Math.sin(pose.heading) * width, pose.height + offset, pose.z + Math.cos(pose.heading) * width];
-  let previous = street.poseAt(from);
-  for (let distance = from; distance < to; distance += 0.20) {
-    const next = street.poseAt(Math.min(distance + 0.20, to));
-    body.quad(edge(previous, halfWidth), edge(next, halfWidth), edge(next, -halfWidth), edge(previous, -halfWidth), color);
-    previous = next;
-  }
-}
-
-function buildSideStreet(body: MeshBuilder, street: SideStreet) {
-  paveSideStreet(body, street, { from: 0.50, to: street.length, halfWidth: SIDE_STREET_HALF_WIDTH + 0.11, offset: -0.005, color: CURB });
-  paveSideStreet(body, street, { from: 0, to: street.length, halfWidth: SIDE_STREET_HALF_WIDTH, offset: 0, color: ASPHALT });
-  for (const stripe of [-0.31, -0.105, 0.10, 0.305]) {
-    const from = street.crossing.distance + stripe;
-    paveSideStreet(body, street, { from, to: from + 0.093, halfWidth: 0.54, offset: 0.006, color: ROAD_MARKING });
-  }
-}
-
 export function createMetropolisGeometry() {
   const layers: CityLayers = { body: new MeshBuilder(), lights: new MeshBuilder(), snow: new MeshBuilder() };
   const { body, lights, snow } = layers;
@@ -217,7 +152,7 @@ export function createMetropolisGeometry() {
     const width = 0.87 + seed(index * 3) * 1.1;
     const height = 0.78 + (0.85 + (1 - Math.abs(index - 11) / 11) * 2.1) * seed(index + 50);
     const blockDepth = 0.96 + seed(index + 14) * 0.9;
-    if (isNearSideStreet(x, depth, SIDE_STREET_HALF_WIDTH + Math.hypot(width, blockDepth) / 2)) continue;
+    if (isNearSideStreet(x, depth, Math.hypot(width, blockDepth) / 2)) continue;
     body.box(x, 0, depth, width, height, blockDepth, STEEL[index % STEEL.length]);
     if (index % 4 === 1) body.box(x - width * 0.14, height, depth, width * 0.54, 0.36, 0.58, STEEL[4]);
   }
@@ -248,14 +183,8 @@ export function createMetropolisGeometry() {
     lights.box(x, 0.40, z + 0.412, width * 0.59, 0.075, 0.021, WINDOW_LIGHT[index % WINDOW_LIGHT.length]);
   }
 
-  buildStreet(body, lights);
   buildPark(body, lights, snow);
-  buildSideStreet(body, parkStreet);
-  buildSideStreet(body, cityStreet);
-  for (const distance of [3.8, 6.5, 9.2]) {
-    const { x, z, heading } = cityStreet.poseAt(distance);
-    buildStreetLamp(body, lights, x - Math.sin(heading) * 0.94, z - Math.cos(heading) * 0.94);
-  }
+  buildRoadNetwork(body, lights);
   buildSnowdrifts(snow);
   return { body: body.build(), lights: lights.build(), snow: snow.build() };
 }

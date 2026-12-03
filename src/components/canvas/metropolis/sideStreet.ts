@@ -1,22 +1,27 @@
-import { CubicBezierCurve3, CurvePath, MathUtils, Vector3 } from 'three';
+import { CubicBezierCurve3, CurvePath, LineCurve3, MathUtils, Vector3 } from 'three';
 import {
-  LANE_OFFSET, SIDEWALK_OFFSET, SIDEWALK_OUTSIDE, STREET_HALF_WIDTH, STREET_Y, streetDepth, streetHeading, type Direction,
+  LANE_OFFSET, LONGEST_CAR_HALF_LENGTH, LONGEST_CAR_HALF_WIDTH, PARK_APRON_OUTSIDE, SIDEWALK_OFFSET,
+  SIDEWALK_OUTSIDE, SIDEWALK_Y, STREET_HALF_WIDTH, STREET_Y, streetDepth, streetSlope, type Direction,
 } from './street';
 
-export const SIDE_STREET_HALF_WIDTH = 0.68;
+export const JUNCTION_X = -15;
+export const SIDE_STREET_HALF_WIDTH = 0.78;
+export const SIDE_STREET_WALK_WIDTH = 0.58;
+export const SIDE_STREET_OUTER_EDGE = SIDE_STREET_HALF_WIDTH + SIDE_STREET_WALK_WIDTH;
+export const JUNCTION_LEFT = JUNCTION_X - SIDE_STREET_HALF_WIDTH;
+export const JUNCTION_RIGHT = JUNCTION_X + SIDE_STREET_HALF_WIDTH;
+
+const TURN_RADIUS = 1.48;
+const QUARTER_TURN_HANDLE = TURN_RADIUS * 0.55228475;
+const TURN_JOIN_OUTWARD = LANE_OFFSET + TURN_RADIUS;
+const STRAIGHT_END_OUTWARD = 4.4;
 
 type RoadPoint = [x: number, z: number];
 type RoadPose = { x: number; z: number; heading: number; height: number };
-type BranchPlan = {
-  direction: Direction;
-  startX: number;
-  bendX: number;
-  bendDepth: number;
-  finish: [RoadPoint, RoadPoint];
-};
+type BranchPlan = { direction: Direction; finish: [RoadPoint, RoadPoint] };
 
 function sidewalkCrossing(poseAt: (distance: number) => RoadPose, length: number, direction: Direction) {
-  let center: { x: number; distance: number } | undefined;
+  let crossingDistance: number | undefined;
   let yieldAt = 0;
   let boulevardClearAt = 0;
   for (let distance = 0; distance < length; distance += 0.025) {
@@ -25,74 +30,97 @@ function sidewalkCrossing(poseAt: (distance: number) => RoadPose, length: number
     const sin = Math.sin(heading);
     let minOffset = Infinity;
     let maxOffset = -Infinity;
-    // Measure both bumpers and mirrors of the longest van against the curb.
-    for (const along of [-0.66, 0.66]) {
-      for (const across of [-0.27, 0.27]) {
-        const cornerX = x + along * cos + across * sin;
-        const cornerZ = z - along * sin + across * cos;
-        const offset = (cornerZ - streetDepth(cornerX)) * direction;
-        minOffset = Math.min(minOffset, offset);
-        maxOffset = Math.max(maxOffset, offset);
+    for (const along of [-LONGEST_CAR_HALF_LENGTH, 0, LONGEST_CAR_HALF_LENGTH]) {
+      for (const across of [-LONGEST_CAR_HALF_WIDTH, LONGEST_CAR_HALF_WIDTH]) {
+        const edgeX = x + along * cos + across * sin;
+        const edgeZ = z - along * sin + across * cos;
+        const outward = (edgeZ - streetDepth(edgeX)) * direction;
+        minOffset = Math.min(minOffset, outward);
+        maxOffset = Math.max(maxOffset, outward);
       }
     }
     if (maxOffset < STREET_HALF_WIDTH - 0.015) yieldAt = distance;
     if (!boulevardClearAt && minOffset > STREET_HALF_WIDTH + 0.07) boulevardClearAt = distance;
-    if (!center && (z - streetDepth(x)) * direction >= SIDEWALK_OFFSET) center = { x, distance };
-    if (center && minOffset > SIDEWALK_OUTSIDE + 0.09) {
-      return { ...center, yieldAt, boulevardClearAt, clearAt: distance };
+    if (crossingDistance === undefined && (z - streetDepth(x)) * direction >= SIDEWALK_OFFSET) {
+      crossingDistance = distance;
+    }
+    if (crossingDistance !== undefined && minOffset > SIDEWALK_OUTSIDE + 0.09) {
+      return { x: JUNCTION_X, distance: crossingDistance, yieldAt, boulevardClearAt, clearAt: distance };
     }
   }
   throw new Error('The side street must clear the sidewalk');
 }
 
-function createSideStreet({ direction, startX, bendX, bendDepth, finish }: BranchPlan) {
-  const startZ = streetDepth(startX) + direction * LANE_OFFSET;
-  const heading = streetHeading(startX, direction);
-  const bend = new Vector3(bendX, 0, startZ + direction * bendDepth);
-  const route = new CurvePath<Vector3>();
-  route.add(new CubicBezierCurve3(
-    new Vector3(startX, 0, startZ),
-    new Vector3(startX + 1.45 * Math.cos(heading), 0, startZ - 1.45 * Math.sin(heading)),
-    new Vector3(bend.x, 0, bend.z - direction * 1.55),
-    bend,
-  ));
-  route.add(new CubicBezierCurve3(
-    bend,
-    new Vector3(bend.x, 0, bend.z + direction * 5.1),
-    new Vector3(finish[0][0], 0, finish[0][1]),
-    new Vector3(finish[1][0], 0, finish[1][1]),
+function createSideStreet({ direction, finish }: BranchPlan) {
+  // The road plan measures outward from the boulevard, so the mouth shares the boulevard's curb.
+  const planPoint = ([x, z]: RoadPoint) => new Vector3(x, 0, direction * (z - streetDepth(x)));
+  const startX = JUNCTION_X - direction * TURN_RADIUS;
+  const join = new Vector3(JUNCTION_X, 0, TURN_JOIN_OUTWARD);
+  const approach = new CubicBezierCurve3(
+    new Vector3(startX, 0, LANE_OFFSET),
+    new Vector3(startX + direction * QUARTER_TURN_HANDLE, 0, LANE_OFFSET),
+    new Vector3(JUNCTION_X, 0, TURN_JOIN_OUTWARD - QUARTER_TURN_HANDLE),
+    join,
+  );
+  const straightEnd = new Vector3(JUNCTION_X, 0, STRAIGHT_END_OUTWARD);
+  const road = new CurvePath<Vector3>();
+  road.add(new LineCurve3(new Vector3(JUNCTION_X, 0, STREET_HALF_WIDTH), straightEnd));
+  road.add(new CubicBezierCurve3(
+    straightEnd,
+    new Vector3(JUNCTION_X, 0, STRAIGHT_END_OUTWARD + 5.1),
+    planPoint(finish[0]),
+    planPoint(finish[1]),
   ));
 
-  const length = route.getLength();
-  function poseAt(distance: number): RoadPose {
-    const progress = MathUtils.clamp(distance / length, 0, 1);
-    const { x, z } = route.getPoint(progress);
-    const tangent = route.getTangent(progress);
+  function worldPose(point: Vector3, tangent: Vector3, across = 0): RoadPose {
+    const x = point.x - tangent.z * across;
+    const outward = point.z + tangent.x * across;
+    const worldTangentZ = streetSlope(x) * tangent.x + direction * tangent.z;
     return {
       x,
-      z,
-      heading: Math.atan2(-tangent.z, tangent.x),
-      height: STREET_Y + 0.003 + 0.046 * MathUtils.smoothstep(distance, 0.18, 0.62),
+      z: streetDepth(x) + direction * outward,
+      heading: Math.atan2(-worldTangentZ, tangent.x),
+      height: STREET_Y + 0.046 * MathUtils.smoothstep(point.z, PARK_APRON_OUTSIDE, STRAIGHT_END_OUTWARD),
     };
   }
 
+  const roadLength = road.getLength();
+  function roadPoseAt(distance: number, across = 0): RoadPose {
+    const progress = MathUtils.clamp(distance / roadLength, 0, 1);
+    return worldPose(road.getPoint(progress), road.getTangent(progress), across);
+  }
+
+  const approachLength = approach.getLength();
+  const joinDistance = TURN_JOIN_OUTWARD - STREET_HALF_WIDTH;
+  const length = approachLength + roadLength - joinDistance;
+  function poseAt(distance: number): RoadPose {
+    if (distance >= approachLength) return roadPoseAt(joinDistance + distance - approachLength);
+    const progress = MathUtils.clamp(distance / approachLength, 0, 1);
+    return worldPose(approach.getPointAt(progress), approach.getTangentAt(progress));
+  }
+
+  const sidewalkEnd = direction === 1 ? PARK_APRON_OUTSIDE : SIDEWALK_OUTSIDE;
   return {
-    direction, startX, length, poseAt,
+    direction, startX, length, poseAt, roadLength, roadPoseAt,
+    sidewalkStart: sidewalkEnd - STREET_HALF_WIDTH,
     crossing: sidewalkCrossing(poseAt, length, direction),
-    samples: route.getSpacedPoints(Math.ceil(length * 3)),
+    samples: road.getSpacedPoints(Math.ceil(roadLength * 4)).map(({ x, z }) => ({ x, z: streetDepth(x) + direction * z })),
   };
 }
 
 export type SideStreet = ReturnType<typeof createSideStreet>;
 
-export const parkStreet = createSideStreet({
-  direction: 1, startX: -16.65, bendX: -14.2, bendDepth: 3.75, finish: [[-10.9, 23.8], [-17, 35]],
-});
-export const cityStreet = createSideStreet({
-  direction: -1, startX: -13.1, bendX: -15.36, bendDepth: 3.55, finish: [[-15.65, -12.7], [-11.6, -16.8]],
-});
+export const parkStreet = createSideStreet({ direction: 1, finish: [[-10.9, 23.8], [-17, 35]] });
+export const cityStreet = createSideStreet({ direction: -1, finish: [[-15.65, -12.7], [-11.6, -16.8]] });
 
-export function isNearSideStreet(x: number, z: number, clearance: number) {
+export function boulevardWalkingHeight(x: number) {
+  const mouthEdgeDistance = Math.abs(x - JUNCTION_X) - SIDE_STREET_HALF_WIDTH;
+  const curbTransition = MathUtils.smoothstep(mouthEdgeDistance, -0.10, 0.10);
+  return MathUtils.lerp(STREET_Y, SIDEWALK_Y, curbTransition);
+}
+
+export function isNearSideStreet(x: number, z: number, margin: number) {
   const street = z >= streetDepth(x) ? parkStreet : cityStreet;
+  const clearance = SIDE_STREET_OUTER_EDGE + margin;
   return street.samples.some((point) => (point.x - x) ** 2 + (point.z - z) ** 2 < clearance ** 2);
 }

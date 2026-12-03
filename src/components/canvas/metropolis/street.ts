@@ -1,10 +1,16 @@
+import { MathUtils } from 'three';
+
 export const STREET_END = 42;
 export const LANE_OFFSET = 0.57;
 export const STREET_HALF_WIDTH = 1.05;
 export const SIDEWALK_OFFSET = 1.51;
 export const SIDEWALK_OUTSIDE = 1.88;
+export const PARK_APRON_OUTSIDE = 2.82;
 export const STREET_Y = 0.03;
+export const SIDEWALK_Y = STREET_Y + 0.034;
 export const CROSSING_X = -2.4;
+export const LONGEST_CAR_HALF_LENGTH = 0.66;
+export const LONGEST_CAR_HALF_WIDTH = 0.27;
 
 export const STREET_LENGTH = 2 * STREET_END;
 
@@ -15,9 +21,12 @@ export function streetDepth(x: number) {
   return 5.3 + Math.sin(x * 0.16) * 0.92 + Math.sin(x * 0.065) * 0.8;
 }
 
+export function streetSlope(x: number) {
+  return 0.1472 * Math.cos(x * 0.16) + 0.052 * Math.cos(x * 0.065);
+}
+
 export function streetHeading(x: number, direction: Direction) {
-  const slope = 0.1472 * Math.cos(x * 0.16) + 0.052 * Math.cos(x * 0.065);
-  return Math.atan2(-direction * slope, direction);
+  return Math.atan2(-direction * streetSlope(x), direction);
 }
 
 export function streetSignal(time: number): Signal {
@@ -58,6 +67,29 @@ export function walkSegment(length: number, pace: number, seconds: number) {
     return { distance: length - pace * remaining ** 2 / (2 * WALK_RAMP), speed: pace * remaining / WALK_RAMP };
   }
   return { distance: pace * (seconds - WALK_RAMP / 2), speed: pace };
+}
+
+export function walkRoundTrip({ start, end, pace, rest, offset }: {
+  start: number;
+  end: number;
+  pace: number;
+  rest: number;
+  offset: number;
+}, time: number) {
+  const length = end - start;
+  const duration = length / pace + WALK_RAMP;
+  const leg = duration + rest;
+  const lap = (time + offset) % (2 * leg);
+  const returning = lap >= leg;
+  const elapsed = lap - (returning ? leg : 0);
+  const movement = elapsed < duration ? walkSegment(length, pace, elapsed) : { distance: length, speed: 0 };
+  const turn = MathUtils.smoothstep(elapsed, duration, leg);
+  return {
+    position: returning ? end - movement.distance : start + movement.distance,
+    turnAngle: Math.PI * (Number(returning) + turn),
+    stride: movement.speed / pace,
+    phase: (movement.distance + (returning ? length : 0)) * 2 * Math.PI / 0.78,
+  };
 }
 
 export function walkerPose(walker: Walker, time: number) {

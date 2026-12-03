@@ -2,7 +2,7 @@ import { Color } from 'three';
 import type { MeshBuilder, Point } from './meshBuilder';
 import { PARK_WALKWAY_Y, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
 import { isNearSideStreet } from './sideStreet';
-import { STREET_Y, streetDepth } from './street';
+import { streetDepth } from './street';
 
 const FAR_RIDGE: readonly Point[] = [
   [-100, 1, -48], [-70, 2.0, -49], [-55, 3.7, -47], [-44, 4.2, -46], [-34, 3.6, -45],
@@ -121,7 +121,6 @@ function buildPathLight(body: MeshBuilder, lights: MeshBuilder, x: number, z: nu
 export function buildPark(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
   parkStrip(body, () => 87, (x) => streetDepth(x) + 1.87, PARK_Y, LAWN, PARK_EDGE);
   parkStrip(snow, () => 87, (x) => streetDepth(x) + 1.87, PARK_Y + 0.009, SNOW_LAWN, SNOW_EDGE);
-  parkStrip(body, (x) => streetDepth(x) + 2.82, (x) => streetDepth(x) + 1.86, STREET_Y + 0.038, PAVING);
   parkStrip(body, (x) => parkPathDepth(x) + 0.51, (x) => parkPathDepth(x) - 0.51, PATH_Y, PAVING);
   parkStrip(body, (x) => gardenPathDepth(x) + 0.58, (x) => gardenPathDepth(x) - 0.58, PATH_Y, PAVING);
   for (let far = parkEntranceDepth; far < 46; far += 0.45) {
@@ -147,16 +146,16 @@ export function buildPark(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuil
     [-6.4, 44.25, 0.83], [3.7, 44.7, 0.91],
   ];
   trees.forEach(([x, z, height], index) => {
-    if (!isNearSideStreet(x, z, 1.05)) buildTree(body, snow, x, z, height, index);
+    if (!isNearSideStreet(x, z, height * 0.34)) buildTree(body, snow, x, z, height, index);
   });
 
   for (const x of [-21, -14.9, -8.7, 0.4, 6.8, 12.3]) {
     const z = parkPathDepth(x) + 0.83;
-    if (!isNearSideStreet(x, z, 1.00)) buildBench(body, x, z);
+    if (!isNearSideStreet(x, z, 0.42)) buildBench(body, x, z);
   }
   for (const x of [-31, -23.8, -16.7, -11.0, -6.8, -0.5, 4.8, 10.8, 17.8, 23.8]) {
     const z = parkPathDepth(x) - 0.72;
-    if (!isNearSideStreet(x, z, 0.95)) buildPathLight(body, lights, x, z);
+    if (!isNearSideStreet(x, z, 0.11)) buildPathLight(body, lights, x, z);
   }
   for (const x of [-6.1, 2.9]) {
     buildBench(body, x, gardenPathDepth(x) + 0.87);
