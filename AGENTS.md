@@ -1,78 +1,45 @@
 # AGENTS.md
 
-## Project Overview
+The personal blog uses the Next.js 16 App Router, React 19, strict TypeScript and Tailwind CSS 4. It exports static pages to GitHub Pages. Use `package-lock.json` for exact dependency versions and `.github/workflows/gh-pages.yml` for the CI Node.js version.
 
-Personal blog built with Next.js 15 (App Router), React 19, TypeScript 5, and Tailwind CSS 3. Blog posts are written in MDX with frontmatter. Deployed as a static site to GitHub Pages.
+<!-- BEGIN:nextjs-agent-rules -->
 
-## Tech Stack
+## Next.js documentation
 
-- **Framework:** Next.js 16.2.6 (App Router, static export, Turbopack)
-- **Language:** TypeScript 5.9 (strict mode)
-- **UI:** React 19.2, Tailwind CSS 4
-- **3D Graphics:** @react-three/fiber, @react-three/drei, three.js
-- **Content:** MDX with `remark-frontmatter` / `remark-mdx-frontmatter`, `gray-matter` for metadata
-- **API Client:** OpenAPI-generated (`typescript-fetch`) for holidays API
-- **Font:** Roboto via `next/font/google`
-- **Node.js:** v20.18.0
+Before changing Next.js code or configuration, read the relevant App Router guide under `node_modules/next/dist/docs/01-app/`. Those docs match the version installed in the checkout.
+
+<!-- END:nextjs-agent-rules -->
+
+Use the [Next.js best practices](docs/agent-guides/nextjs-best-practices.md) for the blog's export, hydration, assets and verification.
+
+## Project structure
+
+- `src/app/` owns routes, layouts and metadata. `src/app/layout.tsx` composes the desktop, shared weather provider, background and taskbar weather widget.
+- `src/components/` owns the desktop interface. Update `desktopPageShortcuts` in `src/components/desktop-windows.ts` when a page needs a desktop shortcut and Start menu entry.
+- `src/components/canvas/` owns the Three.js and React Three Fiber scene. `src/hooks/` contains browser state such as live weather and local solar time.
+- `src/markdown/posts/` contains MDX posts with YAML frontmatter. `src/utilts/fileUtils.ts` reads content and metadata during the build.
+- `src/api/holidays/` is generated from OpenAPI. Regenerate it with `npm run generate-holidays-api` when the schema changes.
+- `src/app/globals.css` owns the Tailwind CSS 4 configuration and theme variables. Reuse the desktop's existing controls and styles.
+
+## Working in the project
+
+- Start with the affected route, shared component or data boundary. Reuse existing interfaces when they cover the change and preserve their callers' behavior.
+- Use `@/` for imports rooted in `src/`. Default-export named page and layout functions. Use Next.js named exports for route metadata and static parameters.
+- Keep render logic pure and validate the fields you consume at file and network boundaries. Use the existing loading and error states when extending a feature.
+- If tasks are already running in parallel across the same repository, use one worktree and branch per task to isolate edits and build outputs. Check the task's base and preserve edits in the original working tree.
+- Ask for clarification when project direction, architecture or feature scope depends on a material choice that the repository and task do not resolve.
 
 ## Commands
 
 | Command | Description |
 |---|---|
-| `npm run dev` | Start dev server |
-| `npm run build` | Production build |
-| `npm run deploy` | Build with `BASE_PATH=/personal-blog` for GitHub Pages |
-| `npm run lint` | Run ESLint (flat config with next/core-web-vitals + next/typescript) |
-| `npm run generate-holidays-api` | Regenerate OpenAPI client from swagger spec |
+| `npm ci` | Install the versions recorded in the lockfile |
+| `npm run dev` | Start development mode and its weather debug panel |
+| `npm run build` | Build the root-path static site into `out/` with `BASE_PATH` unset |
+| `npm run start` | Serve the existing `out/` directory over HTTP with `npx serve@latest` |
+| `npm run deploy` | Build into `out/` with the GitHub Pages prefix `/personal-blog` |
+| `npm run lint` | Run the repository's ESLint configuration |
+| `npm run test:weather` | Run the weather and rendering tests using Node's test runner |
+| `npm run generate-holidays-api` | Regenerate the holidays client from its OpenAPI schema |
 
-Run `npm run lint` after making changes. There is no test framework configured.
-
-## Project Structure
-
-```
-src/
-  app/              # Next.js App Router pages
-    layout.tsx      # Root layout (Header, font, global styles)
-    page.tsx        # Home page
-    about/          # About page
-    [postSlug]/     # Dynamic blog post route
-  components/       # React components
-    AppCanvas.tsx   # Main 3D canvas wrapper
-    canvas/         # 3D scene components (weather, sky, rain)
-      types.ts      # Type definitions for weather/time visuals
-      constants.ts  # Weather and time-of-day visual configs
-      utils.ts      # Time calculation and color blending
-      SceneBackground.tsx  # Dynamic sky background
-      Sky.tsx       # Cloud rendering and animation
-      Rain.tsx      # Rain particle system
-      index.ts      # Barrel exports
-  hooks/            # Custom React hooks
-    useWeather.ts   # Weather data fetching
-  markdown/         # MDX blog posts and content
-    posts/          # Individual blog post .mdx files
-  api/              # Generated API clients (do not edit manually)
-  utilts/           # Utility functions
-  constants.ts      # App-wide constants
-  mdx-components.tsx # Custom MDX component overrides
-```
-
-## Conventions
-
-- Path alias: `@/*` maps to `./src/*`
-- Blog posts live in `src/markdown/posts/` as `.mdx` files with YAML frontmatter
-- Generated API code in `src/api/` must not be edited manually; regenerate via `npm run generate-holidays-api`
-- Static export: no server-side runtime; all pages are statically generated at build time
-- Styling via Tailwind CSS 4 utility classes; CSS variables for theming (`--background`, `--foreground`, `--font-family`)
-- Tailwind 4 config is CSS-based (no `tailwind.config.ts`); customizations in `src/app/globals.css`
-- ESLint 9 uses flat config (`eslint.config.mjs`)
-- Components use named exports for pages (`export default async function Page`)
-- 3D canvas components in `src/components/canvas/` handle weather-based visuals (clouds, rain, sky colors) that blend with time-of-day effects (sunrise, sunset, night)
-- Weather data fetched via `useWeather` hook; time-of-day calculated client-side based on local time and season
-
-## Deployment
-
-GitHub Actions (`.github/workflows/gh-pages.yml`) builds and deploys to `gh-pages` branch on push to `main`.
-
-## Important
-
-**When in doubt, ask the user before making a decision. Do not make assumptions about project direction, design choices, architecture, or feature scope. If something is ambiguous or you are unsure about the best approach, always clarify with the user first.**
+Run `npm run lint` after changes and select the tests relevant to the behavior you changed. Check an export over HTTP when changing routes, assets or browser startup. The GitHub Actions workflow publishes `out/` to `gh-pages` on pushes to `main`.
