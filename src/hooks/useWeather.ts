@@ -6,6 +6,7 @@ export type WeatherCondition = 'clear' | 'partly-cloudy' | 'overcast' | 'fog' | 
 export type WeatherData = {
   condition: WeatherCondition;
   temperature: number;
+  utcOffsetSeconds?: number;
   humidity: number;
   windSpeed: number;
   weatherCode: number;
@@ -41,14 +42,30 @@ const INITIAL_STATE: WeatherState = {
 export const WeatherContext = createContext<WeatherState | null>(null);
 
 function mapWeatherCode(code: number): WeatherCondition {
-  if (code === 0) return 'clear';
-  if (code === 1 || code === 2) return 'partly-cloudy';
-  if (code === 3) return 'overcast';
-  if ([45, 48].includes(code)) return 'fog';
-  if ([51, 53, 55, 56, 57].includes(code)) return 'drizzle';
-  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return 'rain';
-  if ([71, 73, 75, 77, 85, 86].includes(code)) return 'snow';
-  if ([95, 96, 97, 99].includes(code)) return 'thunderstorm';
+  if (code === 0) {
+    return 'clear';
+  }
+  if (code === 1 || code === 2) {
+    return 'partly-cloudy';
+  }
+  if (code === 3) {
+    return 'overcast';
+  }
+  if ([45, 48].includes(code)) {
+    return 'fog';
+  }
+  if ([51, 53, 55, 56, 57].includes(code)) {
+    return 'drizzle';
+  }
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) {
+    return 'rain';
+  }
+  if ([71, 73, 75, 77, 85, 86].includes(code)) {
+    return 'snow';
+  }
+  if ([95, 96, 97, 99].includes(code)) {
+    return 'thunderstorm';
+  }
   throw new Error('Unknown weather code');
 }
 
@@ -56,23 +73,30 @@ async function fetchWeather(lat: number, lon: number, signal: AbortSignal): Prom
   const request = new AbortController();
   const abort = () => request.abort();
   signal.addEventListener('abort', abort, { once: true });
-  if (signal.aborted) request.abort();
+  if (signal.aborted) {
+    request.abort();
+  }
   const timeout = window.setTimeout(abort, REQUEST_TIMEOUT);
 
   try {
     const res = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,cloud_cover,precipitation,wind_direction_10m,cloud_cover_low,cloud_cover_mid,cloud_cover_high`,
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,cloud_cover,precipitation,wind_direction_10m,cloud_cover_low,cloud_cover_mid,cloud_cover_high`,
       { signal: request.signal },
     );
-    if (!res.ok) throw new Error('Weather fetch failed');
+    if (!res.ok) {
+      throw new Error('Weather fetch failed');
+    }
     const data = await res.json();
     const c = data.current;
     if (!c || ![c.weather_code, c.temperature_2m, c.relative_humidity_2m, c.wind_speed_10m].every(Number.isFinite)) {
       throw new Error('Invalid weather response');
     }
+    const validOffset = Number.isInteger(data.utc_offset_seconds) && Math.abs(data.utc_offset_seconds) <= 14 * 3600;
+    const interval = Number.isFinite(c.interval) && c.interval > 0 ? c.interval : 900;
     return {
       condition: mapWeatherCode(c.weather_code),
       temperature: c.temperature_2m,
+      utcOffsetSeconds: validOffset ? data.utc_offset_seconds : undefined,
       humidity: c.relative_humidity_2m,
       windSpeed: c.wind_speed_10m,
       weatherCode: c.weather_code,
@@ -81,7 +105,7 @@ async function fetchWeather(lat: number, lon: number, signal: AbortSignal): Prom
       cloudCoverMid: Number.isFinite(c.cloud_cover_mid) ? Math.min(100, Math.max(0, c.cloud_cover_mid)) : undefined,
       cloudCoverHigh: Number.isFinite(c.cloud_cover_high) ? Math.min(100, Math.max(0, c.cloud_cover_high)) : undefined,
       precipitation: Number.isFinite(c.precipitation)
-        ? Math.max(0, c.precipitation) * 3600 / (Number.isFinite(c.interval) && c.interval > 0 ? c.interval : 900)
+        ? Math.max(0, c.precipitation) * 3600 / interval
         : undefined,
       windDirection: Number.isFinite(c.wind_direction_10m) ? ((c.wind_direction_10m % 360) + 360) % 360 : undefined,
       latitude: lat,
@@ -106,7 +130,9 @@ function getPosition(signal: AbortSignal, onLatePosition: (position: Geolocation
     let settled = false;
     let timedOut = false;
     const settle = (complete: () => void) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       window.clearTimeout(timeout);
       signal.removeEventListener('abort', abort);
@@ -124,8 +150,11 @@ function getPosition(signal: AbortSignal, onLatePosition: (position: Geolocation
     try {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          if (timedOut && !signal.aborted) onLatePosition(position);
-          else settle(() => resolve(position));
+          if (timedOut && !signal.aborted) {
+            onLatePosition(position);
+            return;
+          }
+          settle(() => resolve(position));
         },
         (error) => settle(() => reject(error)),
         { timeout: REQUEST_TIMEOUT, maximumAge: REFRESH_INTERVAL },
@@ -146,13 +175,17 @@ export function useWeatherState(): WeatherState {
     let current = INITIAL_STATE;
 
     function publish(next: WeatherState) {
-      if (cancelled) return;
+      if (cancelled) {
+        return;
+      }
       current = next;
       setState(next);
     }
 
     async function load() {
-      if (loading || cancelled) return;
+      if (loading || cancelled) {
+        return;
+      }
       loading = true;
       controller = new AbortController();
       const signal = controller.signal;
@@ -160,8 +193,12 @@ export function useWeatherState(): WeatherState {
       publish({ ...current, status: current.weather ? 'refreshing' : 'loading' });
 
       function rememberPosition({ coords }: GeolocationPosition) {
-        if (cancelled || current.location) return false;
-        const { latitude, longitude } = coords;
+        if (cancelled || current.location) {
+          return false;
+        }
+        // Round to the surrounding area before storing or sending device coordinates.
+        const latitude = Number(coords.latitude.toFixed(2));
+        const longitude = Number(coords.longitude.toFixed(2));
         publish({ ...current, location: { latitude, longitude } });
         return true;
       }
@@ -170,11 +207,15 @@ export function useWeatherState(): WeatherState {
         if (!current.location) {
           try {
             const position = await getPosition(signal, (latePosition) => {
-              if (rememberPosition(latePosition) && !loading) void load();
+              if (rememberPosition(latePosition) && !loading) {
+                void load();
+              }
             });
             rememberPosition(position);
           } catch {
-            if (signal.aborted) return;
+            if (signal.aborted) {
+              return;
+            }
           }
         }
 
@@ -185,8 +226,12 @@ export function useWeatherState(): WeatherState {
         try {
           weather = await fetchWeather(coordinates.latitude, coordinates.longitude, signal);
         } catch {
-          if (signal.aborted) return;
-          if (source === 'prague') throw new Error('Weather unavailable');
+          if (signal.aborted) {
+            return;
+          }
+          if (source === 'prague') {
+            throw new Error('Weather unavailable');
+          }
           weather = await fetchWeather(PRAGUE.latitude, PRAGUE.longitude, signal);
           source = 'prague';
         }
@@ -200,19 +245,27 @@ export function useWeatherState(): WeatherState {
         }
       } finally {
         loading = false;
-        if (!forecastLocation && current.location && !signal.aborted) void load();
+        if (!forecastLocation && current.location && !signal.aborted) {
+          void load();
+        }
       }
     }
 
     const refreshIfStale = () => {
-      if (document.visibilityState === 'visible' && (current.updatedAt === null || Date.now() - current.updatedAt >= REFRESH_INTERVAL)) {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      const stale = current.updatedAt === null || Date.now() - current.updatedAt >= REFRESH_INTERVAL;
+      if (stale) {
         void load();
       }
     };
 
     void load();
     const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
+      if (document.visibilityState === 'visible') {
+        void load();
+      }
     }, REFRESH_INTERVAL);
     document.addEventListener('visibilitychange', refreshIfStale);
     window.addEventListener('focus', refreshIfStale);
@@ -230,6 +283,8 @@ export function useWeatherState(): WeatherState {
 
 export function useWeather(): WeatherState {
   const state = useContext(WeatherContext);
-  if (!state) throw new Error('useWeather must be used within WeatherProvider');
+  if (!state) {
+    throw new Error('useWeather must be used within WeatherProvider');
+  }
   return state;
 }

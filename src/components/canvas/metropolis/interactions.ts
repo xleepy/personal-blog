@@ -1,0 +1,177 @@
+import { secondsToStop } from './busStop';
+import { preference } from './choices';
+import type { WalkingResident } from './pedestrianSpacing';
+import { pairId, relationship } from './relationships';
+import { PARK_ROUTES } from './residentRoutes';
+import { homeRoutes, type Resident } from './residents';
+import { commuting } from './routines';
+import type { Bus } from './traffic';
+
+type Place = 'stop' | 'street' | 'bench';
+export type Interaction = {
+  first: number;
+  second: number;
+  place: Place;
+  kind: 'wave' | 'talk';
+  start: number;
+  end: number;
+};
+
+export type SocialLife = {
+  active: readonly Interaction[];
+  recent: readonly Interaction[];
+  availableAt: Readonly<Record<number, number>>;
+};
+
+type Context = {
+  seed: number;
+  time: number;
+  solarHour: number;
+  weekend: boolean;
+  parkActivity: number;
+  raining: boolean;
+  bus: Bus;
+  checkNearby: boolean;
+};
+
+const affinity = { strangers: 0.06, acquaintances: 0.42, neighbors: 0.61, friends: 0.85 };
+
+export function partnerOf(event: Interaction, id: number) {
+  if (event.first === id) {
+    return event.second;
+  }
+  return event.second === id ? event.first : undefined;
+}
+
+// Only the city-side pavement and the park paths have room to stop.
+// Keep the crossing, its approaches and the bus doorway clear.
+function meetingPlace(person: Resident, bus: Bus): Place | undefined {
+  const { activity, distance } = person;
+  if (activity.kind === 'stop') {
+    if (activity.joinedAt === null || person.stride > 0 || bus.visit.phase === 'stopped' || secondsToStop(bus) < 1.5) {
+      return;
+    }
+    return 'stop';
+  }
+  if (activity.kind === 'park') {
+    if (activity.restUntil !== null) {
+      return 'bench';
+    }
+    const path = PARK_ROUTES[activity.seat];
+    const onTrail = distance < path.approach - 1 || distance > path.leave + 1;
+    if (onTrail && distance > 1.5 && distance < path.length - 1.5) {
+      return 'street';
+    }
+    return;
+  }
+  if (activity.kind === 'out' && distance < homeRoutes(person.id).out.gate - 1) {
+    return 'street';
+  }
+  if (activity.kind === 'back' && distance > homeRoutes(person.id).back.clear + 1) {
+    return 'street';
+  }
+}
+
+type Candidate = { person: Resident; pose: WalkingResident['pose']; place: Place };
+
+function closeEnough(a: Candidate, b: Candidate, range: number) {
+  return a.place === b.place && Math.hypot(a.pose.x - b.pose.x, a.pose.z - b.pose.z) <= range;
+}
+
+function propose(a: Candidate, b: Candidate, context: Context): Interaction | undefined {
+  const { seed, time, solarHour, weekend, raining, parkActivity } = context;
+  const { place } = a;
+  const first = a.person.id;
+  const second = b.person.id;
+  const pair = pairId(first, second);
+  const bond = relationship(seed, first, second);
+  if (place === 'street' && bond === 'strangers') {
+    return;
+  }
+  const left = a.person.routine;
+  const right = b.person.routine;
+  const interest = (left.sociability + right.sociability + left.friendliness + right.friendliness) / 4;
+  const chance = affinity[bond] + interest * 0.34;
+  // Give the pair time to reconsider instead of rolling every simulation tick.
+  const moment = Math.floor(time / 5);
+  if (preference(seed, pair, moment, 'meet') >= chance) {
+    return;
+  }
+
+  const rushed = commuting(solarHour, weekend);
+  const leisurely = !rushed && !raining && parkActivity > 0.6;
+  const chatChance = leisurely ? 0.3 + interest * 0.6 : 0.12;
+  const wave = place === 'street' && preference(seed, pair, moment, 'talk') >= chatChance;
+  const patience = (left.patience + right.patience) / 2;
+  const variation = preference(seed, pair, moment, 'duration');
+  const duration = 3 + 3 * patience + 3 * variation;
+  const pace = leisurely ? 1 : 0.64;
+  const seconds = wave ? 1.4 : duration * pace;
+  return { first, second, place, kind: wave ? 'wave' : 'talk', start: time, end: time + seconds };
+}
+
+export function advanceInteractions(previous: SocialLife, people: readonly Resident[], walkers: readonly WalkingResident[],
+  context: Context): SocialLife {
+  const { time, bus, checkNearby } = context;
+  if (!checkNearby && !previous.active.length) {
+    return previous;
+  }
+
+  const nearby = new Map<number, Candidate>();
+  for (const person of people) {
+    const place = meetingPlace(person, bus);
+    if (!place) {
+      continue;
+    }
+    const walker = walkers.find(({ id }) => id === person.id);
+    if (walker) {
+      nearby.set(person.id, { person, place, pose: walker.pose });
+    }
+  }
+
+  const active: Interaction[] = [];
+  let { availableAt, recent } = previous;
+  for (const event of previous.active) {
+    const a = nearby.get(event.first);
+    const b = nearby.get(event.second);
+    if (time < event.end && a && b && a.place === event.place && closeEnough(a, b, 1.65)) {
+      active.push(event);
+      nearby.delete(event.first);
+      nearby.delete(event.second);
+      continue;
+    }
+    availableAt = { ...availableAt, [event.first]: time + 8, [event.second]: time + 8 };
+  }
+
+  if (checkNearby) {
+    for (const [id, a] of nearby) {
+      if (availableAt[id] > time) {
+        continue;
+      }
+      for (const [other, b] of nearby) {
+        if (other <= id || availableAt[other] > time || !closeEnough(a, b, 0.95)) {
+          continue;
+        }
+        const event = propose(a, b, context);
+        if (!event) {
+          continue;
+        }
+        active.push(event);
+        recent = [event, ...recent.slice(0, 5)];
+        nearby.delete(id);
+        nearby.delete(other);
+        break;
+      }
+    }
+  }
+  return { active, availableAt, recent };
+}
+
+export function stoppedToTalk(events: readonly Interaction[], time: number) {
+  return events.flatMap((event) => {
+    if (event.place !== 'street' || event.kind !== 'talk' || time >= event.end) {
+      return [];
+    }
+    return [event.first, event.second];
+  });
+}

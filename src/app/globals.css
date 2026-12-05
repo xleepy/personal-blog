@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  --taskbar-height: 44px;
   --win98-face: #c0c0c0;
   --win98-light: #ffffff;
   --win98-highlight: #dfdfdf;
@@ -140,7 +141,7 @@ a {
   --window-top: clamp(36px, 8dvh, 84px);
   --window-left-gutter: 132px;
   --window-right-gutter: 18px;
-  height: calc(100dvh - 44px);
+  height: calc(100dvh - var(--taskbar-height));
   position: relative;
   z-index: 10;
 }
@@ -298,10 +299,6 @@ a {
     linear-gradient(135deg, transparent 0 81%, #000 82% 88%, transparent 89%);
   cursor: nwse-resize;
   touch-action: none;
-}
-
-.win98-resize-handle.is-resizing {
-  cursor: nwse-resize;
 }
 
 .win98-resize-handle:focus-visible {
@@ -670,7 +667,7 @@ a {
   right: 0;
   bottom: 0;
   left: 0;
-  height: 44px;
+  height: var(--taskbar-height);
   padding: 4px;
   background: var(--win98-face);
   border-top: 2px solid var(--win98-light);
@@ -786,6 +783,13 @@ a {
 }
 
 /* Start menu */
+.win98-location-notice .win98-tooltip {
+  position: fixed;
+  bottom: var(--taskbar-height);
+  right: 6px;
+  max-width: calc(100vw - 12px);
+}
+
 .win98-start-menu {
   position: absolute;
   z-index: 80;
@@ -945,7 +949,7 @@ a {
 /* Desktop applications */
 .win98-app-window {
   position: fixed;
-  max-height: calc(100dvh - 58px);
+  max-height: calc(100dvh - var(--taskbar-height) - var(--app-top));
   box-shadow:
     inset 1px 1px var(--win98-light),
     inset -1px -1px var(--win98-shadow),
@@ -977,7 +981,8 @@ a {
 }
 
 .win98-minesweeper-window {
-  top: 12vh;
+  --app-top: 12vh;
+  top: var(--app-top);
   left: max(12px, calc(50% - 290px));
   width: 244px;
 }
@@ -1089,8 +1094,9 @@ a {
 }
 
 .win98-paint-window {
-  top: 7vh;
-  left: 53%;
+  --app-top: 7vh;
+  top: var(--app-top);
+  left: 50%;
   display: flex;
   width: min(700px, calc(100vw - 28px));
   height: min(540px, calc(100dvh - 70px));
@@ -1366,16 +1372,16 @@ a {
   }
 
   .win98-minesweeper-window {
-    top: 10px;
+    --app-top: 10px;
     left: 50%;
     transform: translateX(-50%);
   }
 
   .win98-paint-window {
-    top: 7px;
+    --app-top: 7px;
     left: 6px;
     width: calc(100vw - 12px);
-    height: calc(100dvh - 58px);
+    height: calc(100dvh - var(--taskbar-height) - 14px);
     transform: none;
   }
 
@@ -1387,8 +1393,7 @@ a {
     min-width: 420px;
   }
 
-  .win98-clock,
-  .win98-location-notice {
+  .win98-clock {
     display: none;
   }
 

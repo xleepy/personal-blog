@@ -31,7 +31,9 @@ export function createPartPainter() {
       commit() {
         mesh.count = count;
         mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        if (mesh.instanceColor) {
+          mesh.instanceColor.needsUpdate = true;
+        }
       },
     };
   };

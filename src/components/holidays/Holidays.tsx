@@ -1,140 +1,90 @@
 "use client";
-import { CountryResponse, HolidayResponse } from "@/api/holidays";
-import { Suspense, use, useMemo, useState } from "react";
-import { ErrorBoundary } from "react-error-boundary";
-import { HolidaysApiProvider, useHolidaysApi } from "./HolidaysApiProvider";
 
-// https://reactpractice.dev/exercise/build-a-public-holidays-app/
-type HolidaysListProps = {
-  holidaysPromise: Promise<HolidayResponse[]>;
-};
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { loadCountries, loadHolidays } from "./calendar";
 
-const HolidaysList = ({ holidaysPromise }: HolidaysListProps) => {
-  const holidays = use(holidaysPromise);
-  return (
-    <ul className="mx-auto text-[var(--text-secondary)]">
-      {holidays?.map(({ name, startDate, id }) => {
-        const enLocalizedName =
-          name.find(({ language }) => language === "EN") ?? name[0];
-        return (
-          <li key={id}>{`${startDate.toDateString()} - ${enLocalizedName.text
-            }`}</li>
-        );
-      })}
-    </ul>
-  );
-};
+type Result<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 
-type FallbackProps = {
-  error: unknown;
-};
+function CalendarList<T>({ load, children }: {
+  load: (signal: AbortSignal) => Promise<T>;
+  children: (data: T) => ReactNode;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<Result<T>>({ status: "loading" });
 
-export const Fallback = ({ error }: FallbackProps) => {
-  return (
-    <div role="alert">
-      <p>Something went wrong:</p>
-      <pre style={{ color: "red" }}>{error instanceof Error ? error.message : String(error)}</pre>
-    </div>
-  );
-};
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    load(signal).then((data) => {
+      if (!signal.aborted) {
+        setResult({ status: "ready", data });
+      }
+    }).catch(() => {
+      if (!signal.aborted) {
+        setResult({ status: "error" });
+      }
+    });
+    return () => controller.abort();
+  }, [load, attempt]);
 
-type CountrySelectorProps = {
-  countriesPromise: Promise<CountryResponse[]>;
-  initialCountryIsoCode: string;
-  onCountrySelect?: (isoCode: string) => void;
-};
-
-const CountrySelector = ({
-  countriesPromise,
-  initialCountryIsoCode,
-  onCountrySelect,
-}: CountrySelectorProps) => {
-  const countries = use(countriesPromise);
-
-  if (!Array.isArray(countries)) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const error = countries as any;
-    throw new Error(`${error.status} - ${error.title}`);
+  function retry() {
+    setResult({ status: "loading" });
+    setAttempt((previous) => previous + 1);
   }
 
+  if (result.status === "error") {
+    return (
+      <div role="alert">
+        Could not load the calendar. <button className="win98-taskbar-button" onClick={retry}>Retry</button>
+      </div>
+    );
+  }
+  if (result.status === "loading") {
+    return <span role="status">Loading...</span>;
+  }
+  return children(result.data);
+}
+
+function CountryHolidays({ country }: { country: string }) {
+  const load = useCallback((signal: AbortSignal) => loadHolidays(country, new Date().getFullYear(), signal), [country]);
   return (
-    <select
-      className="win98-select p-2 text-[var(--text-primary)]"
-      defaultValue={initialCountryIsoCode}
-      onChange={(event) => {
-        onCountrySelect?.(event.target.value);
-      }}
-    >
-      {countries?.map(({ isoCode, name }) => {
-        const [localizedName] = name;
-        return (
-          <option key={isoCode} value={isoCode}>
-            {localizedName.text}
-          </option>
-        );
-      })}
-    </select>
+    <CalendarList load={load}>
+      {(entries) => (
+        <ul>
+          {entries.map(({ id, date, label }) => <li key={id}>{date} - {label}</li>)}
+        </ul>
+      )}
+    </CalendarList>
   );
-};
+}
 
-const Countries = ({
-  onCountrySelect,
-  initialCountryIsoCode,
-}: Pick<CountrySelectorProps, "onCountrySelect" | "initialCountryIsoCode">) => {
-  const allCountriesPromise = useMemo(() => {
-    return fetch("https://openholidaysapi.org/Countries", {
-      headers: {
-        Accept: "application/json",
-      },
-    }).then((response) => response.json());
-  }, []);
-
+function CountryCalendar({ countries }: { countries: Awaited<ReturnType<typeof loadCountries>> }) {
+  const [selected, setSelected] = useState("DE");
+  if (!countries.length) {
+    return <p>No countries available.</p>;
+  }
+  const country = countries.find(({ isoCode }) => isoCode === selected) ?? countries[0];
   return (
-    <ErrorBoundary FallbackComponent={Fallback}>
-      <Suspense fallback={"Loading..."}>
-        <CountrySelector
-          initialCountryIsoCode={initialCountryIsoCode}
-          onCountrySelect={onCountrySelect}
-          countriesPromise={allCountriesPromise}
-        />
-      </Suspense>
-    </ErrorBoundary>
+    <>
+      <select
+        aria-label="Country"
+        className="win98-select p-2 text-[var(--text-primary)]"
+        value={country.isoCode}
+        onChange={(event) => setSelected(event.target.value)}
+      >
+        {countries.map(({ isoCode, label }) => <option key={isoCode} value={isoCode}>{label}</option>)}
+      </select>
+      <CountryHolidays key={country.isoCode} country={country.isoCode} />
+    </>
   );
-};
+}
 
-const HolidaysApp = () => {
-  const holidaysApi = useHolidaysApi();
-  const [countryIsoCode, setCountryIsoCode] = useState("DE");
-
-  const holidaysPromise = useMemo(() => {
-    return holidaysApi.publicHolidaysGet({
-      countryIsoCode: countryIsoCode,
-      validFrom: new Date(new Date().getFullYear(), 0, 1),
-      validTo: new Date(new Date().getFullYear(), 11, 31),
-    });
-  }, [holidaysApi, countryIsoCode]);
-
+export default function HolidaysApp() {
   return (
     <section className="win98-panel flex min-h-64 flex-col gap-4 p-4">
-      <Countries
-        initialCountryIsoCode={countryIsoCode}
-        onCountrySelect={setCountryIsoCode}
-      />
-      <ErrorBoundary FallbackComponent={Fallback}>
-        <Suspense fallback={"Loading..."}>
-          <HolidaysList holidaysPromise={holidaysPromise} />
-        </Suspense>
-      </ErrorBoundary>
+      <CalendarList load={loadCountries}>
+        {(countries) => <CountryCalendar countries={countries} />}
+      </CalendarList>
     </section>
   );
-};
-
-const HolidaysAppWithProvider = () => {
-  return (
-    <HolidaysApiProvider>
-      <HolidaysApp />
-    </HolidaysApiProvider>
-  );
-};
-
-export default HolidaysAppWithProvider;
+}

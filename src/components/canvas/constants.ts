@@ -1,5 +1,5 @@
 import type { WeatherCondition } from '@/hooks/useWeather';
-import type { TimeOfDay, TimeVisuals, WeatherVisuals } from './types';
+import type { WeatherVisuals } from './types';
 
 export const WEATHER_VISUALS: Record<WeatherCondition, WeatherVisuals> = {
   clear: {
@@ -133,69 +133,3 @@ export const WEATHER_VISUALS: Record<WeatherCondition, WeatherVisuals> = {
 };
 
 export const DEFAULT_WEATHER_VISUALS = WEATHER_VISUALS.clear;
-
-export const TIME_VISUALS: Record<TimeOfDay, TimeVisuals> = {
-  night: {
-    skyColor: '#1a2540',
-    zenithColor: '#0f1a30',
-    horizonColor: '#2a3a5c',
-    sunGlowColor: '#3d4a6a',
-    sunPosition: [0, -10, 0],
-    ambientIntensity: Math.PI / 8,
-    cloudTint: '#2a3a50',
-  },
-  sunrise: {
-    skyColor: '#ff8c42',
-    zenithColor: '#1a3a5c',
-    horizonColor: '#ff8c42',
-    sunGlowColor: '#ffaa55',
-    sunPosition: [100, 5, 100],
-    ambientIntensity: Math.PI / 3,
-    cloudTint: '#ffb366',
-  },
-  morning: {
-    skyColor: '#87ceeb',
-    zenithColor: '#4a90e2',
-    horizonColor: '#b8d8f0',
-    sunGlowColor: '#ffffcc',
-    sunPosition: [100, 30, 100],
-    ambientIntensity: Math.PI / 2,
-    cloudTint: '#ffffff',
-  },
-  midday: {
-    skyColor: '#4a90e2',
-    zenithColor: '#2a6bc4',
-    horizonColor: '#87ceeb',
-    sunGlowColor: '#fffff0',
-    sunPosition: [100, 50, 100],
-    ambientIntensity: Math.PI / 1.5,
-    cloudTint: '#ffffff',
-  },
-  afternoon: {
-    skyColor: '#6ba3d6',
-    zenithColor: '#3a7cc4',
-    horizonColor: '#a8c8e8',
-    sunGlowColor: '#fff5cc',
-    sunPosition: [100, 35, 100],
-    ambientIntensity: Math.PI / 2,
-    cloudTint: '#fff5e6',
-  },
-  sunset: {
-    skyColor: '#ff6b35',
-    zenithColor: '#1a2a5c',
-    horizonColor: '#ff6b35',
-    sunGlowColor: '#ff8844',
-    sunPosition: [100, 8, 100],
-    ambientIntensity: Math.PI / 3,
-    cloudTint: '#ff9966',
-  },
-  dusk: {
-    skyColor: '#4a6a8f',
-    zenithColor: '#2a4060',
-    horizonColor: '#7a8fa8',
-    sunGlowColor: '#e8a070',
-    sunPosition: [100, 2, 100],
-    ambientIntensity: Math.PI / 5,
-    cloudTint: '#6a7a8a',
-  },
-};

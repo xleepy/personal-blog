@@ -45,6 +45,7 @@ export default function Win98WindowShell({
     <section
       id={`${windowId}-window`}
       ref={windowRef}
+      tabIndex={-1}
       style={{ ...windowStyle, zIndex: stackIndex + 1 }}
       className={`win98-window ${className}`}
       aria-label={label}

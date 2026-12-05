@@ -1,6 +1,6 @@
 # AGENTS.md
 
-The personal blog uses the Next.js 16 App Router, React 19, strict TypeScript and Tailwind CSS 4. It exports static pages to GitHub Pages. Use `package-lock.json` for exact dependency versions and `.github/workflows/gh-pages.yml` for the CI Node.js version.
+The personal blog uses the Next.js 16 App Router, React 19, strict TypeScript and Tailwind CSS 4. It exports static pages to GitHub Pages. Use `package-lock.json` for exact dependency versions and `.nvmrc` for the local and CI Node.js version.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -26,7 +26,12 @@ Use the [Next.js best practices](docs/agent-guides/nextjs-best-practices.md) for
 - Start with the affected route, shared component or data boundary. Reuse existing interfaces when they cover the change and preserve their callers' behavior.
 - Use `@/` for imports rooted in `src/`. Default-export named page and layout functions. Use Next.js named exports for route metadata and static parameters.
 - Keep render logic pure and validate the fields you consume at file and network boundaries. Use the existing loading and error states when extending a feature.
+- Give decisions and their inputs descriptive names. Extract a function when several conditions contribute to a calculation. Avoid nested ternaries and conditional expressions embedded in arithmetic.
+- Prefer early returns when they simplify control flow. Handle unavailable options, invalid inputs and completed work first, then keep the main path flat.
+- Write every `if`, `else if` and `else` body as a braced block on separate lines, including early returns, `continue` and single assignments. Reserve ternaries for a single choice between two short values.
+- Check JSX props when writing and reviewing code. The ESLint rule `blog/jsx-props` puts each prop on its own line when an opening tag spans multiple lines, ends past column 100, or has four or more props. Put the closing `>` or `/>` on its own line too.
 - If tasks are already running in parallel across the same repository, use one worktree and branch per task to isolate edits and build outputs. Check the task's base and preserve edits in the original working tree.
+- Use `npm run dev` for the local preview. It selects Webpack and caps the Node.js old generation. Stop the preview before changing the bundler or project root. During build diagnostics, run one compiler at a time and monitor the whole process tree, system memory pressure, swap and free disk space. Stop the run if memory pressure or swap rises rapidly.
 - Ask for clarification when project direction, architecture or feature scope depends on a material choice that the repository and task do not resolve.
 
 ## Weather and scene reviews
@@ -46,6 +51,10 @@ Use the [Next.js best practices](docs/agent-guides/nextjs-best-practices.md) for
 | `npm run start` | Serve the existing `out/` directory over HTTP with `npx serve@latest` |
 | `npm run deploy` | Build into `out/` with the GitHub Pages prefix `/personal-blog` |
 | `npm run lint` | Run the repository's ESLint configuration |
+| `npm run lint -- --fix` | Apply ESLint fixes, including JSX prop formatting |
+| `npm test` | Run ESLint rule, app and weather tests sequentially |
+| `npm run test:app` | Check calendar requests, countdowns and window bounds |
+| `npm run test:eslint` | Test the project's ESLint rules |
 | `npm run test:weather` | Run the weather and rendering tests using Node's test runner |
 | `npm run generate-holidays-api` | Regenerate the holidays client from its OpenAPI schema |
 

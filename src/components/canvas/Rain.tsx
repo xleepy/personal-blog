@@ -1,6 +1,7 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { InstancedMesh, Object3D } from 'three';
+import { NIGHT_PITCH } from './celestial';
 
 export function Rain({
   intensity,
@@ -8,22 +9,26 @@ export function Rain({
   windSpeed = 0,
   windDirection = 0,
   reducedMotion = false,
+  zoom = 1,
 }: {
   intensity: number;
   precipitation: 'none' | 'rain' | 'snow';
   windSpeed?: number; // km/h
   windDirection?: number; // meteorological degrees (direction the wind comes from)
   reducedMotion?: boolean;
+  zoom?: number;
 }) {
   const isSnow = precipitation === 'snow';
-  const count = precipitation === 'none' ? 0 : Math.floor((isSnow ? 900 : 2000) * intensity);
+  const capacity = isSnow ? 900 : 2000;
+  const speedFactor = isSnow ? 1.3 : 4;
+  const count = precipitation === 'none' ? 0 : Math.floor(capacity * intensity);
   const meshRef = useRef<InstancedMesh>(null);
   const dummy = useRef(new Object3D());
   const positions = useRef<Float32Array | null>(null);
   const velocities = useRef<Float32Array | null>(null);
   const elapsed = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     positions.current = new Float32Array(count * 3);
     velocities.current = new Float32Array(count);
     for (let i = 0; i < count; i++) {
@@ -35,25 +40,32 @@ export function Rain({
   }, [count, isSnow]);
 
   useFrame((state, delta) => {
-    if (!meshRef.current || !positions.current || !velocities.current) return;
+    if (!meshRef.current || !positions.current || !velocities.current) {
+      return;
+    }
     // Preserve the original 60 fps speed, and avoid a large jump after a paused tab.
     const step = reducedMotion ? 0 : Math.min(Math.max(delta, 0), 0.05);
-    if (!reducedMotion) elapsed.current = state.clock.elapsedTime;
+    const swayStart = elapsed.current;
+    elapsed.current += step;
     const pos = positions.current;
     const vel = velocities.current;
     const wind = Number.isFinite(windSpeed) ? Math.min(Math.max(windSpeed, 0), 50) : 0;
     const direction = Number.isFinite(windDirection) ? windDirection : 0;
-    // Keep the particle volume ahead of the camera and convert world wind to its local axes.
+    // Keep the same falling volume in view as the sky follows the Sun.
+    // Wind still depends on the compass heading.
     const yaw = state.camera.rotation.y;
-    meshRef.current.rotation.y = yaw;
-    // Preserve the foreground clearance from before the sky camera moved to the origin.
-    meshRef.current.position.set(-5 * Math.sin(yaw), 0, -5 * Math.cos(yaw));
+    meshRef.current.quaternion.copy(state.camera.quaternion);
+    meshRef.current.rotateX(-NIGHT_PITCH);
+    // Bring the whole volume towards the camera with the street. Uniform scaling
+    // preserves apparent size and velocity while buildings still hide distant flakes.
+    const scale = 1 / (zoom * (1 + 0.25 * (zoom - 1)));
+    meshRef.current.scale.setScalar(scale);
+    meshRef.current.position.set(0, 0, -5 * scale).applyQuaternion(meshRef.current.quaternion).add(state.camera.position);
     const angle = direction * Math.PI / 180 + yaw;
     const drift = Math.sin(angle) * wind * 0.05;
     const driftZ = -Math.cos(angle) * wind * 0.05;
-    const swayStart = elapsed.current - step;
     for (let i = 0; i < count; i++) {
-      const fallSpeed = vel[i] * 60 * (isSnow ? 1.3 : 4);
+      const fallSpeed = vel[i] * 60 * speedFactor;
       pos[i * 3 + 1] -= fallSpeed * step;
       pos[i * 3] += drift * step;
       pos[i * 3 + 2] += driftZ * step;
@@ -79,12 +91,24 @@ export function Rain({
     meshRef.current.instanceMatrix.needsUpdate = true;
   });
 
-  if (count === 0) return null;
+  if (count === 0) {
+    return null;
+  }
 
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, count]}>
+    <instancedMesh
+      ref={meshRef}
+      args={[undefined, undefined, count]}
+      frustumCulled={false}
+    >
       {isSnow ? <circleGeometry args={[0.045, 8]} /> : <planeGeometry args={[0.025, 0.8]} />}
-      <meshBasicMaterial color={isSnow ? '#d9e7f7' : '#b6c4cf'} transparent depthWrite={false} opacity={isSnow ? 0.62 : 0.38} side={2} />
+      <meshBasicMaterial
+        color={isSnow ? '#d9e7f7' : '#b6c4cf'}
+        transparent
+        depthWrite={false}
+        opacity={isSnow ? 0.62 : 0.38}
+        side={2}
+      />
     </instancedMesh>
   );
 }

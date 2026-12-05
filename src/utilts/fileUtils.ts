@@ -1,67 +1,47 @@
-import fs from "fs/promises";
-import path from "path";
+import { execFileSync } from "node:child_process";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { cache } from "react";
 import matter from "gray-matter";
-import { execSync } from "child_process";
 
-export type Post = {
-  title: string;
-  path: string;
-  createdAt: Date;
-  modifiedAt: Date;
-};
+const postsDirectory = "src/markdown/posts";
 
-function getGitDate(args: string, filePath: string): Date | null {
-  try {
-    const result = execSync(`git log ${args} -- "${filePath}"`, {
-      encoding: "utf8",
-    }).trim();
-    return result ? new Date(result) : null;
-  } catch {
-    return null;
+export const getPostSlugs = cache(async () => {
+  const files = await readdir(postsDirectory);
+  return files.filter((file) => file.endsWith(".mdx")).map((file) => file.slice(0, -4));
+});
+
+export const getPostTitle = cache(async (slug: string) => {
+  const file = `${postsDirectory}/${slug}.mdx`;
+  const { data } = matter(await readFile(file, "utf8"));
+  if (typeof data.title !== "string" || !data.title.trim()) {
+    throw new Error(`Missing post title in ${file}`);
   }
+  return data.title;
+});
+
+async function modifiedAt(file: string) {
+  let timestamp = "";
+  try {
+    timestamp = execFileSync("git", ["log", "-1", "--format=%aI", "--", file], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    // Static exports can run outside a Git checkout.
+  }
+  if (timestamp) {
+    return new Date(timestamp);
+  }
+  return (await stat(file)).mtime;
 }
 
-export async function getBlogPostList(): Promise<Post[]> {
-  const fileNames = await readDirectory("src/markdown/posts");
-
-  const blogPosts: Post[] = [];
-
-  for (const fileName of fileNames) {
-    const metadata = await getPostMetadata(fileName);
-    const relativePath = `src/markdown/posts/${fileName}`;
-    const stats = await readFileMetadata(relativePath);
-    const createdAt =
-      getGitDate("--follow --diff-filter=A --format=%aI", relativePath) ??
-      new Date(stats.birthtime);
-    const modifiedAt =
-      getGitDate("-1 --format=%aI", relativePath) ?? new Date(stats.mtime);
-
-    blogPosts.push({
-      title: metadata.title,
-      path: fileName.replace(".mdx", ""),
-      createdAt,
-      modifiedAt,
+export async function getBlogPostList() {
+  const posts = [];
+  for (const path of await getPostSlugs()) {
+    posts.push({
+      path,
+      title: await getPostTitle(path),
+      modifiedAt: await modifiedAt(`${postsDirectory}/${path}.mdx`),
     });
   }
-
-  return blogPosts as unknown as Post[];
-}
-
-export const getPostMetadata = async (post: string) => {
-  const rawContent = await readFile(`src/markdown/posts/${post}`);
-
-  const { data: frontmatter } = matter(rawContent);
-  return frontmatter;
-};
-
-function readFileMetadata(localPath: string) {
-  return fs.stat(path.join(process.cwd(), localPath), {});
-}
-
-export function readFile(localPath: string) {
-  return fs.readFile(path.join(process.cwd(), localPath), "utf8");
-}
-
-function readDirectory(localPath: string) {
-  return fs.readdir(path.join(process.cwd(), localPath));
+  return posts;
 }

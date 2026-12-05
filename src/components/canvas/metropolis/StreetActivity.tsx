@@ -1,15 +1,19 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef, useState } from 'react';
-import { BoxGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, SphereGeometry } from 'three';
+import { BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MathUtils, SphereGeometry } from 'three';
+import { gestureFor } from './gestures';
 import { createPartPainter, type Actor, type AddPart, type Paint, type Position } from './actorPainter';
 import type { Outfit } from './appearance';
 import { PARK_WALKERS, PARK_WALKWAY_Y, parkWalkerPose } from './parkRoutes';
 import { boulevardWalkingHeight } from './sideStreet';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { CROSSING_X, STREET_Y, WALKERS, boulevardVehiclePose, streetDepth, streetHeading } from './street';
-import { advanceStreetSimulation, createStreetSimulation, type StreetSimulation } from './streetSimulation';
+import { advanceStreetSimulation, createStreetSimulation, INITIAL_TRAFFIC_SECONDS, type StreetSimulation, type SunlightAt } from './streetSimulation';
 import { CITY_VEHICLE_COUNT, getCarOnSideStreet, vehicleX } from './traffic';
-import { BUS_STOP_PASSENGER_COUNT } from './transit';
+import { occupiedApartments, preparingApartments } from './residents';
+import { RESIDENT_COUNT } from './buildings';
+import type { WindowLayer } from './windows';
+import type { SnowConditions } from './snow';
 import { BUS_PARTS, CAR_PARTS, drawVehicle } from './vehicleModels';
 
 const CLOTHES: Record<Outfit, readonly string[]> = {
@@ -28,8 +32,9 @@ const SIGNAL_BULB = {
   amber: { offset: 0, paint: '#efb678' },
   red: { offset: 0.045, paint: '#e66c64' },
 };
-const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + BUS_STOP_PASSENGER_COUNT;
-const WALKER_PARTS = 14;
+const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + RESIDENT_COUNT;
+// Allow a coat, scarf, hat, folding umbrella and a gesturing arm at the same time.
+const WALKER_PARTS = 17;
 const MAX_PARTS = (CITY_VEHICLE_COUNT - 1) * CAR_PARTS + BUS_PARTS + MAX_PEDESTRIANS * WALKER_PARTS + 6;
 
 function createUmbrellaGeometry() {
@@ -51,15 +56,17 @@ function drawLimb(part: AddPart, start: Position, end: Position, width: number, 
     [width, Math.hypot(dx, dy), width], paint, Math.atan2(-dx, dy));
 }
 
-function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrella }: {
+function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrella, sit = 0, gesture }: {
+  gesture?: ReturnType<typeof gestureFor>;
+  sit?: number;
   phase: number;
   stride: number;
   index: number;
   outfit: Outfit;
-  umbrella?: AddPart;
+  umbrella?: { paint: AddPart; opening: number };
 }) {
   const height = 0.94 + (index % 4) * 0.06;
-  const bob = (1 - Math.cos(phase * 2)) * 0.009 * stride;
+  const bob = (1 - Math.cos(phase * 2)) * 0.009 * stride - sit * 0.10 / height;
   const hips = (0.25 + bob) * height;
   const shoulder = (0.37 + bob) * height;
   const colors = CLOTHES[outfit];
@@ -69,26 +76,42 @@ function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrella }: {
   const hand: Position = [0.105, shoulder - 0.034, 0.092];
   part([0, (shoulder + hem) / 2, 0], [0.082 + layers * 0.021, shoulder - hem + 0.036, 0.133 + layers * 0.031],
     clothing, -stride * 0.08);
-  part([0.015, (0.446 + bob) * height, 0], [0.087, 0.090 * height, 0.089], SKIN);
+  const nod = gesture?.nod ?? 0;
+  const head = 0.015 + nod * 0.023;
+  const headY = (0.446 + bob) * height - nod * 0.012;
+  part([head, headY, 0], [0.087, 0.090 * height, 0.089], SKIN, -nod * 0.24);
   if (outfit === 'coat') {
     const knit = KNITWEAR[index % KNITWEAR.length];
-    part([0.006, (0.49 + bob) * height, 0], [0.103, 0.051 * height, 0.108], knit);
+    part([head - 0.009, headY + 0.044 * height, 0], [0.103, 0.051 * height, 0.108], knit);
     part([0.020, (0.392 + bob) * height, 0], [0.103, 0.027, 0.113], knit);
   } else if (outfit === 'raincoat' && !umbrella) {
-    part([-0.026, (0.456 + bob) * height, 0], [0.097, 0.116 * height, 0.111], clothing);
+    part([head - 0.041, headY + 0.010 * height, 0], [0.097, 0.116 * height, 0.111], clothing);
   } else {
-    part([-0.005, (0.48 + bob) * height, 0], [0.083, 0.032 * height, 0.086], '#4a3e45');
+    part([head - 0.020, headY + 0.034 * height, 0], [0.083, 0.032 * height, 0.086], '#4a3e45');
   }
 
+  const gesturingSide = umbrella || (gesture && Math.cos(gesture.heading) < 0) ? -1 : 1;
   for (const side of [-1, 1]) {
     const swing = Math.sin(phase) * stride * side;
     const lift = Math.max(0, Math.cos(phase) * side) * 0.045 * stride;
-    const foot: Position = [swing * 0.108 + 0.014, 0.024 + lift, side * 0.035];
-    const knee: Position = [foot[0] * 0.54 + 0.024 + lift * 0.35, (hips + foot[1]) * 0.50, foot[2]];
+    const foot: Position = [MathUtils.lerp(swing * 0.108 + 0.014, 0.17, sit), 0.024 + lift, side * 0.035];
+    const knee: Position = [MathUtils.lerp(foot[0] * 0.54 + 0.024 + lift * 0.35, 0.13, sit),
+      MathUtils.lerp((hips + foot[1]) * 0.50, hips, sit), foot[2]];
     drawLimb(part, [0, hips, foot[2]], knee, 0.046, TROUSERS);
     drawLimb(part, knee, foot, 0.038, TROUSERS);
     part([foot[0] + 0.021, foot[1] - 0.005, foot[2]], [0.069, 0.026, 0.042], '#2d3844');
     const sleeve = 0.035 + layers * 0.008;
+    if (side === gesturingSide && gesture?.lift) {
+      const across = side * (0.077 + layers * 0.013);
+      const angle = gesture.lift * 2.3;
+      const elbow: Position = [0.10 * Math.sin(angle), shoulder - 0.10 * Math.cos(angle), across];
+      const forearm = angle + gesture.lift * 0.9;
+      const palm: Position = [elbow[0] + 0.09 * Math.sin(forearm), elbow[1] - 0.09 * Math.cos(forearm), across];
+      drawLimb(part, [0, shoulder, across], elbow, sleeve, clothing);
+      drawLimb(part, elbow, palm, sleeve, clothing);
+      part(palm, [0.042, 0.045, 0.042], SKIN);
+      continue;
+    }
     if (umbrella && side === 1) {
       const elbow: Position = [-0.032, shoulder - 0.084, hand[2]];
       drawLimb(part, [0, shoulder, hand[2]], elbow, sleeve, clothing);
@@ -103,27 +126,53 @@ function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrella }: {
   if (umbrella) {
     const canopy: Position = [0.049 + Math.sin(phase) * stride * 0.024, (0.60 + bob) * height, hand[2]];
     drawLimb(part, hand, canopy, 0.017, '#3c4752');
-    umbrella(canopy, [0.44, 0.24, 0.44], UMBRELLA_COLORS[index % UMBRELLA_COLORS.length], 0.12);
+    const width = 0.44 * umbrella.opening;
+    umbrella.paint(canopy, [width, 0.24, width], UMBRELLA_COLORS[index % UMBRELLA_COLORS.length], 0.12);
   }
 }
 
-export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkActivity, reducedMotion }: {
+export type StreetReading = { seconds: number; frame: StreetSimulation; mesh: InstancedMesh; camera: Camera };
+export type StreetObserver = (elapsed: number, reading: StreetReading) => void;
+
+type StreetProps = {
+  seed?: number;
+  steps: number;
+  weekend: boolean;
+  onSeconds?: StreetObserver;
+  sunlightAt?: SunlightAt;
+  snow: SnowConditions;
+  drawSnow: (cover: number) => void;
+  windows: ReturnType<WindowLayer['build']>;
+  solarHour: number;
   tint: Color;
   headlamps: number;
   grip: number;
   outfit: Outfit;
+  raining: boolean;
   daylight: number;
   parkActivity: number;
   reducedMotion: boolean;
-}) {
+  speed: number;
+};
+
+export function StreetActivity(props: StreetProps) {
+  const {
+    seed, steps, onSeconds, sunlightAt, weekend, windows, solarHour, tint, headlamps, grip, outfit,
+    raining, daylight, parkActivity, reducedMotion, speed, snow, drawSnow,
+  } = props;
+  const pausedFrame = useRef<{ props: StreetProps; width?: number; height?: number } | null>(null);
   const actors = useRef<InstancedMesh>(null);
   const umbrellas = useRef<InstancedMesh>(null);
   const [geometry] = useState(() => new BoxGeometry());
   const [umbrellaGeometry] = useState(createUmbrellaGeometry);
   const [paintParts] = useState(createPartPainter);
   const [lampPaint] = useState(() => new Color());
+  const painted = useRef<{
+    mesh: InstancedMesh; umbrellas: InstancedMesh | null; seconds: number; opening: number;
+    tint: Color; headlamps: number; outfit: Outfit; reducedMotion: boolean;
+  } | null>(null);
+  const consumedSteps = useRef(steps);
   const simulation = useRef<StreetSimulation | null>(null);
-  const showUmbrellas = outfit === 'raincoat';
 
   useEffect(() => () => {
     geometry.dispose();
@@ -134,23 +183,52 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
     umbrellas.current?.instanceMatrix.setUsage(DynamicDrawUsage);
   }, []);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const mesh = actors.current;
-    if (!mesh) return;
-    const previous = simulation.current ?? createStreetSimulation();
-    const frame = advanceStreetSimulation(previous, { delta, reducedMotion, grip, daylight, parkActivity });
+    const paused = speed === 0 || reducedMotion;
+    // A committed prop change (including a manual step) gets a fresh draw.
+    const previous = pausedFrame.current;
+    const sameViewport = previous?.width === state?.size.width && previous?.height === state?.size.height;
+    if (!mesh || (paused && previous?.props === props && sameViewport)) {
+      return;
+    }
+    pausedFrame.current = paused ? { props, width: state?.size.width, height: state?.size.height } : null;
+    let frame = simulation.current ?? createStreetSimulation(seed ?? Math.floor(Math.random() * 1_000_000), {
+      daylight, parkActivity, raining, solarHour, weekend,
+    });
+    const conditions = { grip, daylight, parkActivity, solarHour, weekend, sunlightAt, snow, raining };
+    frame = advanceStreetSimulation(frame, { ...conditions, delta, speed, reducedMotion });
+    while (consumedSteps.current < steps) {
+      frame = advanceStreetSimulation(frame, { ...conditions, delta: 0.1, speed: 1, reducedMotion: false });
+      consumedSteps.current++;
+    }
     simulation.current = frame;
+    const elapsed = frame.trafficSeconds - INITIAL_TRAFFIC_SECONDS;
+    const interval = sunlightAt ? 0.1 : 1;
+    const sampled = Math.floor((elapsed + 1e-9) / interval) * interval;
+    const display = Number((paused ? elapsed : sampled).toFixed(3));
+    onSeconds?.(elapsed, { seconds: display, frame, mesh, camera: state.camera });
+    drawSnow(frame.snowCover ?? 0);
+    const occupied = occupiedApartments(frame.residents, frame.trafficSeconds, solarHour, weekend);
+    const preparing = preparingApartments(frame.residents, frame.trafficSeconds);
+    windows.update({ hour: solarHour, seconds: frame.trafficSeconds, occupied, preparing, weekend, darkness: 1 - daylight, tint });
 
-    const { place, commit } = paintParts(mesh, tint);
     const umbrellaMesh = umbrellas.current;
-    const canopies = showUmbrellas && umbrellaMesh ? paintParts(umbrellaMesh, tint) : undefined;
+    const last = painted.current;
+    if (last && last.mesh === mesh && last.umbrellas === umbrellaMesh && last.seconds === frame.trafficSeconds
+      && last.opening === frame.umbrellaOpen && last.tint.equals(tint) && last.headlamps === headlamps
+      && last.outfit === outfit && last.reducedMotion === reducedMotion) {
+      return;
+    }
+    const { place, commit } = paintParts(mesh, tint);
+    const canopies = umbrellaMesh ? paintParts(umbrellaMesh, tint) : undefined;
     lampPaint.copy(HEADLAMP_OFF).lerp(HEADLAMP_ON, headlamps);
     const blink = Math.floor(frame.trafficSeconds * 3) % 2 === 0;
     for (const lane of frame.traffic) {
-      const { vehicles, turnId } = lane;
+      const { vehicles } = lane;
       for (const vehicle of vehicles) {
         const pose = boulevardVehiclePose(vehicleX(vehicle), vehicle.direction);
-        drawVehicle(place(pose), vehicle, headlamps, lampPaint, blink && vehicle.id === turnId);
+        drawVehicle(place(pose), vehicle, headlamps, lampPaint, blink && vehicle.kind === 'car' && vehicle.route === 'turn');
       }
       const sideStreetCar = getCarOnSideStreet(lane);
       if (sideStreetCar) {
@@ -160,11 +238,17 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
     }
 
     const pedestrian = (
-      actor: Actor, pose: { phase: number; stride: number }, index: number, { carryUmbrella = true } = {},
+      actor: Actor, pose: { phase: number; stride: number; sit?: number }, index: number, canopy = 1,
+      gesture?: ReturnType<typeof gestureFor>,
     ) => {
-      const umbrella = carryUmbrella && index % 3 !== 1 ? canopies?.place(actor) : undefined;
-      drawWalker(place(actor), {
-        phase: pose.phase, stride: reducedMotion ? 0 : pose.stride, index, outfit, umbrella,
+      const delay = (index % 5) * 0.15;
+      const opening = canopy * MathUtils.smoothstep(frame.umbrellaOpen, delay, delay + 0.4);
+      const umbrella = index % 3 !== 1 && opening > 0 && canopies
+        ? { paint: canopies.place(actor), opening }
+        : undefined;
+      drawWalker(place(gesture ? { ...actor, heading: gesture.heading } : actor), {
+        gesture,
+        sit: pose.sit, phase: pose.phase, stride: reducedMotion ? 0 : pose.stride, index, outfit, umbrella,
       });
     };
     for (const { index, walker, pose, sidewalkOffset } of frame.sidewalkWalkers) {
@@ -172,17 +256,19 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
       const heading = streetHeading(pose.x, walker.direction);
       pedestrian({ x: pose.x, z, heading, height: boulevardWalkingHeight(pose.x) }, pose, index);
     }
-    for (const [index, walk] of PARK_WALKERS.slice(0, frame.parkWalkerCount).entries()) {
-      const pose = parkWalkerPose(walk, frame.walkingSeconds);
+    for (const index of frame.parkWalkers) {
+      const pose = parkWalkerPose(PARK_WALKERS[index], frame.walkingSeconds);
       pedestrian({ x: pose.x, z: pose.z, heading: pose.heading, height: PARK_WALKWAY_Y }, pose, WALKERS.length + index);
     }
     const sideStreetIndex = WALKERS.length + PARK_WALKERS.length;
-    for (let index = 0; index < frame.sideStreetWalkerCount; index++) {
+    for (const index of frame.sideStreetWalkers) {
       const pose = sideStreetWalkerPose(SIDE_STREET_WALKS[index], frame.walkingSeconds);
       pedestrian(pose, pose, sideStreetIndex + index);
     }
-    for (const { index, pose } of frame.busStopPassengers) {
-      pedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + index, { carryUmbrella: false });
+    for (const walker of frame.walkingResidents) {
+      const { id, pose } = walker;
+      const gesture = gestureFor(walker, frame.walkingResidents, frame.social.active, frame.trafficSeconds, reducedMotion);
+      pedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + id, pose.umbrella, gesture);
     }
 
     const { offset, paint } = SIGNAL_BULB[frame.signal];
@@ -196,15 +282,30 @@ export function StreetActivity({ tint, headlamps, grip, outfit, daylight, parkAc
     }
     commit();
     canopies?.commit();
+    painted.current = {
+      mesh, umbrellas: umbrellaMesh, seconds: frame.trafficSeconds, opening: frame.umbrellaOpen,
+      tint, headlamps, outfit, reducedMotion,
+    };
   });
 
   return (
     <>
-      <instancedMesh ref={actors} name="street-actors" args={[geometry, undefined, MAX_PARTS]} count={0} frustumCulled={false}>
+      <instancedMesh
+        ref={actors}
+        name="street-actors"
+        args={[geometry, undefined, MAX_PARTS]}
+        count={0}
+        frustumCulled={false}
+      >
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
-      <instancedMesh ref={umbrellas} name="pedestrian-umbrellas" args={[umbrellaGeometry, undefined, MAX_PEDESTRIANS]}
-        visible={showUmbrellas} count={0} frustumCulled={false}>
+      <instancedMesh
+        ref={umbrellas}
+        name="pedestrian-umbrellas"
+        args={[umbrellaGeometry, undefined, MAX_PEDESTRIANS]}
+        count={0}
+        frustumCulled={false}
+      >
         <meshBasicMaterial vertexColors toneMapped={false} />
       </instancedMesh>
     </>

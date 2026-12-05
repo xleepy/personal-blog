@@ -5,11 +5,6 @@ import { Button } from "./Button";
 import { SkipForward } from "react-feather";
 // https://reactpractice.dev/exercise/build-a-pomodoro-app
 
-type Session = {
-  label: string;
-  timeInMinutes: number;
-};
-
 const MAX_SESSIONS = 4;
 
 const SESSION = [
@@ -27,26 +22,13 @@ const SESSION = [
   },
 ];
 
-const SESSION_STEPS = SESSION.length;
-
-const SESSIONS: Session[][] = Array.from({ length: MAX_SESSIONS }, () => {
-  return SESSION;
-});
-
 const Pomodoro = () => {
-  const [currentSessionIdx, setCurrentSessionIdx] = useState(0);
-  const [currentSessionTypeIdx, setCurrentSessionTypeIdx] = useState(0);
-
-  const { label, timeInMinutes } =
-    SESSIONS[currentSessionIdx][currentSessionTypeIdx];
+  const [step, setStep] = useState(0);
+  const currentSessionIdx = Math.floor(step / SESSION.length);
+  const { label, timeInMinutes } = SESSION[step % SESSION.length];
 
   const moveToNextSession = () => {
-    if (currentSessionTypeIdx === SESSION_STEPS - 1) {
-      setCurrentSessionIdx((currentSessionIdx + 1) % MAX_SESSIONS);
-      setCurrentSessionTypeIdx(0);
-      return;
-    }
-    setCurrentSessionTypeIdx(currentSessionTypeIdx + 1);
+    setStep((current) => (current + 1) % (MAX_SESSIONS * SESSION.length));
   };
 
   return (
@@ -55,12 +37,12 @@ const Pomodoro = () => {
         currentSessionIdx + 1
       } of ${MAX_SESSIONS} (${label})`}</h1>
       <Timer
-        key={`${currentSessionIdx}-${currentSessionTypeIdx}`}
+        key={step}
         duration={timeInMinutes}
         onComplete={moveToNextSession}
         label={label}
         actionsAfter={
-          <Button onClick={moveToNextSession}>
+          <Button aria-label="Skip stage" onClick={moveToNextSession}>
             <SkipForward />
           </Button>
         }

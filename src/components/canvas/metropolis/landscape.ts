@@ -1,6 +1,6 @@
 import { Color } from 'three';
 import type { MeshBuilder, Point } from './meshBuilder';
-import { PARK_WALKWAY_Y, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
+import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
 import { isNearSideStreet } from './sideStreet';
 import { streetDepth } from './street';
 import { buildBench } from './streetFurniture';
@@ -139,18 +139,22 @@ export function buildPark(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuil
     [-6.4, 44.25, 0.83], [3.7, 44.7, 0.91],
   ];
   trees.forEach(([x, z, height], index) => {
-    if (!isNearSideStreet(x, z, height * 0.34)) buildTree(body, snow, x, z, height, index);
+    if (!isNearSideStreet(x, z, height * 0.34)) {
+      buildTree(body, snow, x, z, height, index);
+    }
   });
 
-  for (const x of [-21, -14.9, -8.7, 0.4, 6.8, 12.3]) {
-    const z = parkPathDepth(x) + 0.83;
+  for (const x of [-21, -14.9, ...PARK_BENCHES, 12.3]) {
+    const z = benchDepth(x);
     if (!isNearSideStreet(x, z, 0.42)) {
       buildBench(body, { position: [x, PARK_Y, z], backDirection: -1, seat: TIMBER, supports: METAL });
     }
   }
   for (const x of [-31, -23.8, -16.7, -11.0, -6.8, -0.5, 4.8, 10.8, 17.8, 23.8]) {
     const z = parkPathDepth(x) - 0.72;
-    if (!isNearSideStreet(x, z, 0.11)) buildPathLight(body, lights, x, z);
+    if (!isNearSideStreet(x, z, 0.11)) {
+      buildPathLight(body, lights, x, z);
+    }
   }
   for (const x of [-6.1, 2.9]) {
     buildBench(body, { position: [x, PARK_Y, gardenPathDepth(x) + 0.87], backDirection: -1, seat: TIMBER, supports: METAL });

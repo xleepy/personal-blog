@@ -1,3 +1,4 @@
+import { MathUtils } from 'three';
 import type { TimeOfDay, TimeVisuals } from './types';
 import { blendTimeVisuals } from './utils';
 import { getLunarVisuals } from './lunar';
@@ -45,7 +46,37 @@ const PALETTE: { elevation: number; visuals: TimeVisuals }[] = [
   { elevation: 60, visuals: { skyColor: '#64a1d0', zenithColor: '#2265a5', horizonColor: '#bed8e9', sunGlowColor: '#fff9ef', sunPosition: [0, 1, 0], ambientIntensity: 1.65, cloudTint: '#f8fafb' } },
 ];
 
-export function getSolarVisuals(now: Date, latitude = 50.0755, longitude = 14.4378) {
+export function solarPeriod(solar: ReturnType<typeof getSolarPosition>): TimeOfDay {
+  if (solar.elevation < -12) {
+    return 'night';
+  }
+  if (solar.elevation < -0.833) {
+    return solar.morning ? 'sunrise' : 'dusk';
+  }
+  if (solar.elevation < 6) {
+    return solar.morning ? 'sunrise' : 'sunset';
+  }
+  if (solar.solarHour < 10) {
+    return 'morning';
+  }
+  return solar.solarHour < 14 ? 'midday' : 'afternoon';
+}
+
+function cityTime(solar: ReturnType<typeof getSolarPosition>, calendar: Date) {
+  const day = calendar.getUTCDay();
+  return {
+    solarHour: solar.solarHour,
+    daylight: MathUtils.smoothstep(solar.elevation, -9, 6),
+    weekend: day === 0 || day === 6,
+  };
+}
+
+// Simulation ticks only need daylight and the local day, without the moon or sky palette.
+export function getCityTime(now: Date, latitude: number, longitude: number, offsetSeconds: number) {
+  return cityTime(getSolarPosition(now, latitude, longitude), new Date(now.getTime() + offsetSeconds * 1000));
+}
+
+export function getSolarVisuals(now: Date, latitude = 50.0755, longitude = 14.4378, utcOffsetSeconds = 0) {
   const solar = getSolarPosition(now, latitude, longitude);
   let timeVisuals = PALETTE[0].visuals;
   for (let i = 1; i < PALETTE.length; i++) {
@@ -59,18 +90,17 @@ export function getSolarVisuals(now: Date, latitude = 50.0755, longitude = 14.43
       break;
     }
   }
-  let period: TimeOfDay;
-  if (solar.elevation < -12) period = 'night';
-  else if (solar.elevation < -0.833) period = solar.morning ? 'sunrise' : 'dusk';
-  else if (solar.elevation < 6) period = solar.morning ? 'sunrise' : 'sunset';
-  else if (solar.solarHour < 10) period = 'morning';
-  else if (solar.solarHour < 14) period = 'midday';
-  else period = 'afternoon';
+  // Live weather supplies the site's offset. Manual dates are explicitly UTC.
+  const calendar = new Date(now.getTime() + utcOffsetSeconds * 1000);
   return {
     ...solar,
-    calendarMonth: now.getMonth(),
+    ...cityTime(solar, calendar),
+    date: now,
+    calendarDate: calendar.toISOString().slice(0, 10),
+    calendarMonth: calendar.getUTCMonth(),
     latitude,
-    period,
+    longitude,
+    period: solarPeriod(solar),
     timeVisuals: { ...timeVisuals, sunPosition: solar.direction },
     moon: getLunarVisuals(now, latitude, longitude, solar.direction),
     stars: getStarFrame(now, latitude, longitude),

@@ -1,23 +1,12 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Exercise TypeScript modules in Node. */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
-const vm = require('node:vm');
-const ts = require('typescript');
 
-function load(name) {
-  const filename = path.join(__dirname, '../src/components/canvas', `${name}.ts`);
-  const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(source, { exports, require: (id) => id.startsWith('./') ? load(id.slice(2)) : require(id) }, { filename });
-  return exports;
-}
+const { loadCanvas: load } = require('./load-source.cjs');
 
 const { getAtmosphere } = load('atmosphere');
-const { DEFAULT_DEBUG_SETTINGS, getDebugWeather, getDebugTime, isWeatherDebugActive } = load('debug');
+const { cycleInstant, DEFAULT_DEBUG_SETTINGS, getDebugWeather, getDebugTime, getTimePresets, isWeatherDebugActive } = load('debug');
+const { getSolarVisuals } = load('solar');
 const live = Object.freeze({
   condition: 'partly-cloudy', weatherCode: 2, temperature: 12, humidity: 55, windSpeed: 8,
   cloudCover: 60, cloudCoverLow: 40, cloudCoverMid: 0, cloudCoverHigh: 50,
@@ -151,6 +140,20 @@ test('manual zero total overrides measured cloud layers without mutating the liv
   assert.equal(input.cloudCover, 100);
 });
 
+test('manual cloud cover wins at the storm threshold and resetting restores the forecast fallback', () => {
+  for (const weatherCode of [95, 80, 81, 82, 85, 86]) {
+    const condition = weatherCode === 95 ? 'thunderstorm' : 'rain';
+    const input = { ...live, condition, weatherCode, cloudCover: 0, cloudCoverLow: 0 };
+    for (const cloudCover of [0, 5, 14, 15, 20, 100]) {
+      const preview = getDebugWeather(input, settings({ cloudCover }));
+      assert.equal(getAtmosphere(preview).lowCloudCover, cloudCover / 100);
+      const storm = getDebugWeather(input, settings({ weather: 'thunderstorm', cloudCover }));
+      assert.equal(getAtmosphere(storm).lowCloudCover, cloudCover / 100);
+    }
+    assert.equal(getAtmosphere(getDebugWeather(input, DEFAULT_DEBUG_SETTINGS)).lowCloudCover, 0.55);
+  }
+});
+
 test('reset returns the exact unmodified live reading', () => {
   const manual = settings({ weather: 'rain', clouds: 'stratus', cloudCover: 20, windSpeed: 3 });
   assert.equal(isWeatherDebugActive(manual), true);
@@ -168,9 +171,53 @@ test('a time-only preview is active and keeps the original live weather', () => 
   assert.equal(getDebugWeather(null, timeOnly), null);
 });
 
-test('all time presets return their named period independently of live location', () => {
-  for (const time of ['night', 'sunrise', 'morning', 'midday', 'afternoon', 'sunset', 'dusk']) {
-    assert.equal(getDebugTime(settings({ time })).period, time, time);
+test('weather presets keep the measured or manual temperature including zero', () => {
+  const frost = { ...live, temperature: -1.5 };
+  for (const weather of ['clear', 'partly-cloudy', 'overcast', 'fog', 'drizzle', 'rain', 'snow', 'thunderstorm']) {
+    assert.equal(getDebugWeather(frost, settings({ weather })).temperature, -1.5);
+    assert.equal(getDebugWeather(frost, settings({ weather, temperature: 0 })).temperature, 0);
   }
-  assert.equal(getDebugTime(DEFAULT_DEBUG_SETTINGS), null);
+  assert.equal(getDebugWeather(live, settings({ temperature: -5 })).condition, live.condition);
+  assert.equal(getDebugWeather(null, settings({ snowCover: 1 })), null);
+  assert.equal(getDebugWeather(null, settings({ weather: 'clear' })).temperature,
+    getDebugWeather(null, settings({ weather: 'snow' })).temperature);
+});
+
+test('time presets follow the selected date and coordinates across the seasons', () => {
+  const sky = getSolarVisuals(new Date('2026-12-05T11:23:00Z'));
+  assert.equal(getDebugTime(DEFAULT_DEBUG_SETTINGS, sky, {}), sky);
+  for (const date of [null, '2026-03-20', '2026-06-21', '2026-09-22']) {
+    const day = date ?? '2026-12-05';
+    const presets = getTimePresets(day, sky.latitude, sky.longitude);
+    for (const time of ['night', 'sunrise', 'morning', 'midday', 'afternoon', 'sunset', 'dusk']) {
+      const preview = getDebugTime(settings({ time, date }), sky, presets);
+      assert.equal(preview.period, time, day);
+      assert.equal(preview.calendarDate, day);
+      assert.equal(preview.date.toISOString().slice(0, 10), day);
+    }
+  }
+  const polar = getTimePresets('2026-12-21', 89, 0);
+  assert.ok(polar.night);
+  assert.equal(polar.sunrise, undefined);
+});
+
+test('manual UTC dates and the forecast calendar stay independent of the browser zone', () => {
+  const instant = new Date('2027-02-28T23:15:00Z');
+  const sky = getSolarVisuals(instant, 50, 14, 3600);
+  assert.equal(sky.calendarDate, '2027-03-01');
+  assert.equal(sky.calendarMonth, 2);
+  const date = '2027-02-28';
+  const manual = getDebugTime(settings({ date, time: 'custom', hour: 23.25 }), sky, {});
+  assert.equal(manual.date.toISOString(), instant.toISOString());
+  assert.equal(manual.calendarMonth, 1);
+  assert.equal(getDebugTime(settings({ date }), sky, {}).calendarDate, date);
+  const west = getSolarVisuals(new Date('2026-12-01T01:00:00Z'), 40, -74, -18000);
+  assert.equal(west.calendarDate, '2026-11-30');
+});
+
+test('the preview clock starts at the selected instant and follows fractional steps across midnight', () => {
+  const cycle = { origin: Date.parse('2026-12-31T23:57:00Z'), startSecond: 10.9, minutes: 60 };
+  assert.equal(cycleInstant(cycle, 10.9).getTime(), cycle.origin);
+  assert.equal(cycleInstant(cycle, 11).toISOString(), '2027-01-01T00:03:00.000Z');
+  assert.equal(cycleInstant({ ...cycle, startSecond: 0 }, 0).getTime(), cycle.origin);
 });

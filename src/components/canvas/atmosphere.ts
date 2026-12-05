@@ -2,6 +2,8 @@ import type { WeatherCondition, WeatherData } from '@/hooks/useWeather';
 import { DEFAULT_WEATHER_VISUALS, WEATHER_VISUALS } from './constants';
 import type { CloudProfile } from './types';
 
+export type AtmosphericWeather = WeatherData & { manualCloudCover?: boolean };
+
 const COVER = { clear: 0.04, 'partly-cloudy': 0.42, overcast: 0.98, fog: 1, drizzle: 0.95, rain: 0.98, snow: 0.96, thunderstorm: 1 };
 const LAYERED_CONDITIONS = new Set<WeatherCondition>(['overcast', 'fog', 'drizzle', 'rain', 'snow']);
 const SHOWER_CODES = [80, 81, 82, 85, 86];
@@ -32,12 +34,20 @@ function selectCloudProfile({ lowCloudCover, highCloudCover, condition, convecti
 }): CloudProfile {
   // Layer coverage suggests altitude. Weather conditions help choose the cloud shape.
   const highOnly = lowCloudCover < 0.08 && highCloudCover > 0.08;
-  if (highOnly) return 'cirrus';
+  if (highOnly) {
+    return 'cirrus';
+  }
   const layeredWeather = condition !== undefined && LAYERED_CONDITIONS.has(condition);
-  if (!convective && layeredWeather) return 'stratus';
+  if (!convective && layeredWeather) {
+    return 'stratus';
+  }
   const distinctLayers = highCloudCover > 0.25 && lowCloudCover > 0.08;
-  if (distinctLayers) return 'mixed';
-  if (!convective && lowCloudCover > 0.6) return 'stratocumulus';
+  if (distinctLayers) {
+    return 'mixed';
+  }
+  if (!convective && lowCloudCover > 0.6) {
+    return 'stratocumulus';
+  }
   return 'cumulus';
 }
 
@@ -45,7 +55,7 @@ function cloudFraction(percent?: number) {
   return percent !== undefined && Number.isFinite(percent) ? percent / 100 : undefined;
 }
 
-function getCloudLayers(weather: WeatherData | null, { cloudCover, cloudOverride, convective }: {
+function getCloudLayers(weather: AtmosphericWeather | null, { cloudCover, cloudOverride, convective }: {
   cloudCover: number;
   cloudOverride: CloudProfile | 'auto';
   convective: boolean;
@@ -67,14 +77,14 @@ function getCloudLayers(weather: WeatherData | null, { cloudCover, cloudOverride
   // Incomplete layers cannot establish a clear lower sky. Use total cover in that case.
   const observedLowCover = hasCompleteLayers ? Math.max(low, mid) : cloudCover;
   // Retain a substantial lower cloud body when showers and layer estimates disagree.
-  const needsConvectiveBody = convective && observedLowCover < 0.15;
+  const needsConvectiveBody = convective && !weather?.manualCloudCover && observedLowCover < 0.15;
   const lowCloudCover = needsConvectiveBody ? Math.max(cloudCover, 0.55) : observedLowCover;
   const highCloudCover = high ?? cloudCover * 0.2;
   const cloudProfile = selectCloudProfile({ lowCloudCover, highCloudCover, condition: weather?.condition, convective });
   return { cloudProfile, lowCloudCover, highCloudCover };
 }
 
-export function getAtmosphere(weather: WeatherData | null, cloudOverride: CloudProfile | 'auto' = 'auto') {
+export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride: CloudProfile | 'auto' = 'auto') {
   const preset = weather ? WEATHER_VISUALS[weather.condition] : DEFAULT_WEATHER_VISUALS;
   // An unavailable observation uses a quiet neutral sky, without invented precipitation.
   const reportedCover = weather?.cloudCover;
@@ -91,6 +101,9 @@ export function getAtmosphere(weather: WeatherData | null, cloudOverride: CloudP
   const precipitationHaze = rainIntensity * 0.1;
   const overcast = Math.max(0, (lowCloudCover - 0.5) * 2);
   const thin = cloudProfile === 'stratus-translucidus';
+  const hazeFactor = thin ? 0.12 : 0.54;
+  const lowCloudOpacity = thin ? 0.35 : 0.92;
+  const fogTransmission = isFog ? 0.12 : 1;
   return {
     ...preset,
     cloudCover,
@@ -102,9 +115,9 @@ export function getAtmosphere(weather: WeatherData | null, cloudOverride: CloudP
     ...CLOUD_SHAPES[cloudProfile],
     rainIntensity,
     // Fog is scattering near the observer; it is independent of the cloud layer.
-    skyMute: isFog ? 0.94 : Math.min(0.9, overcast * (thin ? 0.12 : 0.54) + precipitationHaze),
+    skyMute: isFog ? 0.94 : Math.min(0.9, overcast * hazeFactor + precipitationHaze),
     celestialVisibility: isFog ? 0 : 1 - precipitationHaze,
-    sunVisibility: (1 - lowCloudCover * (thin ? 0.35 : 0.92)) * (1 - highCloudCover * 0.2) * (isFog ? 0.12 : 1),
+    sunVisibility: (1 - lowCloudCover * lowCloudOpacity) * (1 - highCloudCover * 0.2) * fogTransmission,
     cloudOpacity: 0.75 + overcast * 0.25,
   };
 }

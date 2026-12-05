@@ -143,16 +143,16 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
   const materialRef = useRef<ShaderMaterial>(null);
   const compositeRef = useRef<ShaderMaterial>(null);
   const cameraView = useRef({ ...view });
-  const invalidate = useThree((state) => state.invalidate);
-  useEffect(() => invalidate(), [sky, visuals, reducedMotion, invalidate]);
   const [noiseTexture] = useState(createCloudNoise);
   const [skyScene] = useState(() => new Scene());
-  const [skyTarget] = useState(() => new WebGLRenderTarget(1, 1, {
-    type: gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float')
-      ? HalfFloatType : UnsignedByteType,
-    depthBuffer: false,
-    stencilBuffer: false,
-  }));
+  const [skyTarget] = useState(() => {
+    const supportsFloat = gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float');
+    return new WebGLRenderTarget(1, 1, {
+      type: supportsFloat ? HalfFloatType : UnsignedByteType,
+      depthBuffer: false,
+      stencilBuffer: false,
+    });
+  });
   useEffect(() => () => {
     noiseTexture.dispose();
     skyTarget.dispose();
@@ -198,7 +198,9 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
   useFrame((state, delta) => {
     const uniforms = materialRef.current?.uniforms;
     const composite = compositeRef.current?.uniforms;
-    if (!uniforms || !composite) return;
+    if (!uniforms || !composite) {
+      return;
+    }
     const alpha = reducedMotion ? 1 : 1 - Math.exp(-Math.max(delta, 0) * 3);
     // Jump directly after a large clock or location change, including antipodal positions.
     const sunAlpha = uniforms.sunDirection.value.dot(targets.direction) < 0.96 ? 1 : alpha;
@@ -246,7 +248,9 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     const scale = Math.min(1, Math.sqrt(SKY_PIXEL_BUDGET / (state.size.width * state.size.height)));
     const width = Math.max(1, Math.floor(state.size.width * scale));
     const height = Math.max(1, Math.floor(state.size.height * scale));
-    if (skyTarget.width !== width || skyTarget.height !== height) skyTarget.setSize(width, height);
+    if (skyTarget.width !== width || skyTarget.height !== height) {
+      skyTarget.setSize(width, height);
+    }
     gl.getDrawingBufferSize(composite.outputResolution.value);
     const previousTarget = gl.getRenderTarget();
     try {
@@ -262,14 +266,32 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
       {createPortal(
         <mesh>
           <sphereGeometry args={[500, 48, 24]} />
-          <shaderMaterial key={fragmentShader} ref={materialRef} vertexShader={vertexShader} fragmentShader={fragmentShader}
-            uniforms={uniforms} side={BackSide} depthWrite={false} fog={false} toneMapped={false} />
+          <shaderMaterial
+            key={fragmentShader}
+            ref={materialRef}
+            vertexShader={vertexShader}
+            fragmentShader={fragmentShader}
+            uniforms={uniforms}
+            side={BackSide}
+            depthWrite={false}
+            fog={false}
+            toneMapped={false}
+          />
         </mesh>, skyScene,
       )}
       <mesh renderOrder={-100}>
         <sphereGeometry args={[500, 48, 24]} />
-        <shaderMaterial key={compositeShader} ref={compositeRef} vertexShader={vertexShader} fragmentShader={compositeShader}
-          uniforms={compositeUniforms} side={BackSide} depthWrite={false} fog={false} toneMapped={false} />
+        <shaderMaterial
+          key={compositeShader}
+          ref={compositeRef}
+          vertexShader={vertexShader}
+          fragmentShader={compositeShader}
+          uniforms={compositeUniforms}
+          side={BackSide}
+          depthWrite={false}
+          fog={false}
+          toneMapped={false}
+        />
       </mesh>
     </>
   );

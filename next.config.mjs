@@ -3,7 +3,12 @@ import createMDX from "@next/mdx";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "export",
-  turbopack: true,
+  turbopack: {
+    root: import.meta.dirname,
+  },
+  experimental: {
+    cpus: 2,
+  },
   devIndicators: {
     position: "top-right",
   },

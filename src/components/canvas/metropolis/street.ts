@@ -36,9 +36,18 @@ export function boulevardVehiclePose(x: number, direction: Direction) {
   };
 }
 
+const SIGNAL_PERIOD = 19;
+
+export function redSecondsLeft(time: number) {
+  const phase = time % SIGNAL_PERIOD;
+  return phase >= 10 ? SIGNAL_PERIOD - phase : 0;
+}
+
 export function streetSignal(time: number): Signal {
-  const phase = time % 19;
-  if (phase < 8) return 'green';
+  const phase = time % SIGNAL_PERIOD;
+  if (phase < 8) {
+    return 'green';
+  }
   return phase < 10 ? 'amber' : 'red';
 }
 
@@ -88,14 +97,15 @@ export function walkRoundTrip({ start, end, pace, rest, offset }: {
   const leg = duration + rest;
   const lap = (time + offset) % (2 * leg);
   const returning = lap >= leg;
-  const elapsed = lap - (returning ? leg : 0);
+  const elapsed = returning ? lap - leg : lap;
+  const completedDistance = returning ? length : 0;
   const movement = elapsed < duration ? walkSegment(length, pace, elapsed) : { distance: length, speed: 0 };
   const turn = MathUtils.smoothstep(elapsed, duration, leg);
   return {
     position: returning ? end - movement.distance : start + movement.distance,
     turnAngle: Math.PI * (Number(returning) + turn),
     stride: movement.speed / pace,
-    phase: (movement.distance + (returning ? length : 0)) * 2 * Math.PI / 0.78,
+    phase: (movement.distance + completedDistance) * 2 * Math.PI / 0.78,
   };
 }
 

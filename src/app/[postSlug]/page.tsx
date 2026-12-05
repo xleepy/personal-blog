@@ -1,58 +1,40 @@
+import { notFound } from "next/navigation";
 import Win98Window from "@/components/Win98Window";
-import { getBlogPostList, getPostMetadata } from "@/utilts/fileUtils";
-import { lazy, Suspense } from "react";
+import { getPostSlugs, getPostTitle } from "@/utilts/fileUtils";
 
-const getComponentsMap = async () => {
-  const posts = await getBlogPostList();
-  return Object.fromEntries(
-    posts.map((post) => [
-      post.path,
-      lazy(() => import(`@/markdown/posts/${post.path}.mdx`)),
-    ])
-  );
-};
+type Props = { params: Promise<{ postSlug: string }> };
 
-type Params = {
-  postSlug: string;
-};
+export const dynamicParams = false;
 
-type Props = {
-  params: Promise<Params>;
-};
+export async function generateStaticParams() {
+  return (await getPostSlugs()).map((postSlug) => ({ postSlug }));
+}
+
+async function getPost(params: Props["params"]) {
+  const { postSlug } = await params;
+  if (!(await getPostSlugs()).includes(postSlug)) {
+    notFound();
+  }
+  return { slug: postSlug, title: await getPostTitle(postSlug) };
+}
+
+export async function generateMetadata({ params }: Props) {
+  const { title } = await getPost(params);
+  return { title };
+}
 
 export default async function Page({ params }: Props) {
-  const { postSlug } = await params;
-  const ComponentsMap = await getComponentsMap();
-  const Component = ComponentsMap[postSlug];
-  const metadata = await getPostMetadata(`${postSlug}.mdx`);
+  const { slug, title } = await getPost(params);
+  const { default: Post } = await import(`@/markdown/posts/${slug}.mdx`);
   return (
     <Win98Window
-      title={`${metadata.title} - WordPad`}
-      label={metadata.title}
+      title={`${title} - WordPad`}
+      label={title}
       className="win98-document-window"
       contentClassName="win98-document"
       initialHeight="min(70dvh, 720px)"
     >
-      <Suspense fallback={"Loading..."}>
-        <Component />
-      </Suspense>
+      <Post />
     </Win98Window>
   );
-}
-
-// Return a list of `params` to populate the [slug] dynamic segment
-export async function generateStaticParams() {
-  const posts = await getBlogPostList();
-
-  return posts.map((post) => ({
-    postSlug: post.path,
-  }));
-}
-
-export async function generateMetadata({ params }: Props) {
-  const { postSlug } = await params;
-  const metadata = await getPostMetadata(`${postSlug}.mdx`);
-  return {
-    title: metadata.title,
-  };
 }

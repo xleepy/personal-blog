@@ -1,8 +1,11 @@
 import { Color } from 'three';
+import { HOMES, STREET_BLOCKS, TOWERS, buildingDepth, doorway, seed, type Tower } from './buildings';
+import { WindowLayer } from './windows';
 import { buildHills, buildPark } from './landscape';
 import { MeshBuilder } from './meshBuilder';
 import { buildRoadNetwork } from './roadGeometry';
 import { isNearSideStreet } from './sideStreet';
+import { setSnowCoordinates } from './snowSurface';
 import { streetDepth } from './street';
 import { buildSnowdrifts } from './winterPark';
 
@@ -14,52 +17,11 @@ const BEACON = new Color('#ec7c68');
 const ROOF_SNOW = new Color('#e1eaf0');
 const SNOW_CAP_HEIGHT = 0.048;
 
-type Tower = [x: number, z: number, width: number, height: number, crown: 'flat' | 'step' | 'spire'];
-type CityLayers = { body: MeshBuilder; lights: MeshBuilder; snow: MeshBuilder };
+type CityLayers = { body: MeshBuilder; lights: MeshBuilder; snow: MeshBuilder; windows: WindowLayer };
 
-const TOWERS: readonly Tower[] = [
-  [-17.2, -5.5, 1.44, 2.8, 'flat'],
-  [-18.55, -3.85, 1.9, 3.5, 'step'],
-  [-12.65, -5.8, 1.4, 4.3, 'step'],
-  [-12.5, -1.2, 1.45, 2.4, 'flat'],
-  [-10.8, -1.9, 1.24, 4.2, 'step'],
-  [-9.1, -2.4, 1.32, 3.2, 'flat'],
-  [-7.8, -5.1, 1.85, 6.35, 'step'],
-  [-5.9, -1.2, 1.28, 4.28, 'flat'],
-  [-4.45, -4.48, 1.34, 7.1, 'spire'],
-  [-2.9, -2.9, 1.53, 5.1, 'step'],
-  [-0.88, -3.6, 1.94, 9.6, 'step'],
-  [1.35, -4.5, 1.60, 8.18, 'spire'],
-  [2.78, -2.15, 1.30, 4.55, 'flat'],
-  [4.57, -5.3, 1.55, 6.85, 'step'],
-  [6.45, -1.9, 1.71, 3.8, 'flat'],
-  [8.40, -2.65, 1.42, 4.95, 'step'],
-  [10.25, -2.3, 1.46, 3.78, 'spire'],
-  [12.13, -1.55, 1.47, 2.76, 'flat'],
-  [13.5, -1.2, 1.18, 1.8, 'flat'],
-  [15.3, -4.1, 1.43, 3.45, 'step'],
-  [17.12, -5.6, 1.60, 3.0, 'flat'],
-];
-
-const STREET_BLOCKS: readonly Tower[] = [
-  [-12.0, 0.62, 2.08, 1.88, 'step'],
-  [-8.7, 0.6, 2.28, 2.45, 'flat'],
-  [-5.6, 0.52, 1.88, 2.06, 'flat'],
-  [-2.0, 0.58, 2.2, 2.77, 'step'],
-  [1.95, 0.37, 2.10, 2.95, 'step'],
-  [5.2, 0.83, 2.36, 2.27, 'flat'],
-  [8.9, 1.15, 2.03, 1.94, 'step'],
-  [12.2, 0.58, 2.2, 1.76, 'flat'],
-];
-
-function seed(index: number) {
-  const value = Math.sin(index * 92.681 + 33.71) * 43758.545;
-  return value - Math.floor(value);
-}
-
-function buildTower({ body, lights, snow }: CityLayers, tower: Tower, index: number) {
+function buildTower({ body, lights, snow, windows }: CityLayers, tower: Tower, index: number) {
   const [x, z, width, height, crown] = tower;
-  const depth = width * (0.75 + seed(index + 11) * 0.48);
+  const depth = buildingDepth(width, index);
   const wall = STEEL[index % STEEL.length];
   const step = crown === 'step' ? height * 0.2 : 0;
   const shaft = height - step;
@@ -91,6 +53,7 @@ function buildTower({ body, lights, snow }: CityLayers, tower: Tower, index: num
   const columns = Math.max(3, Math.round(width / 0.25));
   const floorSpacing = index % 4 === 1 ? 0.48 : 0.37;
   const banded = index % 4 === 0;
+  const windowFraction = banded ? 0.34 : 0.28;
   for (let floor = 0, y = baseHeight + 0.22; y < shaft - 0.25; floor++, y += floorSpacing) {
     if (banded) {
       body.quad([x - width * 0.47, y - 0.06, front], [x + width * 0.47, y - 0.06, front],
@@ -98,16 +61,12 @@ function buildTower({ body, lights, snow }: CityLayers, tower: Tower, index: num
     }
     for (let column = 0; column < columns; column++) {
       const position = x - width * 0.44 + (column + 0.5) * (width * 0.88 / columns);
-      const halfWindow = (banded ? 0.34 : 0.28) * width / columns;
+      const halfWindow = windowFraction * width / columns;
       const glass = GLASS[(floor + column + index) % GLASS.length];
-      const windowFace = (mesh: MeshBuilder, faceZ: number, color: Color) => mesh.quad(
-        [position - halfWindow, y, faceZ], [position + halfWindow, y, faceZ],
-        [position + halfWindow, y + 0.13, faceZ], [position - halfWindow, y + 0.13, faceZ], color,
-      );
-      windowFace(body, front + 0.004, glass);
-      if (seed(index * 149 + floor * 11 + column) > 0.65) {
-        windowFace(lights, front + 0.009, WINDOW_LIGHT[(index + floor) % WINDOW_LIGHT.length]);
-      }
+      windows.add({
+        building: index, floor, column, columns, glass, light: WINDOW_LIGHT[(index + floor) % WINDOW_LIGHT.length],
+        x: position, y, z: front + 0.004, halfWindow,
+      });
     }
     if (!banded) {
       const left = x - width / 2 - 0.003;
@@ -127,7 +86,7 @@ function buildTower({ body, lights, snow }: CityLayers, tower: Tower, index: num
 }
 
 export function createMetropolisGeometry() {
-  const layers: CityLayers = { body: new MeshBuilder(), lights: new MeshBuilder(), snow: new MeshBuilder() };
+  const layers: CityLayers = { body: new MeshBuilder(), lights: new MeshBuilder(), snow: new MeshBuilder(), windows: new WindowLayer() };
   const { body, lights, snow } = layers;
   const terrain = [
     { depth: 125, color: new Color('#3c4c59'), snow: new Color('#96aabb') },
@@ -152,9 +111,13 @@ export function createMetropolisGeometry() {
     const width = 0.87 + seed(index * 3) * 1.1;
     const height = 0.78 + (0.85 + (1 - Math.abs(index - 11) / 11) * 2.1) * seed(index + 50);
     const blockDepth = 0.96 + seed(index + 14) * 0.9;
-    if (isNearSideStreet(x, depth, Math.hypot(width, blockDepth) / 2)) continue;
+    if (isNearSideStreet(x, depth, Math.hypot(width, blockDepth) / 2)) {
+      continue;
+    }
     body.box(x, 0, depth, width, height, blockDepth, STEEL[index % STEEL.length]);
-    if (index % 4 === 1) body.box(x - width * 0.14, height, depth, width * 0.54, 0.36, 0.58, STEEL[4]);
+    if (index % 4 === 1) {
+      body.box(x - width * 0.14, height, depth, width * 0.54, 0.36, 0.58, STEEL[4]);
+    }
   }
 
   for (const [district, center] of [-26, -19, 20, 27].entries()) {
@@ -169,12 +132,17 @@ export function createMetropolisGeometry() {
 
   TOWERS.forEach((tower, index) => buildTower(layers, tower, index));
   STREET_BLOCKS.forEach((block, index) => buildTower(layers, block, TOWERS.length + index));
+  for (const home of HOMES) {
+    const { x, z } = doorway(home);
+    body.box(x, 0, z, 0.58, 0.53, 0.025, GLASS[0]);
+    lights.box(x, 0.52, z + 0.02, 0.52, 0.025, 0.035, WINDOW_LIGHT[0]);
+  }
   body.box(0.20, 4.88, -3.92, 1.23, 0.32, 0.48, STEEL[1]);
   lights.box(0.20, 5.105, -3.665, 1.15, 0.038, 0.02, NEON);
 
   const kiosks = [-11.9, -8.2, -4.8, 0.7, 4.8, 8.1, 11.5];
   for (const [index, x] of kiosks.entries()) {
-    const z = streetDepth(x) - 2.55;
+    const z = streetDepth(x) - 2.99;
     const width = 0.68 + seed(index + 25) * 0.7;
     body.box(x, 0, z, width, 0.65, 0.79, STEEL[(index + 2) % STEEL.length]);
     body.box(x, 0.62, z, width + 0.12, 0.06, 0.93, STEEL[1]);
@@ -186,5 +154,7 @@ export function createMetropolisGeometry() {
   buildPark(body, lights, snow);
   buildRoadNetwork(body, lights);
   buildSnowdrifts(snow);
-  return { body: body.build(), lights: lights.build(), snow: snow.build() };
+  const snowSurface = snow.build();
+  setSnowCoordinates(snowSurface);
+  return { body: body.build(), lights: lights.build(), snow: snowSurface, windows: layers.windows.build() };
 }

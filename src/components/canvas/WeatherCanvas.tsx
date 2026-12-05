@@ -20,7 +20,9 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container) {
+      return;
+    }
 
     // Own the actual render surface so failure can fall back to the enclosing CSS sky.
     const canvas = document.createElement('canvas');
@@ -35,13 +37,19 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
     let resize: (() => void) | undefined;
 
     const dispose = () => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       disposed = true;
       observer?.disconnect();
-      if (resize) window.removeEventListener('resize', resize);
+      if (resize) {
+        window.removeEventListener('resize', resize);
+      }
       surface?.unmount();
       renderer?.dispose();
-      if (!surface) context?.getExtension('WEBGL_lose_context')?.loseContext();
+      if (!surface) {
+        context?.getExtension('WEBGL_lose_context')?.loseContext();
+      }
       canvas.remove();
     };
 
@@ -71,7 +79,9 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
           frameloop: 'demand',
           camera: { position: [0, 0, 0], fov: 60 },
         });
-        if (disposed) return;
+        if (disposed) {
+          return;
+        }
 
         const store = surface.render(null);
         resize = () => {
@@ -96,7 +106,9 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(() => { root?.render(children); }, [root, children]);
+  useEffect(() => {
+    root?.render(children);
+  }, [root, children]);
 
   return <div className="absolute inset-0" ref={containerRef} />;
 }

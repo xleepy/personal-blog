@@ -13,11 +13,15 @@ export function Lightning({ active }: { active: boolean }) {
   useEffect(() => {
     nextFlash.current = nextInterval();
     flashTime.current = -1;
-    if (material.current) material.current.uniforms.pulse.value = 0;
+    if (material.current) {
+      material.current.uniforms.pulse.value = 0;
+    }
   }, [active]);
 
   useFrame((_, delta) => {
-    if (!material.current) return;
+    if (!material.current) {
+      return;
+    }
     if (!active) {
       material.current.uniforms.pulse.value = 0;
       return;
@@ -38,13 +42,17 @@ export function Lightning({ active }: { active: boolean }) {
       const first = Math.max(0, 1 - Math.abs(time - 0.10) / 0.10);
       const second = Math.max(0, 1 - Math.abs(time - 0.36) / 0.12);
       material.current.uniforms.pulse.value = 0.14 * Math.max(first, second * 0.65);
-      if (time >= 0.48) flashTime.current = -1;
+      if (time >= 0.48) {
+        flashTime.current = -1;
+      }
     } else {
       material.current.uniforms.pulse.value = 0;
     }
   });
 
-  if (!active) return null;
+  if (!active) {
+    return null;
+  }
 
   return (
     <mesh frustumCulled={false} renderOrder={-50}>

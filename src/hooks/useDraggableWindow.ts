@@ -1,16 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-
-type Position = {
-  x: number;
-  y: number;
-};
-
-type Size = {
-  width: number;
-  height: number;
-};
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { fitWindow, resizeWindow, type WindowRect } from "./windowBounds";
 
 type DraggableWindowOptions = {
   minWidth?: number;
@@ -18,17 +9,12 @@ type DraggableWindowOptions = {
   initialHeight?: CSSProperties["height"];
 };
 
-type DragState = {
+type Gesture = {
+  action: "move" | "resize";
   pointerId: number;
-  startX: number;
-  startY: number;
-  origin: Position;
-  bounds: {
-    minX: number;
-    maxX: number;
-    minY: number;
-    maxY: number;
-  };
+  x: number;
+  y: number;
+  rect: WindowRect;
 };
 
 export function useDraggableWindow({
@@ -37,164 +23,88 @@ export function useDraggableWindow({
   initialHeight,
 }: DraggableWindowOptions = {}) {
   const windowRef = useRef<HTMLElement>(null);
-  const dragState = useRef<DragState | null>(null);
-  const listenerCleanupRef = useRef<(() => void) | null>(null);
-  const [position, setPosition] = useState<Position>({ x: 0, y: 0 });
-  const [size, setSize] = useState<Size>();
-  const [isDragging, setIsDragging] = useState(false);
-  const [isResizing, setIsResizing] = useState(false);
+  const gesture = useRef<Gesture | null>(null);
+  const [action, setAction] = useState<Gesture["action"]>();
+  const [preferred, setPreferred] = useState<WindowRect>();
+  const [desktop, setDesktop] = useState<DOMRect>();
+  const positioned = !!preferred;
 
-  useEffect(() => () => listenerCleanupRef.current?.(), []);
+  useEffect(() => {
+    const area = windowRef.current?.parentElement;
+    if (!positioned || !area) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setDesktop(area.getBoundingClientRect()));
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [positioned]);
 
-  const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
-    if ((event.target as Element).closest(".win98-titlebar-actions")) return;
-
-    const windowElement = windowRef.current;
-    if (!windowElement) return;
-
-    const rect = windowElement.getBoundingClientRect();
-    const taskbarHeight = 44;
-    dragState.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      origin: position,
-      bounds: {
-        minX: Math.min(0, -rect.left),
-        maxX: Math.max(0, window.innerWidth - rect.right),
-        minY: Math.min(0, -rect.top),
-        maxY: Math.max(0, window.innerHeight - taskbarHeight - rect.bottom),
-      },
-    };
+  function begin(event: PointerEvent<HTMLElement>, action: Gesture["action"]) {
+    const element = windowRef.current;
+    const area = element?.parentElement;
+    if (!element || !area || gesture.current || event.button !== 0) {
+      return;
+    }
+    if ((event.target as Element).closest(".win98-titlebar-actions")) {
+      return;
+    }
 
     event.preventDefault();
-    setIsDragging(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const bounds = area.getBoundingClientRect();
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const rect = fitWindow({ left: left - bounds.left, top: top - bounds.top, width, height }, bounds);
+    gesture.current = { action, pointerId: event.pointerId, x: event.clientX, y: event.clientY, rect };
+    setDesktop(bounds);
+    setAction(action);
+  }
 
-    const onWindowPointerMove = (pointerEvent: PointerEvent) => {
-      const drag = dragState.current;
-      if (!drag || drag.pointerId !== pointerEvent.pointerId) return;
+  function move(event: PointerEvent<HTMLElement>) {
+    const drag = gesture.current;
+    if (!desktop || !drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    const x = event.clientX - drag.x;
+    const y = event.clientY - drag.y;
+    const rect = fitWindow(drag.rect, desktop);
+    if (drag.action === "resize") {
+      setPreferred(resizeWindow(rect, { x, y }, desktop, { width: minWidth, height: minHeight }));
+      return;
+    }
+    setPreferred(fitWindow({ ...rect, left: rect.left + x, top: rect.top + y }, desktop));
+  }
 
-      const deltaX = Math.min(
-        drag.bounds.maxX,
-        Math.max(drag.bounds.minX, pointerEvent.clientX - drag.startX),
-      );
-      const deltaY = Math.min(
-        drag.bounds.maxY,
-        Math.max(drag.bounds.minY, pointerEvent.clientY - drag.startY),
-      );
-      setPosition({ x: drag.origin.x + deltaX, y: drag.origin.y + deltaY });
+  function finish(event: PointerEvent<HTMLElement>) {
+    if (gesture.current?.pointerId === event.pointerId) {
+      gesture.current = null;
+      setAction(undefined);
+    }
+  }
+
+  const pointerEvents = { onPointerMove: move, onLostPointerCapture: finish };
+  let windowStyle: CSSProperties = { height: initialHeight };
+  if (preferred && desktop) {
+    windowStyle = {
+      ...fitWindow(preferred, desktop),
+      position: "absolute",
+      transform: "none",
+      maxHeight: "100%",
     };
-
-    const finishDrag = (pointerEvent: PointerEvent) => {
-      if (dragState.current?.pointerId !== pointerEvent.pointerId) return;
-      dragState.current = null;
-      setIsDragging(false);
-      listenerCleanupRef.current?.();
-    };
-
-    listenerCleanupRef.current?.();
-    listenerCleanupRef.current = () => {
-      window.removeEventListener("pointermove", onWindowPointerMove);
-      window.removeEventListener("pointerup", finishDrag);
-      window.removeEventListener("pointercancel", finishDrag);
-      listenerCleanupRef.current = null;
-    };
-    window.addEventListener("pointermove", onWindowPointerMove);
-    window.addEventListener("pointerup", finishDrag);
-    window.addEventListener("pointercancel", finishDrag);
-  };
-
-  const onResizePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
-    const windowElement = windowRef.current;
-    if (!windowElement) return;
-
-    const rect = windowElement.getBoundingClientRect();
-    const taskbarHeight = 44;
-    const maximumWidth = Math.max(160, window.innerWidth - rect.left);
-    const maximumHeight = Math.max(120, window.innerHeight - taskbarHeight - rect.top);
-    const minimumWidth = Math.min(minWidth, maximumWidth);
-    const minimumHeight = Math.min(minHeight, maximumHeight);
-    const pointerId = event.pointerId;
-    const startX = event.clientX;
-    const startY = event.clientY;
-
-    event.preventDefault();
-    event.stopPropagation();
-    setIsResizing(true);
-
-    const onWindowPointerMove = (pointerEvent: PointerEvent) => {
-      if (pointerEvent.pointerId !== pointerId) return;
-      setSize({
-        width: Math.min(
-          maximumWidth,
-          Math.max(minimumWidth, rect.width + pointerEvent.clientX - startX),
-        ),
-        height: Math.min(
-          maximumHeight,
-          Math.max(minimumHeight, rect.height + pointerEvent.clientY - startY),
-        ),
-      });
-    };
-
-    const finishResize = (pointerEvent: PointerEvent) => {
-      if (pointerEvent.pointerId !== pointerId) return;
-      setIsResizing(false);
-      listenerCleanupRef.current?.();
-    };
-
-    listenerCleanupRef.current?.();
-    listenerCleanupRef.current = () => {
-      window.removeEventListener("pointermove", onWindowPointerMove);
-      window.removeEventListener("pointerup", finishResize);
-      window.removeEventListener("pointercancel", finishResize);
-      listenerCleanupRef.current = null;
-    };
-    window.addEventListener("pointermove", onWindowPointerMove);
-    window.addEventListener("pointerup", finishResize);
-    window.addEventListener("pointercancel", finishResize);
-  };
-
-  const windowStyle: CSSProperties = {
-    translate: `${position.x}px ${position.y}px`,
-    ...(!size && initialHeight ? { height: initialHeight } : {}),
-    ...(size
-      ? {
-          width: `${size.width}px`,
-          height: `${size.height}px`,
-          maxWidth: "none",
-          maxHeight: "none",
-        }
-      : {}),
-  };
-
-  const resizeHandleStyle: CSSProperties = {
-    position: "absolute",
-    zIndex: 5,
-    right: 2,
-    bottom: 2,
-    width: 17,
-    height: 17,
-    overflow: "hidden",
-    background:
-      "linear-gradient(135deg, transparent 0 48%, #fff 49% 55%, transparent 56%), linear-gradient(135deg, transparent 0 65%, #808080 66% 72%, transparent 73%), linear-gradient(135deg, transparent 0 81%, #000 82% 88%, transparent 89%)",
-    cursor: "nwse-resize",
-    touchAction: "none",
-  };
+  }
 
   return {
     windowRef,
     windowStyle,
     resizeHandleProps: {
-      onPointerDown: onResizePointerDown,
-      className: `win98-resize-handle${isResizing ? " is-resizing" : ""}`,
-      style: resizeHandleStyle,
+      ...pointerEvents,
+      onPointerDown: (event: PointerEvent<HTMLElement>) => begin(event, "resize"),
+      className: "win98-resize-handle",
       "aria-hidden": true,
     },
     titlebarProps: {
-      onPointerDown,
-      className: `win98-titlebar${isDragging ? " is-dragging" : ""}`,
+      ...pointerEvents,
+      onPointerDown: (event: PointerEvent<HTMLElement>) => begin(event, "move"),
+      className: `win98-titlebar${action === "move" ? " is-dragging" : ""}`,
     },
   };
 }

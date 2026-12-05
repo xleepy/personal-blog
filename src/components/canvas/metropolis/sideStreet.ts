@@ -39,8 +39,12 @@ function sidewalkCrossing(poseAt: (distance: number) => RoadPose, length: number
         maxOffset = Math.max(maxOffset, outward);
       }
     }
-    if (maxOffset < STREET_HALF_WIDTH - 0.015) yieldAt = distance;
-    if (!boulevardClearAt && minOffset > STREET_HALF_WIDTH + 0.07) boulevardClearAt = distance;
+    if (maxOffset < STREET_HALF_WIDTH - 0.015) {
+      yieldAt = distance;
+    }
+    if (!boulevardClearAt && minOffset > STREET_HALF_WIDTH + 0.07) {
+      boulevardClearAt = distance;
+    }
     if (crossingDistance === undefined && (z - streetDepth(x)) * direction >= SIDEWALK_OFFSET) {
       crossingDistance = distance;
     }
@@ -94,7 +98,9 @@ function createSideStreet({ direction, finish }: BranchPlan) {
   const joinDistance = TURN_JOIN_OUTWARD - STREET_HALF_WIDTH;
   const length = approachLength + roadLength - joinDistance;
   function poseAt(distance: number): RoadPose {
-    if (distance >= approachLength) return roadPoseAt(joinDistance + distance - approachLength);
+    if (distance >= approachLength) {
+      return roadPoseAt(joinDistance + distance - approachLength);
+    }
     const progress = MathUtils.clamp(distance / approachLength, 0, 1);
     return worldPose(approach.getPointAt(progress), approach.getTangentAt(progress));
   }

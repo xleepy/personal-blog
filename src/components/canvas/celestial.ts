@@ -1,4 +1,5 @@
 const RAD = Math.PI / 180;
+export const NIGHT_PITCH = 14 * RAD;
 const J2000_NOON = Date.UTC(2000, 0, 1, 12);
 
 /** Convert local west/up/north directions to a frame fixed on the celestial sphere. */
@@ -32,6 +33,6 @@ export function getSkyView(sun: [number, number, number], latitude: number): Sky
   return {
     yaw: nightYaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * twilight * twilight * (3 - 2 * twilight),
     // Frame the low Sun above the taskbar, and leave room for the zenith in summer.
-    pitch: Math.max(14 * RAD, Math.min(72 * RAD, elevation * 0.9)),
+    pitch: Math.max(NIGHT_PITCH, Math.min(72 * RAD, elevation * 0.9)),
   };
 }

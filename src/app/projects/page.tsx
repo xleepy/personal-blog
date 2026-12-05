@@ -59,8 +59,14 @@ export default function ProjectsPage() {
                 </div>
 
                 {screenshot && (
-                  <div className="win98-inset-panel mx-auto min-w-0 max-w-[19rem] flex-[1_1_16rem] p-1">
-                    <Image src={screenshot.image} alt={screenshot.alt} className="block h-auto w-full" />
+                  <div
+                    className="win98-inset-panel mx-auto min-w-0 max-w-[19rem] flex-[1_1_16rem] p-1"
+                  >
+                    <Image
+                      src={screenshot.image}
+                      alt={screenshot.alt}
+                      className="block h-auto w-full"
+                    />
                   </div>
                 )}
               </article>

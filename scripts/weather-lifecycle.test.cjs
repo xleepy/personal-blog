@@ -1,16 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Node CommonJS regression harness. */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
-const vm = require('node:vm');
-const ts = require('typescript');
 
-// Execute the real hook with deterministic React/browser boundaries; no network or DOM required.
-const source = ts.transpileModule(
-  fs.readFileSync(path.join(__dirname, '../src/hooks/useWeather.ts'), 'utf8'),
-  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
-).outputText;
+const { loadSource } = require('./load-source.cjs');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const response = (weatherCode = 0) => ({
   ok: true,
@@ -24,7 +16,7 @@ const response = (weatherCode = 0) => ({
   }),
 });
 
-function createHarness({ fetcher, denied = false, pendingLocation = false } = {}) {
+function createHarness({ fetcher, denied = false, pendingLocation = false, coords = { latitude: 1, longitude: 2 } } = {}) {
   let state;
   let effect;
   let interval;
@@ -40,9 +32,13 @@ function createHarness({ fetcher, denied = false, pendingLocation = false } = {}
     useContext: (context) => context.value,
     useState: (initial) => {
       state = initial;
-      return [state, (value) => { state = value; }];
+      return [state, (value) => {
+        state = value;
+      }];
     },
-    useEffect: (callback) => { effect = callback; },
+    useEffect: (callback) => {
+      effect = callback;
+    },
   };
   const document = {
     visibilityState: 'visible',
@@ -50,8 +46,6 @@ function createHarness({ fetcher, denied = false, pendingLocation = false } = {}
     removeEventListener: (name) => listeners.delete(name),
   };
   const sandbox = {
-    exports: {},
-    require: (name) => { assert.equal(name, 'react'); return react; },
     AbortController,
     DOMException,
     Date: { now: () => now },
@@ -60,9 +54,14 @@ function createHarness({ fetcher, denied = false, pendingLocation = false } = {}
         getCurrentPosition: (success, failure) => {
           locationCalls++;
           resolveLocation = success;
-          if (pendingLocation) return;
-          if (denied) failure(new Error('denied'));
-          else success({ coords: { latitude: 1, longitude: 2 } });
+          if (pendingLocation) {
+            return;
+          }
+          if (denied) {
+            failure(new Error('denied'));
+            return;
+          }
+          success({ coords });
         },
       },
     },
@@ -79,7 +78,9 @@ function createHarness({ fetcher, denied = false, pendingLocation = false } = {}
         interval = callback;
         return 1;
       },
-      clearInterval: () => { interval = null; },
+      clearInterval: () => {
+        interval = null;
+      },
       addEventListener: (name, callback) => listeners.set(name, callback),
       removeEventListener: (name) => listeners.delete(name),
     },
@@ -88,24 +89,32 @@ function createHarness({ fetcher, denied = false, pendingLocation = false } = {}
       return fetcher ? fetcher(url, options, calls.length) : response();
     },
   };
-  vm.runInNewContext(source, sandbox);
-  sandbox.exports.useWeatherState();
+  const hooks = loadSource('src/hooks/useWeather.ts', { react }, sandbox);
+  hooks.useWeatherState();
   const cleanup = effect();
   return {
-    get state() { return state; },
-    get locationCalls() { return locationCalls; },
-    get interval() { return interval; },
+    get state() {
+      return state;
+    },
+    get locationCalls() {
+      return locationCalls;
+    },
+    get interval() {
+      return interval;
+    },
     calls,
     listeners,
     timers,
     cleanup,
     completeLocation: () => resolveLocation({ coords: { latitude: 1, longitude: 2 } }),
-    advance: (milliseconds) => { now += milliseconds; },
+    advance: (milliseconds) => {
+      now += milliseconds;
+    },
     tick: () => interval(),
     emit: (name) => listeners.get(name)(),
     document,
-    context: sandbox.exports.WeatherContext,
-    consumer: sandbox.exports.useWeather,
+    context: hooks.WeatherContext,
+    consumer: hooks.useWeather,
   };
 }
 
@@ -127,7 +136,7 @@ test('snow showers 85/86 map to snow; repeated consumers share the provider stat
 test('optional measurements are requested, bounded, and absent fields remain optional', async () => {
   const h = createHarness({ fetcher: async () => ({
     ok: true,
-    json: async () => ({ current: {
+    json: async () => ({ utc_offset_seconds: 3600, current: {
       weather_code: 61, temperature_2m: 12, relative_humidity_2m: 55, wind_speed_10m: 8,
       cloud_cover: 125, cloud_cover_low: -5, cloud_cover_mid: 42, cloud_cover_high: 105,
       precipitation: -2, wind_direction_10m: -10,
@@ -135,6 +144,8 @@ test('optional measurements are requested, bounded, and absent fields remain opt
   }) });
   await flush();
   assert.match(h.calls[0].url, /cloud_cover,precipitation,wind_direction_10m/);
+  assert.match(h.calls[0].url, /timezone=auto/);
+  assert.equal(h.state.weather.utcOffsetSeconds, 3600);
   assert.match(h.calls[0].url, /cloud_cover_low,cloud_cover_mid,cloud_cover_high/);
   assert.equal(h.state.weather.cloudCover, 100);
   assert.equal(h.state.weather.cloudCoverLow, 0);
@@ -155,6 +166,7 @@ test('optional measurements are requested, bounded, and absent fields remain opt
   assert.equal(missing.state.weather.cloudCoverHigh, undefined);
   assert.equal(missing.state.weather.precipitation, undefined);
   assert.equal(missing.state.weather.windDirection, undefined);
+  assert.equal(missing.state.weather.utcOffsetSeconds, undefined);
   missing.cleanup();
 });
 
@@ -191,7 +203,9 @@ test('precipitation accumulation is converted to an hourly equivalent', async ()
 
 test('location request failure falls back to Prague; denied location fetches Prague once', async () => {
   const fallback = createHarness({ fetcher: async (url, options, count) => {
-    if (count === 1) throw new Error('network');
+    if (count === 1) {
+      throw new Error('network');
+    }
     return response(61);
   } });
   await flush();
@@ -210,7 +224,9 @@ test('location request failure falls back to Prague; denied location fetches Pra
 });
 
 test('total failure and unsupported weather codes leave weather unavailable', async () => {
-  for (const fetcher of [async () => { throw new Error('offline'); }, async () => response(83)]) {
+  for (const fetcher of [async () => {
+    throw new Error('offline');
+  }, async () => response(83)]) {
     const h = createHarness({ fetcher });
     await flush();
     assert.equal(h.state.status, 'unavailable');
@@ -224,7 +240,9 @@ test('total failure and unsupported weather codes leave weather unavailable', as
 test('15 minute refresh retains failed data as stale; visibility/focus recover only stale data', async () => {
   let failing = false;
   const h = createHarness({ fetcher: async () => {
-    if (failing) throw new Error('offline');
+    if (failing) {
+      throw new Error('offline');
+    }
     return response();
   } });
   await flush();
@@ -311,9 +329,17 @@ test('late location permission replaces Prague without waiting for the next refr
 
 test('a late grant during the Prague fetch queues one local fetch', async () => {
   let finishPrague;
-  const h = createHarness({ pendingLocation: true, fetcher: (url) => (
-    url.includes('latitude=50.0755') ? new Promise((resolve) => { finishPrague = resolve; }) : response()
-  ) });
+  const h = createHarness({
+    pendingLocation: true,
+    fetcher(url) {
+      if (!url.includes('latitude=50.0755')) {
+        return response();
+      }
+      return new Promise((resolve) => {
+        finishPrague = resolve;
+      });
+    },
+  });
   h.timers.values().next().value();
   await flush();
   h.completeLocation();
@@ -353,4 +379,12 @@ test('fetch timeout aborts both attempts and ends unavailable', async () => {
   assert.equal(h.state.status, 'unavailable');
   h.cleanup();
   assert.equal(h.timers.size, 0);
+});
+
+test('only rounded device coordinates reach the forecast service and the shared state', async () => {
+  const h = createHarness({ coords: { latitude: 50.087123, longitude: -0.126755 } });
+  await flush();
+  assert.match(h.calls[0].url, /latitude=50\.09&longitude=-0\.13&/);
+  assert.deepEqual({ ...h.state.location }, { latitude: 50.09, longitude: -0.13 });
+  h.cleanup();
 });

@@ -1,41 +1,55 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Color, MathUtils, type Group } from 'three';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Color, MathUtils, type BufferGeometry, type Group, type Mesh, type MeshBasicMaterial } from 'three';
 import type { WeatherData } from '@/hooks/useWeather';
 import type { Atmosphere } from './atmosphere';
 import { getCityAppearance } from './metropolis/appearance';
+import { frameCity, type CityFocus } from './metropolis/framing';
 import { createMetropolisGeometry } from './metropolis/geometry';
-import { StreetActivity } from './metropolis/StreetActivity';
+import { getSnowConditions } from './metropolis/snow';
+import { createSnowMask } from './metropolis/snowSurface';
+import type { SunlightAt } from './metropolis/streetSimulation';
+import { StreetActivity, type StreetObserver } from './metropolis/StreetActivity';
 import { createWinterPark } from './metropolis/winterPark';
 import type { getSolarVisuals } from './solar';
 
-const CITY_DISTANCE = 16;
-const DOWNTOWN_WIDTH = 29;
-const MAX_HORIZON_PITCH = MathUtils.degToRad(18);
+export type CityView = { target?: { x: number; y: number; z: number }; zoom: number; focus: CityFocus; speed: number; seed: number; restart: number; steps: number };
 
-function cityLighting(elevation: number, haze: number) {
+function cityTint(elevation: number, haze: number) {
   const daylight = MathUtils.smoothstep(elevation, -12, 10);
   const dusk = (1 - MathUtils.smoothstep(Math.abs(elevation + 1), 1, 13)) * (1 - haze);
   const tint = new Color('#7188ac').lerp(new Color('#faf7f0'), daylight);
   tint.lerp(new Color('#f7bb9c'), dusk * 0.40);
   tint.multiplyScalar(1 - haze * 0.15);
-  return { tint, lamps: 1 - MathUtils.smoothstep(elevation, -9, 6) };
+  return tint;
 }
 
-export function Metropolis({ sky, visuals, weather, reducedMotion }: {
-  sky: Pick<ReturnType<typeof getSolarVisuals>, 'elevation' | 'calendarMonth' | 'latitude'>;
+export function Metropolis({ sky, visuals, weather, reducedMotion, view, snowSource, snowOverride, onSnowPercent, onSeconds, sunlightAt }: {
+  sky: Pick<ReturnType<typeof getSolarVisuals>, 'elevation' | 'solarHour' | 'calendarMonth' | 'daylight' | 'weekend' | 'latitude'>;
   visuals: Atmosphere;
   weather: WeatherData | null;
   reducedMotion: boolean;
+  view: CityView;
+  snowSource: string;
+  snowOverride: number | null;
+  onSeconds?: StreetObserver;
+  sunlightAt?: SunlightAt;
+  onSnowPercent?: (percent: number) => void;
 }) {
   const composition = useRef<Group>(null);
   const district = useRef<Group>(null);
+  const taskbarHeight = useRef(0);
+  const snowLayer = useRef<Mesh<BufferGeometry, MeshBasicMaterial>>(null);
+  const snowman = useRef<Mesh>(null);
+  const lastPercent = useRef<number | null>(null);
   const [geometry] = useState(createMetropolisGeometry);
+  const [snowMask] = useState(createSnowMask);
   const [winterPark] = useState(createWinterPark);
   const { elevation, calendarMonth, latitude } = sky;
-  const { tint, lamps } = useMemo(() => cityLighting(elevation, visuals.skyMute), [elevation, visuals.skyMute]);
+  const lamps = 1 - sky.daylight;
+  const tint = useMemo(() => cityTint(elevation, visuals.skyMute), [elevation, visuals.skyMute]);
   const lights = useMemo(() => new Color().setScalar(lamps * 0.88), [lamps]);
-  const { grip, outfit, minimumHeadlamps, snowCover, holidaySeason, parkActivity } = getCityAppearance({
+  const { grip, outfit, minimumHeadlamps, winter, holidaySeason, parkActivity } = getCityAppearance({
     month: calendarMonth,
     latitude: weather?.latitude ?? latitude,
     temperature: weather?.temperature,
@@ -45,33 +59,53 @@ export function Metropolis({ sky, visuals, weather, reducedMotion }: {
   const headlamps = Math.max(lamps, minimumHeadlamps);
   const showLights = lamps > 0.04;
   const showHolidayLights = holidaySeason && showLights;
-  const showSnowman = holidaySeason && snowCover;
+  const snow = getSnowConditions({
+    source: snowSource, winter, temperature: weather?.temperature, precipitation: visuals.precipitation,
+    intensity: visuals.rainIntensity, override: snowOverride,
+  });
+
+  function drawSnow(cover: number) {
+    if (!snowLayer.current || !snowman.current) {
+      return;
+    }
+    snowLayer.current.visible = cover > 0;
+    snowLayer.current.material.alphaTest = Math.max(0.001, 1 - cover);
+    snowman.current.visible = holidaySeason && cover >= 0.5;
+    const percent = Math.round(cover * 100);
+    if (onSnowPercent && percent !== lastPercent.current) {
+      lastPercent.current = percent;
+      onSnowPercent(percent);
+    }
+  }
+
+  useLayoutEffect(() => {
+    const styles = getComputedStyle(document.documentElement);
+    taskbarHeight.current = parseFloat(styles.getPropertyValue('--taskbar-height'));
+  }, []);
 
   useEffect(() => () => {
     geometry.body.dispose();
     geometry.lights.dispose();
+    geometry.windows.geometry.dispose();
     geometry.snow.dispose();
+    snowMask.dispose();
     winterPark.tree.dispose();
     winterPark.lights.dispose();
     winterPark.snowman.dispose();
-  }, [geometry, winterPark]);
+  }, [geometry, snowMask, winterPark]);
 
+  // Frame the city after the sky camera and before projecting resident labels.
   useFrame(({ camera, size }) => {
-    if (!composition.current || !district.current) return;
-    const landscape = MathUtils.smoothstep(size.width / size.height, 0.62, 1.45);
-    const citySpan = MathUtils.lerp(0.86, 0.60, landscape);
-    const cityOffset = MathUtils.lerp(0.08, 0.21, landscape);
-    const halfWidth = CITY_DISTANCE / camera.projectionMatrix.elements[0];
-    const scale = Math.min(0.69, 2 * halfWidth * citySpan / DOWNTOWN_WIDTH);
-
-    // The solar camera can tilt above the horizon entirely. Cap the city's
-    // framing pitch so the streets remain in view.
+    if (!composition.current || !district.current) {
+      return;
+    }
     composition.current.position.copy(camera.position);
     composition.current.quaternion.copy(camera.quaternion);
-    composition.current.rotateX(-Math.min(camera.rotation.x, MAX_HORIZON_PITCH));
-    district.current.position.set(halfWidth * cityOffset, -1.03 - scale * 0.35, -CITY_DISTANCE);
-    district.current.scale.setScalar(scale);
-  });
+    frameCity(district.current, {
+      aspect: size.width / size.height, projectionX: camera.projectionMatrix.elements[0],
+      height: size.height, taskbarHeight: taskbarHeight.current, zoom: view.zoom, focus: view.focus, target: view.target,
+    });
+  }, -0.5);
 
   return (
     <group ref={composition} name="metropolis">
@@ -79,8 +113,17 @@ export function Metropolis({ sky, visuals, weather, reducedMotion }: {
         <mesh geometry={geometry.body}>
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
         </mesh>
-        <mesh geometry={geometry.snow} name="city-snow-cover" visible={snowCover}>
-          <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
+        <mesh name="city-windows" geometry={geometry.windows.geometry}>
+          <meshBasicMaterial vertexColors toneMapped={false} />
+        </mesh>
+        <mesh ref={snowLayer} geometry={geometry.snow} name="city-snow-cover">
+          <meshBasicMaterial
+            vertexColors
+            color={tint}
+            alphaMap={snowMask}
+            alphaTest={0.5}
+            toneMapped={false}
+          />
         </mesh>
         <mesh geometry={geometry.lights} visible={showLights}>
           <meshBasicMaterial vertexColors color={lights} toneMapped={false} />
@@ -91,11 +134,30 @@ export function Metropolis({ sky, visuals, weather, reducedMotion }: {
         <mesh geometry={winterPark.lights} visible={showHolidayLights}>
           <meshBasicMaterial vertexColors color={lights} toneMapped={false} />
         </mesh>
-        <mesh geometry={winterPark.snowman} name="snowman" visible={showSnowman}>
+        <mesh ref={snowman} geometry={winterPark.snowman} name="snowman">
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
         </mesh>
-        <StreetActivity tint={tint} headlamps={headlamps} grip={grip} outfit={outfit} daylight={1 - lamps}
-          parkActivity={parkActivity} reducedMotion={reducedMotion} />
+        <StreetActivity
+          key={view.restart}
+          seed={onSeconds ? view.seed : undefined}
+          steps={view.steps}
+          onSeconds={onSeconds}
+          sunlightAt={sunlightAt}
+          weekend={sky.weekend}
+          windows={geometry.windows}
+          solarHour={sky.solarHour}
+          tint={tint}
+          headlamps={headlamps}
+          grip={grip}
+          outfit={outfit}
+          raining={visuals.precipitation === 'rain' && visuals.rainIntensity > 0}
+          daylight={sky.daylight}
+          parkActivity={parkActivity}
+          reducedMotion={reducedMotion}
+          speed={view.speed}
+          snow={snow}
+          drawSnow={drawSnow}
+        />
       </group>
     </group>
   );

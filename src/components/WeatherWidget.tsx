@@ -33,19 +33,42 @@ const LABEL_MAP: Record<WeatherCondition, string> = {
   thunderstorm: 'Thunderstorm',
 };
 
-export default function WeatherWidget() {
-  const { weather, status, source } = useWeather();
+function weatherLabel({ weather, status, source }: ReturnType<typeof useWeather>) {
+  if (!weather) {
+    return status === 'unavailable' ? 'Weather unavailable' : 'Loading weather…';
+  }
 
+  const parts = [LABEL_MAP[weather.condition]];
+  if (status === 'stale') {
+    parts.push('Stale');
+  }
+  if (status === 'refreshing') {
+    parts.push('Refreshing…');
+  }
+  if (source === 'prague') {
+    parts.push('Prague fallback');
+  }
+  return parts.join(' · ');
+}
+
+export default function WeatherWidget() {
+  const forecast = useWeather();
+  const { weather, status } = forecast;
   const Icon = weather ? ICON_MAP[weather.condition] : Cloud;
-  const label = weather
-    ? [LABEL_MAP[weather.condition], status === 'stale' ? 'Stale' : status === 'refreshing' ? 'Refreshing…' : null, source === 'prague' ? 'Prague fallback' : null].filter(Boolean).join(' · ')
-    : status === 'unavailable' ? 'Weather unavailable' : 'Loading weather…';
+  const label = weatherLabel(forecast);
   const temperature = weather ? Math.round(weather.temperature) : null;
+  const staleMark = status === 'stale' ? '*' : '';
+  const reading = temperature === null ? '—°' : `${temperature}°C${staleMark}`;
 
   return (
-    <div className="win98-weather-tray" role="status" title={label} aria-label={`${temperature !== null ? `${temperature}°C · ` : ''}${label}`}>
+    <div
+      className="win98-weather-tray"
+      role="status"
+      title={label}
+      aria-label={`${temperature !== null ? `${temperature}°C · ` : ''}${label}`}
+    >
       <Icon aria-hidden="true" size={18} />
-      <span className="font-bold">{temperature !== null ? `${temperature}°C${status === 'stale' ? '*' : ''}` : '—°'}</span>
+      <span className="font-bold">{reading}</span>
       <span className="hidden truncate sm:inline">{label}</span>
     </div>
   );

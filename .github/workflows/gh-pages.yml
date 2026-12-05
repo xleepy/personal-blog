@@ -1,35 +1,48 @@
 name: Build and Deploy
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v2.3.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Use Node.js v20.18.0
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: v20.18.0
-          cache: "npm"
+          node-version-file: .nvmrc
+          cache: npm
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - run: npm run deploy
+
+      - name: Check that main still points to this build
+        id: revision
         env:
-          CI: true
-      - run: touch out/.nojekyll
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$latest" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Deploy
-        uses: peaceiris/actions-gh-pages@v3
-        if: ${{ github.ref == 'refs/heads/main' }}
+        if: steps.revision.outputs.current == 'true'
+        uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./out
-          enable_jekyll: true
           allow_empty_commit: true
           force_orphan: true

@@ -1,33 +1,23 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Exercise TypeScript modules in Node. */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
-const vm = require('node:vm');
-const ts = require('typescript');
 const { Matrix3, PerspectiveCamera, Vector3 } = require('three');
 
-function load(name) {
-  const filename = path.join(__dirname, '../src/components/canvas', `${name}.ts`);
-  const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(source, { exports, require: (id) => id.startsWith('./') ? load(id.slice(2)) : require(id) }, { filename });
-  return exports;
-}
+const { loadCanvas: load } = require('./load-source.cjs');
 
 const { getSolarPosition, getSolarVisuals } = load('solar');
 const { getAtmosphere } = load('atmosphere');
 const { getStarFrame } = load('celestial');
-const { getDebugTime, DEFAULT_DEBUG_SETTINGS } = load('debug');
+const { getDebugTime, getTimePresets, DEFAULT_DEBUG_SETTINGS } = load('debug');
 const prague = [50.0755, 14.4378];
 const at = (date, coords = prague) => getSolarPosition(new Date(date), ...coords);
 
 test('the Sun stays in frame at both horizons and high noon in portrait and landscape', () => {
+  const live = getSolarVisuals(new Date('2026-03-20T12:00:00Z'), ...prague);
+  const presets = getTimePresets(live.calendarDate, ...prague);
   const scenes = [
-    getDebugTime({ ...DEFAULT_DEBUG_SETTINGS, time: 'sunrise' }),
-    getDebugTime({ ...DEFAULT_DEBUG_SETTINGS, time: 'sunset' }),
+    getDebugTime({ ...DEFAULT_DEBUG_SETTINGS, time: 'sunrise' }, live, presets),
+    getDebugTime({ ...DEFAULT_DEBUG_SETTINGS, time: 'sunset' }, live, presets),
     getSolarVisuals(new Date('2026-06-21T11:00:00Z'), ...prague),
     getSolarVisuals(new Date('2026-06-21T02:00:00Z'), -33.87, 151.21),
     getSolarVisuals(new Date('2026-03-20T12:07:00Z'), 0, 0),
@@ -88,7 +78,8 @@ test('polar day and night remain finite and elevations change continuously', () 
       const s = at(date, [latitude, 0]);
       assert.ok(Number.isFinite(s.elevation));
       assert.ok(s.direction.every(Number.isFinite));
-      assert.equal(Math.sign(s.elevation), Math.sign(latitude) * (date.includes('-06-') ? 1 : -1));
+      const season = date.includes('-06-') ? 1 : -1;
+      assert.equal(Math.sign(s.elevation), Math.sign(latitude) * season);
     }
   }
   for (const start of ['2026-03-20T04:00:00Z', '2026-06-21T11:00:00Z', '2026-12-31T23:59:30Z']) {

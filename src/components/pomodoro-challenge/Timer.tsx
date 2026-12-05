@@ -1,7 +1,8 @@
 "use client";
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "./Button";
 import { RefreshCw } from "react-feather";
+import { formatTime, remainingTime } from "./countdown";
 
 export type TimerProps = {
   duration: number;
@@ -11,15 +12,6 @@ export type TimerProps = {
   onComplete?: () => void;
 };
 
-const minutesToMilliseconds = (minutes: number) => minutes * 60 * 1000;
-
-const formatTime = (date: Date) => {
-  return new Intl.DateTimeFormat("en-US", {
-    minute: "numeric",
-    second: "numeric",
-  }).format(date);
-};
-
 export const Timer = ({
   duration,
   actionsAfter,
@@ -27,63 +19,75 @@ export const Timer = ({
   label,
   onComplete,
 }: TimerProps) => {
-  const [time, setTime] = useState<Date>(
-    new Date(minutesToMilliseconds(duration))
-  );
-  const [isRunning, setIsRunning] = useState(false);
+  const durationMs = duration * 60_000;
+  const [time, setTime] = useState(durationMs);
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const isRunning = deadline !== null;
+
+  function finishTimer() {
+    restartTimer();
+    onComplete?.();
+  }
+  const complete = useEffectEvent(finishTimer);
 
   useEffect(() => {
-    if (!isRunning) {
+    if (deadline === null) {
       return;
     }
-    const timeInterval = 1000;
-    const intervalId = setInterval(() => {
-      setTime((state) => {
-        const newTime = new Date(state.getTime() - timeInterval);
-        if (newTime.getTime() <= 0) {
-          setIsRunning(false);
-          onComplete?.();
-          return new Date(minutesToMilliseconds(duration));
-        }
-        return newTime;
-      });
-    }, timeInterval);
-
-    return () => {
-      clearInterval(intervalId);
+    const update = () => {
+      const remaining = remainingTime(deadline, Date.now());
+      if (remaining > 0) {
+        setTime(remaining);
+        return;
+      }
+      stop();
+      complete();
     };
-  }, [isRunning, duration, onComplete]);
+    const interval = window.setInterval(update, 250);
+    document.addEventListener("visibilitychange", update);
+    function stop() {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", update);
+    }
+    return stop;
+  }, [deadline]);
 
-  const startTimer = () => {
-    setIsRunning(true);
-  };
+  function startTimer() {
+    setDeadline(Date.now() + time);
+  }
 
-  const stopTimer = () => {
-    setIsRunning(false);
-  };
+  function pauseTimer() {
+    if (deadline === null) {
+      return;
+    }
+    const remaining = remainingTime(deadline, Date.now());
+    if (remaining === 0) {
+      finishTimer();
+      return;
+    }
+    setDeadline(null);
+    setTime(remaining);
+  }
 
-  const pauseTimer = () => {
-    stopTimer();
-  };
+  function restartTimer() {
+    setDeadline(null);
+    setTime(durationMs);
+  }
 
-  const restartTimer = () => {
-    stopTimer();
-    setTime(new Date(minutesToMilliseconds(duration)));
-  };
   return (
     <section className="win98-panel flex max-w-md flex-1 flex-col items-center gap-y-2 p-4">
       <h2 className="text-[var(--text-primary)]">{formatTime(time)}</h2>
 
       <div className="flex gap-x-2">
         {isRunning && (
-          <Fragment>
+          <>
             {actionsBefore}
             <Button aria-label="restart" title="restart" onClick={restartTimer}>
               <RefreshCw />
             </Button>
             <Button onClick={pauseTimer}>Pause</Button>
             {actionsAfter}
-          </Fragment>
+          </>
         )}
         {!isRunning && <Button onClick={startTimer}>{`Start ${label}`}</Button>}
       </div>

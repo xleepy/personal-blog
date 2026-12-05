@@ -42,14 +42,18 @@ export const CLOUD_SHADER = `
         float rank = hash(id + 7.3);
         float population = 1.0 - pow(1.0 - lowCover, 3.3);
         float presence = smoothstep(rank - 0.025, rank + 0.025, population);
-        if (presence < 0.001) continue;
+        if (presence < 0.001) {
+          continue;
+        }
         float seed = hash(id + 99.1);
         vec2 centre = (id + 0.5) * cellSize
           + (vec2(hash(id + 13.1), hash(id + 41.7)) - 0.5) * cellSize * 0.75;
         vec2 q = p.xz - centre;
         float joining = smoothstep(0.4, 1.0, lowCover);
         float radius = cellSize * mix(0.3, 0.53, seed) * mix(1.15, 1.45, joining);
-        if (dot(q, q) > radius * radius * 1.7) continue;
+        if (dot(q, q) > radius * radius * 1.7) {
+          continue;
+        }
         float y = h / mix(0.72, 1.0, hash(id + 25.3));
         float stretch = mix(0.85, 1.25, hash(id + 65.1));
         float body = 1.0 - length(vec3(q.x / (radius * stretch), (y - 0.3) / 0.59, q.y / (radius * 0.85)));
@@ -68,7 +72,9 @@ export const CLOUD_SHADER = `
   }
   float cloudDensity(vec3 p) {
     float h = (p.y - localCloudBase(p)) / layerDepth();
-    if (h <= 0.0 || h >= 1.0) return 0.0;
+    if (h <= 0.0 || h >= 1.0) {
+      return 0.0;
+    }
     // A common condensation level keeps the bottom flatter than the lobed top.
     float heightMask = smoothstep(0.0, 0.09, h) * (1.0 - smoothstep(0.5, 1.0, h));
     vec3 q = p * vec3(0.56, 0.7, 0.56) + vec3(cloudOffset.x, 0.0, cloudOffset.y);
@@ -103,7 +109,9 @@ export const CLOUD_SHADER = `
     return density * heightMask * smoothstep(0.0, 0.05, lowCover);
   }
   vec3 upperClouds(vec3 sky, vec3 dir, float twilight, vec3 moonScatter, inout float celestialTransmission) {
-    if (highCover < 0.005 || dir.y <= 0.0) return sky;
+    if (highCover < 0.005 || dir.y <= 0.0) {
+      return sky;
+    }
     vec2 p = dir.xz / max(dir.y, 0.08) * 1.4 + cloudOffset * 0.55;
     vec2 curl = vec2(cloudFbm(vec3(p * 0.35, 9.0)), cloudFbm(vec3(p * 0.35, 37.0)));
     vec2 warped = p + curl * 1.8;
@@ -132,17 +140,25 @@ export const CLOUD_SHADER = `
     return mix(sky, light, opacity);
   }
   vec3 lowerClouds(vec3 sky, vec3 dir, vec3 moonScatter, inout float celestialTransmission) {
-    if (lowCover < 0.005) return sky;
+    if (lowCover < 0.005) {
+      return sky;
+    }
     float entry = max(0.1, cloudBase() - 0.5) / max(dir.y, 0.001);
     // A continuous opaque deck extends to the horizon beyond the ray-march budget.
     float distantDeck = smoothstep(0.9, 1.0, lowCover) * smoothstep(0.2, 0.9, opticalDepth) * (1.0 - raggedness);
     celestialTransmission *= 1.0 - distantDeck * smoothstep(46.0, 70.0, entry);
-    if (dir.y < 0.025) return sky;
+    if (dir.y < 0.025) {
+      return sky;
+    }
     // Fractus is rendered as thin torn fragments, without extruding each shred
     // into an artificial vertical pillar or undersampling its tiny thickness.
-    if (raggedness > 0.999) return fractusClouds(sky, dir, moonScatter, celestialTransmission);
+    if (raggedness > 0.999) {
+      return fractusClouds(sky, dir, moonScatter, celestialTransmission);
+    }
     float exitPoint = min((cloudBase() + layerDepth() + 0.5) / dir.y, 70.0);
-    if (entry >= exitPoint) return sky;
+    if (entry >= exitPoint) {
+      return sky;
+    }
     float stepLength = (exitPoint - entry) / marchSteps;
     float jitter = 0.5 + (hash(gl_FragCoord.xy + 0.37) - 0.5) * 0.3;
     float transmittance = 1.0;
@@ -155,7 +171,9 @@ export const CLOUD_SHADER = `
     // Preserve texture in dark overcast without raising the whole layer's brightness.
     float columnContrast = mix(0.08, mix(0.38, 1.1, night), deck);
     for (int i = 0; i < 40; i++) {
-      if (float(i) >= marchSteps || transmittance < minTransmission) break;
+      if (float(i) >= marchSteps || transmittance < minTransmission) {
+        break;
+      }
       vec3 p = dir * (entry + (float(i) + jitter) * stepLength);
       float density = cloudDensity(p);
       if (density > 0.005) {

@@ -14,14 +14,16 @@ type PaintProps = {
 
 export default function Paint({ onClose }: PaintProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const drawingRef = useRef(false);
+  const drawingRef = useRef<number | null>(null);
   const lastPointRef = useRef({ x: 0, y: 0 });
   const [color, setColor] = useState("#000000");
   const [brushSize, setBrushSize] = useState(4);
 
   const getPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
+    if (!canvas) {
+      return { x: 0, y: 0 };
+    }
     const bounds = canvas.getBoundingClientRect();
     return {
       x: ((event.clientX - bounds.left) / bounds.width) * canvas.width,
@@ -31,17 +33,29 @@ export default function Paint({ onClose }: PaintProps) {
 
   const startDrawing = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    drawingRef.current = true;
-    lastPointRef.current = getPoint(event);
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context || drawingRef.current !== null || event.button !== 0) {
+      return;
+    }
     canvas.setPointerCapture(event.pointerId);
+    drawingRef.current = event.pointerId;
+    const point = getPoint(event);
+    lastPointRef.current = point;
+    context.beginPath();
+    context.arc(point.x, point.y, brushSize / 2, 0, Math.PI * 2);
+    context.fillStyle = color;
+    context.fill();
   };
 
   const draw = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas || !drawingRef.current) return;
+    if (!canvas || drawingRef.current !== event.pointerId) {
+      return;
+    }
     const context = canvas.getContext("2d");
-    if (!context) return;
+    if (!context) {
+      return;
+    }
     const point = getPoint(event);
     context.beginPath();
     context.moveTo(lastPointRef.current.x, lastPointRef.current.y);
@@ -54,14 +68,18 @@ export default function Paint({ onClose }: PaintProps) {
     lastPointRef.current = point;
   };
 
-  const stopDrawing = () => {
-    drawingRef.current = false;
+  const stopDrawing = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (drawingRef.current === event.pointerId) {
+      drawingRef.current = null;
+    }
   };
 
   const clearCanvas = () => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
-    if (canvas && context) context.clearRect(0, 0, canvas.width, canvas.height);
+    if (canvas && context) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+    }
   };
 
   return (
@@ -100,15 +118,17 @@ export default function Paint({ onClose }: PaintProps) {
             className="paint-canvas"
             onPointerDown={startDrawing}
             onPointerMove={draw}
-            onPointerUp={stopDrawing}
-            onPointerCancel={stopDrawing}
-            onPointerLeave={stopDrawing}
+            onLostPointerCapture={stopDrawing}
             aria-label="Drawing canvas"
           />
         </div>
       </div>
       <div className="paint-palette-bar">
-        <div className="paint-current-color" style={{ backgroundColor: color }} aria-label={`Current color ${color}`} />
+        <div
+          className="paint-current-color"
+          style={{ backgroundColor: color }}
+          aria-label={`Current color ${color}`}
+        />
         <div className="paint-palette" aria-label="Color palette">
           {COLORS.map((paletteColor) => (
             <button

@@ -1,15 +1,19 @@
 .panel.panel {
+  --panel-top: 60px;
   position: fixed;
   z-index: 1000;
-  top: 60px;
+  top: var(--panel-top);
   right: 8px;
   width: min(310px, calc(100vw - 16px));
-  max-height: calc(100dvh - 108px);
+  max-height: calc(100dvh - var(--panel-top) - var(--taskbar-height) - 4px);
   overflow-y: auto;
   font-size: 12px;
 }
 
 .title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: 4px 6px;
   color: white;
   background: linear-gradient(90deg, #000080, #1084d0);
@@ -24,8 +28,32 @@
 .rangeField input, .measurement > input { width: 100%; }
 .measurements { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 5px; border: 1px solid #808080; }
 .measurements legend { padding: 0 3px; }
+.cityZoom, .cityOptions { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8px; }
+.cityZoom input { width: 100%; min-width: 0; }
+.cityOptions select:disabled { color: #666; background: #e0e0e0; }
+.narrowHint { display: none; }
+@media (max-width: 760px) {
+  .narrowHint { display: block; margin: 0; line-height: 1.25; }
+}
+@media (max-width: 700px) {
+  .panel.panel { --panel-top: 102px; }
+}
 .measurementHeader { display: flex; justify-content: space-between; align-items: center; gap: 5px; }
 .measurementHeader label:last-child { white-space: nowrap; }
 .measurementHeader input { vertical-align: middle; }
 .note { margin: 0; line-height: 1.25; }
 .reset { min-height: 28px; padding: 4px 8px; }
+
+.social > summary { cursor: pointer; font-weight: bold; padding: 5px; background: #dedede; }
+.encounter { display: grid; gap: 4px; padding: 5px; background: #fff; border: 1px solid #808080; }
+.markers { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.markers span {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 6px));
+  padding: 2px 4px;
+  white-space: nowrap;
+  font: 12px Arial, sans-serif;
+  color: #111;
+  background: #ffffe1;
+  border: 1px solid #111;
+}

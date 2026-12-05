@@ -1,49 +1,141 @@
 import { MathUtils } from 'three';
+import { advanceInteractions, stoppedToTalk, type SocialLife } from './interactions';
+import { placeResidents, type WalkingResident } from './pedestrianSpacing';
 import { PARK_WALKERS } from './parkRoutes';
 import { SIDE_STREET_WALKS } from './sideStreetWalkers';
 import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
-import { streetSignal, type Signal } from './street';
-import { advanceCityTraffic, createCityTraffic, getSidewalkCrossings, type LaneTraffic } from './traffic';
-import { BUS_STOP, getBusStopPassengers, type BusStopPassenger } from './transit';
+import { advanceSnow, type SnowConditions } from './snow';
+import { commuting } from './routines';
+import { walkRoundTrip, streetSignal, type Signal } from './street';
+import { advanceCityTraffic, createCityTraffic, findBus, getSidewalkCrossings, applyPassengerVisit, type LaneTraffic } from './traffic';
+import { advanceResidents, createResidents, type Resident } from './residents';
 
-const INITIAL_TRAFFIC_SECONDS = 5;
+export const INITIAL_TRAFFIC_SECONDS = 5;
+const TICKS_PER_SECOND = 60;
 const MAX_FRAME_SECONDS = 0.10;
+const UMBRELLA_SECONDS = 2;
 
 export type StreetSimulation = {
+  raining: boolean;
+  umbrellaOpen: number;
+  snowCover: number | null;
+  snowSource: string | null;
   trafficSeconds: number;
   walkingSeconds: number;
   traffic: readonly LaneTraffic[];
   sidewalkWalkers: readonly SidewalkWalker[];
-  parkWalkerCount: number;
-  sideStreetWalkerCount: number;
-  busStopPassengers: readonly BusStopPassenger[];
+  parkWalkers: readonly number[];
+  sideStreetWalkers: readonly number[];
+  fraction: number;
+  initialized: boolean;
+  seed: number;
+  residents: readonly Resident[];
+  social: SocialLife;
+  walkingResidents: readonly WalkingResident[];
   signal: Signal;
 };
 
-export function createStreetSimulation(): StreetSimulation {
+export function createStreetSimulation(seed = 0, { daylight = 1, parkActivity = 1, raining = false, solarHour = 12, weekend = false } = {}): StreetSimulation {
   return {
+    raining,
+    umbrellaOpen: raining ? 1 : 0,
+    snowCover: null,
+    snowSource: null,
     trafficSeconds: INITIAL_TRAFFIC_SECONDS,
     walkingSeconds: 0,
     traffic: createCityTraffic(),
     sidewalkWalkers: [],
-    parkWalkerCount: 0,
-    sideStreetWalkerCount: 0,
-    busStopPassengers: [],
+    parkWalkers: [], sideStreetWalkers: [], fraction: 0, initialized: false,
+    seed,
+    social: { active: [], recent: [], availableAt: {} },
+    residents: createResidents(seed, INITIAL_TRAFFIC_SECONDS, daylight, parkActivity, solarHour, weekend),
+    walkingResidents: [],
     signal: streetSignal(INITIAL_TRAFFIC_SECONDS),
   };
 }
 
-export function advanceStreetSimulation(previous: StreetSimulation, { delta, reducedMotion, grip, daylight, parkActivity }: {
-  delta: number;
+export type SunlightAt = (seconds: number) => { solarHour: number; weekend: boolean; daylight: number };
+
+type StreetConditions = {
+  raining: boolean;
   reducedMotion: boolean;
+  speed?: number;
+  snow?: SnowConditions;
   grip: number;
   daylight: number;
   parkActivity: number;
-}): StreetSimulation {
-  // A resumed tab may receive a large delta. A paused scene still redraws when the weather changes.
-  const step = reducedMotion ? 0 : MathUtils.clamp(delta, 0, MAX_FRAME_SECONDS);
+  solarHour: number;
+  weekend?: boolean;
+  sunlightAt?: SunlightAt;
+};
+
+export function advanceStreetSimulation(previous: StreetSimulation, frame: StreetConditions & { delta: number }): StreetSimulation {
+  const speed = frame.reducedMotion ? 0 : frame.speed ?? 1;
+  // Carry partial ticks across frames and pauses. Discard wall time spent in a suspended tab.
+  const elapsed = MathUtils.clamp(frame.delta, 0, MAX_FRAME_SECONDS) * speed;
+  const ticks = previous.fraction + elapsed * TICKS_PER_SECOND;
+  const steps = Math.floor(ticks + 1e-9);
+  const fraction = ticks - steps < 1e-9 ? 0 : ticks - steps;
+  let current = previous;
+  if (!previous.initialized || !steps) {
+    current = advanceStreetStep(previous, 0, frame);
+  }
+  for (let i = 0; i < steps; i++) {
+    const tick = Math.round((current.trafficSeconds - INITIAL_TRAFFIC_SECONDS) * TICKS_PER_SECOND) + 1;
+    const sunlight = frame.sunlightAt?.(tick / TICKS_PER_SECOND);
+    const conditions = sunlight ? { ...frame, ...sunlight } : frame;
+    current = advanceStreetStep(current, 1 / TICKS_PER_SECOND, conditions);
+  }
+  return { ...current, fraction };
+}
+
+// Garden and side-street paths turn around at their ends. Change attendance
+// there, when the walker stops, without interrupting a walk halfway along a path.
+function activeWalks(paths: readonly Parameters<typeof walkRoundTrip>[0][], previous: readonly number[],
+  count: number, time: number, initial: boolean, moving: boolean) {
+  return paths.flatMap((path, index) => {
+    const active = previous.includes(index);
+    const wanted = index < count;
+    const change = initial || (active !== wanted && moving && walkRoundTrip(path, time).stride === 0);
+    const visible = change ? wanted : active;
+    return visible ? [index] : [];
+  });
+}
+
+function advanceUmbrellas(previous: StreetSimulation, step: number, { raining, speed, reducedMotion }: StreetConditions) {
+  // Freeze a fold on pause, but show a newly selected forecast on the single redraw.
+  const changedWhilePaused = speed === 0 && raining !== previous.raining;
+  if (reducedMotion || changedWhilePaused) {
+    return raining ? 1 : 0;
+  }
+  const amount = step / UMBRELLA_SECONDS;
+  const change = raining ? amount : -amount;
+  return MathUtils.clamp(previous.umbrellaOpen + change, 0, 1);
+}
+
+function trafficDensity(hour: number, daylight: number, weekend: boolean) {
+  if (commuting(hour, weekend)) {
+    return 1;
+  }
+  const night = hour < 5 ? 0.27 : 0.55;
+  const day = weekend ? 0.68 : 0.82;
+  return MathUtils.lerp(night, day, daylight);
+}
+
+function advanceStreetStep(previous: StreetSimulation, step: number, conditions: StreetConditions): StreetSimulation {
+  const { daylight, solarHour, snow, raining, weekend = false } = conditions;
+  const umbrellaOpen = advanceUmbrellas(previous, step, conditions);
+  const snowSource = snow?.source ?? previous.snowSource;
+  const priorCover = snowSource === previous.snowSource ? previous.snowCover : null;
+  const snowCover = snow ? advanceSnow(priorCover, snow, step) : priorCover;
+  if (!step && previous.initialized) {
+    return { ...previous, raining, umbrellaOpen, snowCover, snowSource };
+  }
+  const cover = snowCover ?? 0;
+  const grip = conditions.grip * (1 - 0.25 * cover);
+  const parkActivity = conditions.parkActivity * (1 - 0.35 * cover);
   const walkingRate = 0.7 + grip * 0.3;
-  const trafficSeconds = previous.trafficSeconds + step;
+  const trafficSeconds = Math.round((previous.trafficSeconds + step) * TICKS_PER_SECOND) / TICKS_PER_SECOND;
   const walkingSeconds = previous.walkingSeconds + step * walkingRate;
   const signal = streetSignal(trafficSeconds);
 
@@ -51,19 +143,42 @@ export function advanceStreetSimulation(previous: StreetSimulation, { delta, red
   const { walkers: sidewalkWalkers, crossingBusy } = getSidewalkActivity({
     previousWalkers: previous.sidewalkWalkers,
     crossings: getSidewalkCrossings(previous.traffic, grip),
-    time: walkingSeconds,
+    time: walkingSeconds, delta: step, initial: !previous.initialized,
     walkingRate,
     daylight,
     parkActivity,
   });
-  const traffic = step > 0
-    ? advanceCityTraffic(previous.traffic, { signal, delta: step, time: trafficSeconds, grip, daylight, crossingBusy })
-    : previous.traffic;
-  const stopLane = traffic.find(({ street }) => street.direction === BUS_STOP.direction);
-  const bus = stopLane?.vehicles.find((vehicle) => vehicle.kind === 'bus');
-  const busStopPassengers = bus ? getBusStopPassengers(bus.visit, trafficSeconds) : [];
+  const { seed } = previous;
+  let { traffic, residents, social } = previous;
+  let movedBus;
+  if (step > 0) {
+    // Walkers predict from the start of the tick. Boarding uses the doors after movement.
+    const bus = findBus(traffic);
+    const context = {
+      seed, time: trafficSeconds, delta: step, solarHour, weekend, daylight, parkActivity, walkingRate, sidewalkWalkers, traffic, bus,
+    };
+    const density = trafficDensity(solarHour, daylight, weekend);
+    traffic = advanceCityTraffic(traffic, { signal, delta: step, time: trafficSeconds, grip, daylight, crossingBusy, seed, density });
+    movedBus = findBus(traffic);
+    const chatting = stoppedToTalk(previous.social.active, trafficSeconds);
+    const { people, visit } = advanceResidents(residents, context, movedBus.visit, chatting);
+    residents = people;
+    traffic = applyPassengerVisit(traffic, movedBus, visit);
+  }
+  const walkingResidents = placeResidents(residents, sidewalkWalkers, previous.walkingResidents, step);
+  if (movedBus) {
+    social = advanceInteractions(social, residents, walkingResidents, {
+      seed, time: trafficSeconds, solarHour, weekend, parkActivity, raining, bus: movedBus,
+      checkNearby: Math.floor(trafficSeconds * 2) !== Math.floor(previous.trafficSeconds * 2),
+    });
+  }
   const parkWalkerCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
   const streetActivity = MathUtils.lerp(0.62, 1, daylight) * MathUtils.lerp(0.78, 1, parkActivity);
   const sideStreetWalkerCount = Math.round(SIDE_STREET_WALKS.length * streetActivity);
-  return { trafficSeconds, walkingSeconds, traffic, sidewalkWalkers, parkWalkerCount, sideStreetWalkerCount, busStopPassengers, signal };
+  return {
+    raining, umbrellaOpen, snowCover, snowSource, trafficSeconds, walkingSeconds, traffic, sidewalkWalkers,
+    parkWalkers: activeWalks(PARK_WALKERS, previous.parkWalkers, parkWalkerCount, walkingSeconds, !previous.initialized, step > 0),
+    sideStreetWalkers: activeWalks(SIDE_STREET_WALKS, previous.sideStreetWalkers, sideStreetWalkerCount, walkingSeconds, !previous.initialized, step > 0),
+    fraction: previous.fraction, initialized: true, seed, residents, walkingResidents, social, signal,
+  };
 }

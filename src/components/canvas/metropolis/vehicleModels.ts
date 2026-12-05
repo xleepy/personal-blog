@@ -97,7 +97,7 @@ function drawBus(part: AddPart, bus: Bus, headlamps: number, lampPaint: Color) {
 export function drawVehicle(part: AddPart, vehicle: Vehicle, headlamps: number, lampPaint: Color, indicating = false) {
   if (vehicle.kind === 'bus') {
     drawBus(part, vehicle, headlamps, lampPaint);
-  } else {
-    drawCar(part, vehicle, headlamps, lampPaint, indicating);
+    return;
   }
+  drawCar(part, vehicle, headlamps, lampPaint, indicating);
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Header from "@/components/Header";
 import Minesweeper from "@/components/Minesweeper";
 import Paint from "@/components/Paint";
@@ -43,8 +43,30 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
 
   const activeWindowId = windows.findLast(({ minimized }) => !minimized)?.id;
 
+  const previousActive = useRef(activeWindowId);
+  useEffect(() => {
+    const previous = previousActive.current;
+    previousActive.current = activeWindowId;
+    if (previous === activeWindowId) {
+      return;
+    }
+    const previousWindow = document.getElementById(`${previous}-window`);
+    if (previous && (!previousWindow || previousWindow.hidden)) {
+      const task = document.querySelector<HTMLElement>(`.win98-taskbar [aria-controls="${previous}-window"]`);
+      const start = document.querySelector<HTMLElement>(".win98-start-button");
+      (task ?? start)?.focus();
+      return;
+    }
+    const active = document.getElementById(`${activeWindowId}-window`);
+    if (active && !active.contains(document.activeElement)) {
+      active.focus({ preventScroll: true });
+    }
+  }, [activeWindowId, pathname]);
+
   const activateWindow = (id: DesktopWindowId) => {
-    if (activeWindowId === id) return;
+    if (activeWindowId === id) {
+      return;
+    }
     setDesktop((current) => ({
       ...current,
       windows: [...current.windows.filter((entry) => entry.id !== id), { id, minimized: false }],
@@ -66,12 +88,16 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
   };
 
   const restorePage = (href: string) => {
-    if (pathname === href && pageTitle) activateWindow("page");
+    if (pathname === href && pageTitle) {
+      activateWindow("page");
+    }
   };
 
   const explorer = windows.find(({ id }) => id === "recent-posts");
   const tasks = taskbarOrder.flatMap((id) => {
-    if (!windows.some((entry) => entry.id === id)) return [];
+    if (!windows.some((entry) => entry.id === id)) {
+      return [];
+    }
     const title = id === "page" ? pageTitle : desktopAppTitles[id];
     return title ? [{ id, title }] : [];
   });

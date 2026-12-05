@@ -1,3 +1,33 @@
 ## Personal blog with nextjs
 
 URL: <https://xleepy.github.io/personal-blog/>
+
+## Local development
+
+Use `nvm use` to select the Node.js version shared with CI. Run `npm ci`, `npm run lint` and `npm test` before building. The test suites run sequentially with one worker.
+
+Use `npm run dev` to start the weather preview. It runs Next.js with Webpack to avoid the Turbopack dev server that exhausted memory while recompiling the home page. Node limits the old generation of its JavaScript heap to 2 GiB per process. Native allocations and other processes can still use additional memory.
+
+`npm run build` and `npm run deploy` use Turbopack with the blog directory as the project root and up to two workers for static page generation. Stop the dev server before changing the project root or investigating a stalled build. If memory pressure or swap grows rapidly, stop the command before retrying.
+
+## JSX formatting
+
+Install the [ESLint extension for VS Code](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint). This workspace uses ESLint as the JavaScript, TypeScript, JSX and TSX formatter on save. The separate `source.fixAll.eslint` action is disabled for these files to avoid running ESLint twice.
+
+ESLint puts each prop on its own line when an opening tag spans multiple lines, ends past column 100, or has at least four props. Run `npm run lint -- --fix` to apply the same fixes from the terminal.
+
+## Replaying the city
+
+In development, choose a fixed date, time and forecast, enter a city number (seed) and press **Начать заново**. This resets residents, vehicles, elapsed time and accumulated snow. Production chooses a random seed. Live forecasts and clock changes can affect a replay.
+
+Use **Пауза** and **Шаг +0,1 с** to inspect boarding or a crossing. The city runs at 60 simulation ticks per city second. **Смена суток** advances the sun by the selected number of minutes per city second. It pauses with the city. Selecting another date or time ends the cycle. Rain and falling snow have a separate animation clock.
+
+## Resident interactions
+
+Open **Общение жителей** in the development panel. **Запустить пример встреч** restarts city 42 on a clear Saturday and zooms in on the park. **Рассмотреть** pauses at an active encounter. Use the single-step button to inspect gestures, then resume with the speed selector. The camera stays at the inspected location until you choose another focus or reset the view.
+
+Choose an encounter type in the one-time pause selector to zoom in automatically when it happens. The panel shows the six most recent encounters, each resident’s activity, personality and contacts. Labels are optional. Residents can greet each other while walking, stop to chat away from crossings, talk while waiting for the bus and share a bench. Relationships are stable within a city seed. A conversation ends when someone leaves or the queue moves.
+
+## Conditions
+
+Use early returns to keep the main path clear. Give separate names to the inputs of a decision or calculation. ESLint indents blocks by two spaces, enforces braced, multiline control flow, disallows nested ternaries and flags redundant `else` branches after a return. Run `npm run lint -- --fix` to apply available fixes.

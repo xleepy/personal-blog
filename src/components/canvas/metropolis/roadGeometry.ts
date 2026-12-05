@@ -1,4 +1,5 @@
 import { Color } from 'three';
+import { HOMES, doorway } from './buildings';
 import type { MeshBuilder, Point } from './meshBuilder';
 import {
   JUNCTION_LEFT, JUNCTION_RIGHT, JUNCTION_X, SIDE_STREET_HALF_WIDTH, SIDE_STREET_OUTER_EDGE,
@@ -60,10 +61,18 @@ function buildBoulevard(body: MeshBuilder, lights: MeshBuilder) {
     boulevardStrip(body, JUNCTION_RIGHT, 51, walkway);
   }
 
+  boulevardStrip(body, -12.9, 13.6, { near: -SIDEWALK_OUTSIDE, far: -3.58, height: SIDEWALK_Y, color: SIDEWALK });
+  for (const home of HOMES) {
+    const { x, z } = doorway(home);
+    const length = streetDepth(x) - 2.6 - z;
+    body.box(x, 0, z + length / 2, 0.76, SIDEWALK_Y - 0.001, length, SIDEWALK);
+  }
   for (let x = -44; x < 42; x += 1.46) {
     const atJunction = x + 0.48 >= JUNCTION_LEFT && x <= JUNCTION_RIGHT;
     const atCrosswalk = Math.abs(x + 0.24 - CROSSING_X) <= 0.90;
-    if (atJunction || atCrosswalk) continue;
+    if (atJunction || atCrosswalk) {
+      continue;
+    }
     boulevardStrip(body, x, x + 0.48, { near: 0.021, far: -0.021, height: STREET_Y + 0.003, color: ROAD_MARKING });
   }
   for (let lane = -3; lane <= 3; lane++) {
@@ -72,8 +81,10 @@ function buildBoulevard(body: MeshBuilder, lights: MeshBuilder) {
       { near: center + 0.065, far: center - 0.065, height: STREET_Y + 0.004, color: ROAD_MARKING });
   }
   for (let x = -25; x < 25; x += 3.8) {
-    const z = streetDepth(x) - SIDEWALK_OFFSET - 0.56;
-    if (!isNearSideStreet(x, z, 0.13)) buildStreetLamp(body, lights, x, z);
+    const z = streetDepth(x) - SIDEWALK_OFFSET - 1.05;
+    if (!isNearSideStreet(x, z, 0.13)) {
+      buildStreetLamp(body, lights, x, z);
+    }
   }
 }
 
