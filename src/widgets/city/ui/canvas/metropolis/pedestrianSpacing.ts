@@ -1,5 +1,3 @@
-import { streetDepth } from './street';
-import type { SidewalkWalker } from './sidewalkActivity';
 import { residentPose, type Resident } from './residents';
 
 type Pose = NonNullable<ReturnType<typeof residentPose>>;
@@ -24,13 +22,15 @@ function separate(a: Position, b: Position, share: number) {
   const z = gap ? move * dz / gap : 0;
   a.x += x * share;
   a.z += z * share;
-  b.x -= x * (1 - share);
-  b.z -= z * (1 - share);
+  if (share < 1) {
+    b.x -= x * (1 - share);
+    b.z -= z * (1 - share);
+  }
 }
 
 // Keep the intended route while stepping around neighbours. Retain the last sidestep
 // briefly so two people passing each other do not swap sides at their closest point.
-export function placeResidents(people: readonly Resident[], walkers: readonly SidewalkWalker[],
+export function placeResidents(people: readonly Resident[], passing: readonly Position[],
   previous: readonly WalkingResident[], delta: number): WalkingResident[] {
   const decay = Math.exp(-delta * 2.5);
   const visible = people.flatMap((person) => {
@@ -47,7 +47,6 @@ export function placeResidents(people: readonly Resident[], walkers: readonly Si
     pose.z += offset.z;
     return [{ id: person.id, pose, offset, target, fixed }];
   });
-  const passing = walkers.map(({ pose, sidewalkOffset }) => ({ x: pose.x, z: streetDepth(pose.x) + sidewalkOffset }));
   for (let pass = 0; pass < 4; pass++) {
     for (const [i, a] of visible.entries()) {
       if (!a.fixed) {

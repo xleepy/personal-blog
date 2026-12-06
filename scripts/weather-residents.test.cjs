@@ -217,7 +217,7 @@ test('garden walkers stay on the path and keep their lanes through pauses and re
   }
 });
 
-test('pedestrians cover both side streets on the rendered pavement through their reversals', (t) => {
+test('side-street walkers stay on the rendered pavement at turns and stops', (t) => {
   const { SIDE_STREET_WALKS, sideStreetWalkerPose } = load('metropolis/sideStreetWalkers.ts');
   const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
@@ -230,9 +230,15 @@ test('pedestrians cover both side streets on the rendered pavement through their
     geometry.dispose(); material.dispose();
   });
   const mesh = new THREE.Mesh(geometry, material);
-  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 0.1);
-  assert.equal(new Set(SIDE_STREET_WALKS.map(({ street }) => street.direction)).size, 2);
-  for (const walk of SIDE_STREET_WALKS) {
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 0.4);
+  function checkSurface(pose) {
+    ray.ray.origin.set(pose.x, pose.height + 0.35, pose.z);
+    const surface = ray.intersectObject(mesh)[0]?.point.y;
+    assert.ok(Math.abs(surface - pose.height) < 0.002, 'feet follow the raised pavement');
+  }
+  const localWalks = SIDE_STREET_WALKS.filter(({ route }) => route === 'sidewalk');
+  assert.equal(new Set(localWalks.map(({ street }) => street.direction)).size, 2);
+  for (const walk of localWalks) {
     const { start, end, pace, rest, offset, street } = walk;
     assert.ok(start > street.sidewalkStart && end < street.roadLength);
     const leg = (end - start) / pace + WALK_RAMP + rest;
@@ -240,13 +246,23 @@ test('pedestrians cover both side streets on the rendered pavement through their
     assert.equal(sideStreetWalkerPose(walk, farPause).stride, 0);
     assert.ok(sideStreetWalkerPose(walk, farPause + rest + 0.2).stride > 0);
     for (let sample = 0; sample < 40; sample++) {
-      const pose = sideStreetWalkerPose(walk, sample * 2 * leg / 40);
-      ray.ray.origin.set(pose.x, pose.height + 0.05, pose.z);
-      const surface = ray.intersectObject(mesh)[0]?.point.y;
-      assert.ok(Math.abs(surface - pose.height) < 0.002, 'feet follow the raised pavement');
+      checkSurface(sideStreetWalkerPose(walk, sample * 2 * leg / 40));
     }
   }
-  for (let time = 0; time < 80; time += 0.5) {
+
+  const throughWalk = SIDE_STREET_WALKS.find(({ route }) => route === 'boulevard');
+  const outward = sideStreetWalkerPose(throughWalk, 4);
+  const afterCorner = sideStreetWalkerPose(throughWalk, 18);
+  assert.ok(afterCorner.x - outward.x > 4 && afterCorner.z < outward.z);
+  for (let time = 0; time < 145; time += 0.25) {
+    const pose = sideStreetWalkerPose(throughWalk, time);
+    checkSurface(pose);
+    if (pose.stride === 0) {
+      assert.ok(pose.x > 40 || pose.z > 30, 'the through walker stops outside the overview');
+    }
+  }
+
+  for (let time = 0; time < 145; time += 0.5) {
     const poses = SIDE_STREET_WALKS.map((walk) => sideStreetWalkerPose(walk, time));
     for (const [index, first] of poses.entries()) {
       for (const second of poses.slice(index + 1)) {
@@ -254,6 +270,26 @@ test('pedestrians cover both side streets on the rendered pavement through their
       }
     }
   }
+});
+
+test('residents leave room for the through walker along the boulevard', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const { SIDE_STREET_WALKS, sideStreetWalkerPose } = load('metropolis/sideStreetWalkers.ts');
+  const index = SIDE_STREET_WALKS.findIndex(({ route }) => route === 'boulevard');
+  const weather = { delta: 0.1, reducedMotion: false, grip: 1, daylight: 1, solarHour: 12, parkActivity: 1, raining: false };
+  let state = createStreetSimulation(0);
+  let closestGap = Infinity;
+  while (state.walkingSeconds < 168) {
+    state = advanceStreetSimulation(state, weather);
+    assert.ok(state.sideStreetWalkers.includes(index));
+    if (state.walkingSeconds >= 165) {
+      const { x, z } = sideStreetWalkerPose(SIDE_STREET_WALKS[index], state.walkingSeconds);
+      for (const { pose } of state.walkingResidents) {
+        closestGap = Math.min(closestGap, Math.hypot(pose.x - x, pose.z - z));
+      }
+    }
+  }
+  assert.ok(closestGap >= 0.28 && closestGap <= 0.31, `expected a close pass with room to walk: ${closestGap}`);
 });
 
 test('umbrellas respond gradually, reverse mid-fold and redraw immediately when paused', () => {

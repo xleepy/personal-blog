@@ -2,11 +2,11 @@ import { MathUtils } from 'three';
 import { advanceInteractions, stoppedToTalk, type SocialLife } from './interactions';
 import { placeResidents, type WalkingResident } from './pedestrianSpacing';
 import { PARK_WALKERS } from './parkRoutes';
-import { SIDE_STREET_WALKS } from './sideStreetWalkers';
+import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
 import { advanceSnow, type SnowConditions } from './snow';
 import { commuting } from './routines';
-import { walkRoundTrip, streetSignal, type Signal } from './street';
+import { walkRoundTrip, streetDepth, streetSignal, type Signal } from './street';
 import { advanceCityTraffic, createCityTraffic, findBus, getSidewalkCrossings, applyPassengerVisit, type LaneTraffic } from './traffic';
 import { advanceResidents, createResidents, type Resident } from './residents';
 
@@ -89,14 +89,13 @@ export function advanceStreetSimulation(previous: StreetSimulation, frame: Stree
   return { ...current, fraction };
 }
 
-// Garden and side-street paths turn around at their ends. Change attendance
-// there, when the walker stops, without interrupting a walk halfway along a path.
-function activeWalks(paths: readonly Parameters<typeof walkRoundTrip>[0][], previous: readonly number[],
-  count: number, time: number, initial: boolean, moving: boolean) {
+// Change attendance at route stops, without interrupting an ongoing walk.
+function activeWalks<Walk>(paths: readonly Walk[], previous: readonly number[],
+  count: number, initial: boolean, canChangeAttendance: (path: Walk) => boolean) {
   return paths.flatMap((path, index) => {
     const active = previous.includes(index);
     const wanted = index < count;
-    const change = initial || (active !== wanted && moving && walkRoundTrip(path, time).stride === 0);
+    const change = initial || (active !== wanted && canChangeAttendance(path));
     const visible = change ? wanted : active;
     return visible ? [index] : [];
   });
@@ -165,7 +164,18 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     residents = people;
     traffic = applyPassengerVisit(traffic, movedBus, visit);
   }
-  const walkingResidents = placeResidents(residents, sidewalkWalkers, previous.walkingResidents, step);
+  const streetActivity = MathUtils.lerp(0.62, 1, daylight) * MathUtils.lerp(0.78, 1, parkActivity);
+  const sideStreetWalkerCount = Math.round(SIDE_STREET_WALKS.length * streetActivity);
+  const sideStreetWalkers = activeWalks(SIDE_STREET_WALKS, previous.sideStreetWalkers, sideStreetWalkerCount, !previous.initialized,
+    (walk) => step > 0 && sideStreetWalkerPose(walk, walkingSeconds).stride === 0);
+  const passing = sidewalkWalkers.map(({ pose, sidewalkOffset }) => ({ x: pose.x, z: streetDepth(pose.x) + sidewalkOffset }));
+  for (const index of sideStreetWalkers) {
+    const walk = SIDE_STREET_WALKS[index];
+    if (walk.route === 'boulevard') {
+      passing.push(sideStreetWalkerPose(walk, walkingSeconds));
+    }
+  }
+  const walkingResidents = placeResidents(residents, passing, previous.walkingResidents, step);
   if (movedBus) {
     social = advanceInteractions(social, residents, walkingResidents, {
       seed, time: trafficSeconds, solarHour, weekend, parkActivity, raining, bus: movedBus,
@@ -173,12 +183,11 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     });
   }
   const parkWalkerCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
-  const streetActivity = MathUtils.lerp(0.62, 1, daylight) * MathUtils.lerp(0.78, 1, parkActivity);
-  const sideStreetWalkerCount = Math.round(SIDE_STREET_WALKS.length * streetActivity);
   return {
     raining, umbrellaOpen, snowCover, snowSource, trafficSeconds, walkingSeconds, traffic, sidewalkWalkers,
-    parkWalkers: activeWalks(PARK_WALKERS, previous.parkWalkers, parkWalkerCount, walkingSeconds, !previous.initialized, step > 0),
-    sideStreetWalkers: activeWalks(SIDE_STREET_WALKS, previous.sideStreetWalkers, sideStreetWalkerCount, walkingSeconds, !previous.initialized, step > 0),
+    parkWalkers: activeWalks(PARK_WALKERS, previous.parkWalkers, parkWalkerCount, !previous.initialized,
+      (walk) => step > 0 && walkRoundTrip(walk, walkingSeconds).stride === 0),
+    sideStreetWalkers,
     fraction: previous.fraction, initialized: true, seed, residents, walkingResidents, social, signal,
   };
 }
