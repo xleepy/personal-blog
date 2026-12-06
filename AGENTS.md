@@ -37,6 +37,8 @@ Read the [architecture guide](docs/architecture.md) for the Feature-Sliced Desig
 
 ## Weather and scene reviews
 
+Use the [city performance guide](docs/agent-guides/city-performance.md) when profiling or changing rendering performance.
+
 - Keep frame clocks, crossing decisions and traffic transitions in the city simulation. Let React Three Fiber components own mesh updates, visual transforms and resource lifetimes.
 - Name conditions for the decision they represent. Put shared rules in the module that owns the relevant state, such as traffic deciding when a car has completed a turn or the weather preview deciding which settings override live data.
 - Express precedence with ordered checks and use lookups for fixed values such as cloud shape parameters. Check combinations when the ordering differs by outcome, such as fog affecting grip while rain determines clothing.

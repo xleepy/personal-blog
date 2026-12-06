@@ -9,6 +9,8 @@ import { createCloudNoise } from './cloudNoise';
 import { CLOUD_SHADER } from './cloudShader';
 
 const SKY_PIXEL_BUDGET = 640 * 360;
+const DESKTOP_MARCH_STEPS = 24;
+const MOBILE_MARCH_STEPS = 22;
 // Shader offset per second per km/h of forecast wind, tuned for visible cloud drift.
 const CLOUD_DRIFT_PER_KMH = 0.0036;
 
@@ -185,7 +187,7 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     cloudDepth: { value: visuals.cloudDepth }, flatness: { value: visuals.cloudFlatness },
     raggedness: { value: visuals.cloudRaggedness }, waves: { value: visuals.cloudWaves },
     opticalDepth: { value: visuals.cloudOpticalDepth },
-    marchSteps: { value: 36 },
+    marchSteps: { value: DESKTOP_MARCH_STEPS },
   }));
   const [compositeUniforms] = useState(() => ({
     skyTexture: { value: skyTarget.texture },
@@ -230,7 +232,7 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     uniforms.raggedness.value = approach(uniforms.raggedness.value, visuals.cloudRaggedness);
     uniforms.waves.value = approach(uniforms.waves.value, visuals.cloudWaves);
     uniforms.opticalDepth.value = approach(uniforms.opticalDepth.value, visuals.cloudOpticalDepth);
-    uniforms.marchSteps.value = state.size.width < 600 ? 22 : 36;
+    uniforms.marchSteps.value = state.size.width < 600 ? MOBILE_MARCH_STEPS : DESKTOP_MARCH_STEPS;
     uniforms.haze.value = approach(uniforms.haze.value, visuals.skyMute);
     uniforms.sunVisibility.value = approach(uniforms.sunVisibility.value, visuals.sunVisibility);
     // R3F copies scalar uniforms for each material.

@@ -257,7 +257,12 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   const { WindowLayer } = load('metropolis/windows.ts');
   const windows = new WindowLayer().build();
   t.after(() => windows.geometry.dispose());
+  const state = { camera: new THREE.PerspectiveCamera(), size: { width: 1280, height: 720 } };
+  let frame;
   const conditions = {
+    onSeconds: (_, reading) => {
+      frame = reading.frame;
+    },
     windows, seed: 0, steps: 0, weekend: false, solarHour: 12, speed: 1, raining: true,
     snow: { source: 'Prague', initial: 0, changePerSecond: 0, override: null }, drawSnow: () => {},
     tint: new THREE.Color('white'), headlamps: 0, grip: 1, outfit: 'raincoat', daylight: 1, parkActivity: 1, reducedMotion: false,
@@ -270,7 +275,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     }
     material.dispose();
   });
-  const [actors, umbrellas] = scene.props.children.map(({ props }) => {
+  const [actors, umbrellas, shadows] = scene.props.children.map(({ props }) => {
     const [geometry, , capacity] = props.args;
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     const setMatrixAt = mesh.setMatrixAt.bind(mesh);
@@ -281,23 +286,27 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     props.ref.current = mesh;
     return mesh;
   });
-  step(null, 1 / 24);
+  step(state, 1 / 24);
+  const { CITY_VEHICLE_COUNT } = load('metropolis/traffic.ts');
+  const pedestrians = frame.sidewalkWalkers.length + frame.parkWalkers.length
+    + frame.sideStreetWalkers.length + frame.walkingResidents.length;
+  assert.equal(shadows.count, CITY_VEHICLE_COUNT + pedestrians, 'each visible actor has a ground contact');
   assert.ok(actors.count > 350, 'parts written: ' + actors.count + ', canopies: ' + umbrellas.count);
   assert.equal(umbrellas.count, 14, 'umbrellas stay open on the way to the bus and in the queue');
   cursor = 0;
   StreetActivity({ ...conditions, raining: false, outfit: 'coat' });
-  step(null, 0.1);
+  step(state, 0.1);
   assert.ok(umbrellas.count > 0, 'people finish folding umbrellas after changing outfits');
   for (let i = 0; i < 22; i++) {
-    step(null, 0.1);
+    step(state, 0.1);
   }
   assert.equal(umbrellas.count, 0, 'the last canopy disappears from the instance buffer');
 
   function redraw(changes) {
     cursor = 0;
     StreetActivity({ ...conditions, speed: 0, ...changes });
-    step(null, 1 / 24);
-    return [actors.instanceMatrix.version, actors.instanceColor.version, umbrellas.instanceMatrix.version];
+    step(state, 1 / 24);
+    return [actors.instanceMatrix.version, actors.instanceColor.version, umbrellas.instanceMatrix.version, shadows.instanceMatrix.version];
   }
   const paused = redraw({});
   assert.deepEqual(redraw({}), paused);
@@ -414,6 +423,17 @@ test('solar composite follows clear → fog → clear with independent R3F scala
   assert.ok(target.width * target.height <= 640 * 360, 'cloud work must retain its pixel budget');
   assert.equal(composite.uniforms.skyTexture.value, target.texture);
   assert.deepEqual(composite.uniforms.outputResolution.value.toArray(), [3024, 1506]);
+});
+
+test('cloud rendering switches between 24 desktop and 22 mobile steps on resize', (t) => {
+  const { render, materials, state, step } = createSkySimulation(t);
+  render('overcast');
+  const cloud = materials.find((material) => material.uniforms.cloudNoise);
+  for (const [width, steps] of [[1512, 24], [599, 22], [600, 24]]) {
+    state.size.width = width;
+    step(1 / 24);
+    assert.equal(cloud.uniforms.marchSteps.value, steps, `cloud samples at ${width}px`);
+  }
 });
 
 test('strong wind produces the same cloud drift rate at 24 and 12 fps', (t) => {

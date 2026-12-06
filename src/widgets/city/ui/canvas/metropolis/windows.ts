@@ -6,7 +6,7 @@ type Lighting = { hour: number; seconds: number; occupied: number; preparing?: n
 
 type WindowFace = {
   building: number; floor: number; column: number; columns: number;
-  x: number; y: number; z: number; halfWindow: number;
+  x: number; y: number; z: number; halfWindow: number; height?: number;
   glass: Color; light: Color;
 };
 
@@ -57,9 +57,9 @@ export class WindowLayer {
   private readonly rooms: { glass: Color; light: Color; lit: ReturnType<typeof roomSchedule> }[] = [];
 
   add(face: WindowFace) {
-    const { x, y, z, halfWindow, glass, light } = face;
+    const { x, y, z, halfWindow, height = 0.13, glass, light } = face;
     this.mesh.quad([x - halfWindow, y, z], [x + halfWindow, y, z],
-      [x + halfWindow, y + 0.13, z], [x - halfWindow, y + 0.13, z], glass);
+      [x + halfWindow, y + height, z], [x - halfWindow, y + height, z], glass);
     this.rooms.push({ glass, light, lit: roomSchedule(face) });
   }
 
@@ -68,6 +68,9 @@ export class WindowLayer {
     const colors = geometry.getAttribute('color');
     const rooms = this.rooms;
     const color = new Color();
+    // MeshBuilder emits two triangles per pane. Darken the lower edge of
+    // the glass to suggest sky reflections without a reflection pass.
+    const shade = [0.57, 0.57, 1, 0.57, 1, 1];
     const lastTint = new Color();
     let lastSecond = -1;
     let lastHour = -1;
@@ -96,8 +99,9 @@ export class WindowLayer {
           if (glow && lit(hour, second, occupied, preparing, weekend)) {
             color.lerp(light, glow);
           }
-          for (let vertex = index * 6; vertex < index * 6 + 6; vertex++) {
-            colors.setXYZ(vertex, color.r, color.g, color.b);
+          for (let corner = 0; corner < shade.length; corner++) {
+            const lightness = shade[corner];
+            colors.setXYZ(index * 6 + corner, color.r * lightness, color.g * lightness, color.b * lightness);
           }
         });
         colors.needsUpdate = true;

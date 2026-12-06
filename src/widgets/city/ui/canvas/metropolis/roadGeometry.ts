@@ -1,5 +1,4 @@
 import { Color } from 'three';
-import { HOMES, doorway } from './buildings';
 import type { MeshBuilder, Point } from './meshBuilder';
 import {
   JUNCTION_LEFT, JUNCTION_RIGHT, JUNCTION_X, SIDE_STREET_HALF_WIDTH, SIDE_STREET_OUTER_EDGE,
@@ -9,13 +8,14 @@ import {
   CROSSING_X, LANE_OFFSET, PARK_APRON_OUTSIDE, SIDEWALK_OFFSET, SIDEWALK_OUTSIDE, SIDEWALK_Y,
   STREET_HALF_WIDTH, STREET_Y, streetDepth,
 } from './street';
-import { BUS_STOP } from './transit';
+import { BUS_STOP, QUEUE_CAPACITY, queuePosition } from './transit';
 import { buildBench } from './streetFurniture';
 
 const ASPHALT = new Color('#465360');
 const ROAD_MARKING = new Color('#acb5bd');
-const SIDEWALK = new Color('#76818a');
-const PARK_PAVING = new Color('#81908b');
+const SIDEWALK = new Color('#a69f98');
+const PARK_PAVING = new Color('#baa996');
+const CURB = new Color('#cac1ae');
 const CURB_HEIGHT = SIDEWALK_Y - STREET_Y;
 const LAMP_POST = new Color('#4e616e');
 const LAMP_LIGHT = new Color('#ffd292');
@@ -61,12 +61,15 @@ function buildBoulevard(body: MeshBuilder, lights: MeshBuilder) {
     boulevardStrip(body, JUNCTION_RIGHT, 51, walkway);
   }
 
-  boulevardStrip(body, -12.9, 13.6, { near: -SIDEWALK_OUTSIDE, far: -3.58, height: SIDEWALK_Y, color: SIDEWALK });
-  for (const home of HOMES) {
-    const { x, z } = doorway(home);
-    const length = streetDepth(x) - 2.6 - z;
-    body.box(x, 0, z + length / 2, 0.76, SIDEWALK_Y - 0.001, length, SIDEWALK);
+  for (const side of [-1, 1]) {
+    const edge = side * (STREET_HALF_WIDTH + 0.035);
+    const curb = { near: edge + 0.034, far: edge - 0.034, height: SIDEWALK_Y + 0.001, color: CURB };
+    boulevardStrip(body, -24, JUNCTION_LEFT, curb);
+    boulevardStrip(body, JUNCTION_RIGHT, 24, curb);
   }
+
+  // A continuous apron connects the recessed storefronts to the curved pavement.
+  boulevardStrip(body, -13.3, 13.6, { near: -SIDEWALK_OUTSIDE, far: -6.4, height: SIDEWALK_Y, color: SIDEWALK });
   for (let x = -44; x < 42; x += 1.46) {
     const atJunction = x + 0.48 >= JUNCTION_LEFT && x <= JUNCTION_RIGHT;
     const atCrosswalk = Math.abs(x + 0.24 - CROSSING_X) <= 0.90;
@@ -132,7 +135,32 @@ function buildSideStreet(body: MeshBuilder, street: SideStreet) {
   }
 }
 
-function buildBusStop(body: MeshBuilder) {
+function buildShelter(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
+  // Keep the roof beside the queue so the camera can see boarding through the open frame.
+  const x = queuePosition(QUEUE_CAPACITY - 1) - 0.89;
+  const z = streetDepth(x) + 2.57;
+  const roof = SIDEWALK_Y + 0.82;
+  const timber = new Color('#ba8151');
+  const trim = new Color('#82a9af');
+  buildBench(body, { position: [x, SIDEWALK_Y, z], backDirection: 1, seat: timber, supports: LAMP_POST });
+  for (const side of [-1, 1]) {
+    const post = x + side * 0.55;
+    body.box(post, SIDEWALK_Y, z + 0.13, 0.035, 0.82, 0.035, LAMP_POST);
+    body.box(post, roof - 0.035, z, 0.036, 0.035, 0.45, LAMP_POST);
+  }
+  body.box(x, roof, z, 1.25, 0.043, 0.49, LAMP_POST);
+  body.box(x, roof + 0.009, z + 0.246, 1.21, 0.024, 0.006, trim);
+  lights.box(x, roof - 0.016, z + 0.22, 0.97, 0.016, 0.024, LAMP_LIGHT);
+  snow.box(x, roof + 0.043, z, 1.24, 0.035, 0.48, new Color('#e1eaf0'));
+
+  const timetableX = x - 0.48;
+  body.box(timetableX, SIDEWALK_Y + 0.32, z + 0.13, 0.18, 0.35, 0.04, STOP_BLUE);
+  for (const rise of [0.38, 0.43, 0.48, 0.56]) {
+    body.box(timetableX, SIDEWALK_Y + rise, z + 0.151, 0.115, 0.018, 0.005, STOP_SIGN);
+  }
+}
+
+function buildBusStop(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
   const { x, signOffset } = BUS_STOP;
   const z = streetDepth(x) + signOffset;
   body.box(x, SIDEWALK_Y, z, 0.05, 0.93, 0.05, LAMP_POST);
@@ -143,17 +171,15 @@ function buildBusStop(body: MeshBuilder) {
     body.box(x + wheel, SIDEWALK_Y + 0.77, z + 0.032, 0.034, 0.032, 0.015, STOP_SIGN);
   }
 
-  const benchX = x - 2.30;
-  const benchZ = streetDepth(benchX) + 2.68;
-  buildBench(body, { position: [benchX, SIDEWALK_Y, benchZ], backDirection: 1, seat: STOP_BLUE, supports: LAMP_POST });
+  buildShelter(body, lights, snow);
   boulevardStrip(body, x - 2.13, x + 0.73, { near: 1.13, far: 1.07, height: SIDEWALK_Y + 0.002, color: STOP_MARKING });
 }
 
-export function buildRoadNetwork(body: MeshBuilder, lights: MeshBuilder) {
+export function buildRoadNetwork(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
   buildBoulevard(body, lights);
   buildSideStreet(body, parkStreet);
   buildSideStreet(body, cityStreet);
-  buildBusStop(body);
+  buildBusStop(body, lights, snow);
   for (const distance of [2.4, 5.2, 8]) {
     const { x, z, height } = cityStreet.roadPoseAt(distance, SIDE_STREET_OUTER_EDGE + 0.2);
     buildStreetLamp(body, lights, x, z, height);

@@ -1,0 +1,187 @@
+import { MathUtils } from 'three';
+import type { AddPart, Position } from './actorPainter';
+import type { Outfit } from './appearance';
+import type { gestureFor } from './gestures';
+
+// The same person keeps their silhouette and colours as the weather changes.
+const LOOKS = [
+  { hair: '#ae512d', cut: 'bob', skin: '#edb58b', bag: 'tote', height: 1, width: 0.134 },
+  { hair: '#33252a', cut: 'cap', skin: '#915636', bag: 'pack', height: 1.08, width: 0.15 },
+  { hair: '#c6c1b9', cut: 'bun', skin: '#dfac87', bag: 'none', height: 0.94, width: 0.145 },
+  { hair: '#302930', cut: 'crop', skin: '#c6865c', bag: 'none', height: 1.12, width: 0.141 },
+  { hair: '#503535', cut: 'bob', skin: '#784932', bag: 'pack', height: 1.03, width: 0.128 },
+  { hair: '#d79a56', cut: 'crop', skin: '#f2c39d', bag: 'none', height: 0.98, width: 0.156 },
+  { hair: '#33272d', cut: 'bun', skin: '#d39767', bag: 'tote', height: 1.06, width: 0.13 },
+] as const;
+const WARDROBES = [
+  { shirt: '#48a59c', coat: '#226e76', raincoat: '#268b92', accent: '#f6b536', trousers: '#374457' },
+  { shirt: '#cf6440', coat: '#344d6a', raincoat: '#d56639', accent: '#94af70', trousers: '#364256' },
+  { shirt: '#b199c6', coat: '#85649a', raincoat: '#9176b3', accent: '#f2dfbf', trousers: '#504956' },
+  { shirt: '#e4aa4d', coat: '#ab5539', raincoat: '#e6a937', accent: '#4c7795', trousers: '#384752' },
+  { shirt: '#94ad73', coat: '#53765a', raincoat: '#748e52', accent: '#dc775a', trousers: '#55484a' },
+];
+type Look = (typeof LOOKS)[number];
+type Pose = {
+  gesture?: ReturnType<typeof gestureFor>;
+  sit?: number;
+  phase: number;
+  stride: number;
+  index: number;
+  outfit: Outfit;
+  umbrella?: { paint: AddPart; opening: number };
+};
+
+// Upper bound for torso, head and winter layers, bag, two articulated
+// arms and legs, and the shaft while a canopy is folding.
+export const WALKER_PARTS = 32;
+
+function limb(part: AddPart, start: Position, end: Position, width: number, paint: string) {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  part([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, start[2]],
+    [width, Math.hypot(dx, dy) + 0.009, width], paint, Math.atan2(-dx, dy));
+}
+
+function drawHead(part: AddPart, look: Look, { shoulder, nod, hood, winter, clothing, accent }: {
+  shoulder: number; nod: number; hood: boolean; winter: boolean; clothing: string; accent: string;
+}) {
+  const x = 0.014 + nod * 0.022;
+  const y = shoulder + 0.077 - nod * 0.012;
+  const tilt = -nod * 0.24;
+  part([0.012, shoulder + 0.024, 0], [0.046, 0.034, 0.048], look.skin);
+  part([x, y, 0], [0.086, 0.094, 0.091], look.skin, tilt);
+  if (hood) {
+    part([x - 0.041, y + 0.004, 0], [0.081, 0.118, 0.123], clothing, tilt);
+    part([x, y + 0.051, 0], [0.108, 0.035, 0.123], clothing, tilt);
+    return;
+  }
+
+  const long = look.cut === 'bob';
+  const length = long ? 0.099 : 0.054;
+  part([x - 0.038, y + 0.049 - length / 2, 0], [0.044, length, 0.105], look.hair, tilt - 0.17);
+  if (long) {
+    for (const side of [-1, 1]) {
+      part([x - 0.013, y - 0.005, side * 0.05], [0.049, 0.095, 0.024], look.hair, tilt - 0.24);
+    }
+  }
+  if (winter) {
+    part([x, y + 0.041, 0], [0.12, 0.029, 0.128], accent, tilt);
+    part([x - 0.004, y + 0.066, 0], [0.099, 0.035, 0.105], accent, tilt);
+    if (long) {
+      part([x - 0.011, y + 0.094, 0], [0.034, 0.034, 0.034], accent, 0.45);
+    }
+    return;
+  }
+  if (look.cut === 'cap') {
+    part([x, y + 0.046, 0], [0.108, 0.05, 0.111], '#344563', tilt);
+    part([x + 0.06, y + 0.028, 0], [0.063, 0.011, 0.106], '#344563', tilt);
+    return;
+  }
+  part([x, y + 0.044, 0], [0.106, 0.041, 0.11], look.hair, tilt + 0.1);
+  if (look.cut === 'bun') {
+    part([x - 0.062, y + 0.061, 0], [0.054, 0.052, 0.054], look.hair, 0.52);
+  }
+}
+
+function drawBag(part: AddPart, bag: Look['bag'], shoulder: number, sit: number, swing: number) {
+  if (bag === 'pack') {
+    // Slide the pack alongside the seat to leave room for the backrest.
+    const x = MathUtils.lerp(-0.076, 0, sit);
+    const z = -0.15 * sit;
+    const y = shoulder - 0.048 - sit * 0.045;
+    if (sit < 1) {
+      const thickness = 0.014 * (1 - sit);
+      for (const side of [-1, 1]) {
+        part([0, shoulder + 0.018, side * 0.047], [0.124, thickness, thickness], '#53663e');
+      }
+    }
+    part([x, y, z], [0.065, 0.13, 0.115], '#718950');
+    part([x - 0.026, y + 0.025, z], [0.026, 0.052, 0.12], '#9bab68');
+  } else if (bag === 'tote') {
+    const z = -0.122;
+    const x = -0.017 - swing * 0.023;
+    part([0, shoulder, -0.095], [0.019, 0.017, 0.069], '#bc9165');
+    limb(part, [0, shoulder, z], [x, shoulder - 0.111, z], 0.015, '#bc9165');
+    part([x, shoulder - 0.145, z], [0.106, 0.097, 0.042], '#f1d8a9', -swing * 0.12);
+  }
+}
+
+function drawArm(part: AddPart, start: Position, { swing, sit, lift, grip, sleeve, short, clothing, skin }: {
+  swing: number; sit: number; lift: number; grip?: Position;
+  sleeve: number; short: boolean; clothing: string; skin: string;
+}) {
+  const [, y, z] = start;
+  let elbow: Position;
+  let palm: Position;
+  if (grip) {
+    elbow = [-0.032, y - 0.084, z];
+    palm = grip;
+  } else {
+    const rest = MathUtils.lerp(-0.19 - swing * 0.58, -0.24, sit);
+    const angle = rest + lift * 2.55;
+    const forearm = angle + MathUtils.lerp(0.36, 1.27, sit) + lift * 0.6;
+    elbow = [0.084 * Math.sin(angle), y - 0.084 * Math.cos(angle), z];
+    palm = [elbow[0] + 0.082 * Math.sin(forearm), elbow[1] - 0.082 * Math.cos(forearm), z];
+  }
+  limb(part, start, elbow, sleeve, clothing);
+  limb(part, elbow, palm, sleeve * 0.86, short ? skin : clothing);
+  part(palm, [0.034, 0.038, 0.034], skin);
+}
+
+export function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrella, sit = 0, gesture }: Pose) {
+  const look = LOOKS[index % LOOKS.length];
+  const wardrobe = WARDROBES[index % WARDROBES.length];
+  const clothing = wardrobe[outfit];
+  const short = outfit === 'shirt';
+  const winter = outfit === 'coat';
+  const padding = short ? 0 : 0.016;
+  const width = look.width + padding;
+  const swing = Math.sin(phase) * stride;
+  const bounce = (1 - Math.cos(phase * 2)) * 0.009 * stride;
+  const hips = MathUtils.lerp(0.25 * look.height + bounce, 0.156, sit);
+  const shoulder = hips + 0.12 * look.height;
+  const coatLength = short ? 0 : 0.044 * (1 - sit);
+  const hem = hips - coatLength;
+  const depth = short ? 0.085 : 0.106;
+  part([0, (shoulder + hem) / 2, 0], [depth, shoulder - hem + 0.035, width], clothing, -stride * 0.055);
+  if (!short) {
+    part([0, hem + 0.014, 0], [depth + 0.012, 0.063, width + 0.012], clothing);
+  }
+  if (winter) {
+    part([0.012, shoulder + 0.023, 0], [0.125, 0.036, 0.133], wardrobe.accent);
+    part([0.062, shoulder - 0.028, -0.026], [0.022, 0.105, 0.039], wardrobe.accent, swing * 0.11);
+  }
+  drawHead(part, look, {
+    shoulder, nod: gesture?.nod ?? 0, hood: outfit === 'raincoat' && !umbrella,
+    winter, clothing, accent: wardrobe.accent,
+  });
+  drawBag(part, look.bag, shoulder, sit, swing);
+
+  const across = width / 2 + 0.01;
+  const grip: Position = [0.105, shoulder - 0.034, across];
+  const waveOnLeft = umbrella || (gesture && Math.cos(gesture.heading) < 0);
+  const gesturingSide = waveOnLeft ? -1 : 1;
+  const gestureLift = gesture?.lift ?? 0;
+  for (const side of [-1, 1]) {
+    const lift = Math.max(0, Math.cos(phase) * side) * 0.045 * stride;
+    const foot: Position = [MathUtils.lerp(swing * side * 0.108 + 0.014, 0.17, sit), 0.028 + lift, side * 0.035];
+    const knee: Position = [MathUtils.lerp(foot[0] * 0.54 + 0.024 + lift * 0.35, 0.13, sit),
+      MathUtils.lerp((hips + foot[1]) * 0.50, hips, sit), foot[2]];
+    limb(part, [0, hips, foot[2]], knee, 0.048, wardrobe.trousers);
+    limb(part, knee, foot, 0.04, wardrobe.trousers);
+    part([foot[0] + 0.02, foot[1] - 0.006, foot[2]], [0.073, 0.028, 0.045], '#303945');
+    part([foot[0] + 0.02, foot[1] - 0.023, foot[2]], [0.074, 0.009, 0.046], '#e4d8ba');
+    drawArm(part, [0, shoulder, side * across], {
+      swing: swing * side, sit, lift: side === gesturingSide ? gestureLift : 0,
+      grip: umbrella && side === 1 ? grip : undefined, sleeve: short ? 0.042 : 0.049,
+      short, clothing, skin: look.skin,
+    });
+  }
+
+  if (umbrella) {
+    const canopy: Position = [0.049 + swing * 0.024, shoulder + 0.221, across];
+    limb(part, grip, canopy, 0.014, '#3c4752');
+    const diameter = 0.44 * umbrella.opening;
+    umbrella.paint(canopy, [diameter, 0.24, diameter], wardrobe.accent, 0.12);
+  }
+}

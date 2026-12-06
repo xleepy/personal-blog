@@ -223,7 +223,7 @@ test('pedestrians cover both side streets on the rendered pavement through their
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
   const { WALK_RAMP } = load('metropolis/street.ts');
   const body = new MeshBuilder();
-  buildRoadNetwork(body, new MeshBuilder());
+  buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
   const geometry = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {

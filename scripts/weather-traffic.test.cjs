@@ -115,7 +115,7 @@ test('both mouths meet the boulevard flush and the zebra lies between sidewalks'
   const { JUNCTION_X, SIDE_STREET_HALF_WIDTH, boulevardWalkingHeight } = load('metropolis/sideStreet.ts');
   const { SIDEWALK_Y, STREET_HALF_WIDTH, STREET_Y, streetDepth } = load('metropolis/street.ts');
   const body = new MeshBuilder();
-  buildRoadNetwork(body, new MeshBuilder());
+  buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
   const geometry = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {
