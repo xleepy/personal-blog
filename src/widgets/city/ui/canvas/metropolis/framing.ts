@@ -26,6 +26,14 @@ function overviewTilt(scale: number, groundY: number, projectionY: number, botto
   return Math.max(-NIGHT_PITCH, lowestAngle - benchAngle);
 }
 
+function correctVerticalPerspective(district: Group, closeUp: number) {
+  district.matrixAutoUpdate = false;
+  district.updateMatrix();
+  // The district's parent tracks the camera. Scale the Y basis vector's
+  // depth component to straighten verticals while preserving the ground plane.
+  district.matrix.elements[6] *= closeUp;
+}
+
 export function frameCity(district: Group, view: {
   aspect: number;
   projectionX: number;
@@ -49,6 +57,7 @@ export function frameCity(district: Group, view: {
   district.position.set(halfWidth * cityOffset, groundY, -CITY_DISTANCE).applyQuaternion(district.quaternion);
   district.scale.setScalar(scale);
   if (zoom === 1) {
+    correctVerticalPerspective(district, 0);
     return;
   }
 
@@ -68,4 +77,5 @@ export function frameCity(district: Group, view: {
   district.translateX(-target.x * scale);
   district.translateY(-target.y * scale);
   district.translateZ(-target.z * scale);
+  correctVerticalPerspective(district, close);
 }

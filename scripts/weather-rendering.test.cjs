@@ -237,6 +237,41 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
   }
 });
 
+test('city overview straightens distant facades without moving the ground plane', () => {
+  const { frameCity } = load('metropolis/framing.ts');
+  const { STREET_BLOCKS, streetFootprint } = load('metropolis/buildings.ts');
+  const city = new THREE.Group();
+  const perspective = new THREE.Group();
+  for (const [width, height] of [[1512, 731], [390, 844], [844, 390]]) {
+    const aspect = width / height;
+    const camera = new THREE.PerspectiveCamera(60, aspect);
+    const view = { aspect, height, taskbarHeight: 44, projectionX: camera.projectionMatrix.elements[0], focus: 'homes' };
+    const project = (group, x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
+    for (const zoom of [1, 1.5, 2.5, 1]) {
+      frameCity(city, { ...view, zoom });
+      perspective.position.copy(city.position);
+      perspective.rotation.copy(city.rotation);
+      perspective.scale.copy(city.scale);
+      for (const index of [0, STREET_BLOCKS.length - 1]) {
+        const { x, front } = streetFootprint(index);
+        const ground = project(city, x, 0, front);
+        const facade = project(city, x, 1.9, front);
+        const originalGround = project(perspective, x, 0, front);
+        const originalFacade = project(perspective, x, 1.9, front);
+        assert.ok(ground.distanceTo(originalGround) < 1e-10, 'the ground plane keeps its projection');
+        if (zoom === 1) {
+          assert.ok(Math.abs(ground.x - facade.x) < 1e-10, 'overview keeps facades vertical');
+        } else if (zoom === 2.5) {
+          assert.ok(facade.distanceTo(originalFacade) < 1e-10, 'close-ups retain full perspective');
+        } else {
+          assert.ok(Math.abs(ground.x - facade.x) < Math.abs(originalGround.x - originalFacade.x),
+            'the correction fades while zooming');
+        }
+      }
+    }
+  }
+});
+
 test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) => {
   let step;
   let cursor = 0;
