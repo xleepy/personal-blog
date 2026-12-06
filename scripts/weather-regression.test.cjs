@@ -45,8 +45,8 @@ test('time hook refreshes on timer, focus and visible resume, then cleans up', (
     addEventListener: (name, callback) => listeners.set(name, callback),
     removeEventListener: (name) => listeners.delete(name),
   };
-  const { useTimeOfDay } = loadSource('src/hooks/useTimeOfDay.ts', {
-    '@/components/canvas/solar': { getSolarVisuals: (date, latitude, longitude) => ({ date, latitude, longitude }) },
+  const { useTimeOfDay } = loadSource('src/widgets/city/ui/useTimeOfDay.ts', {
+    './canvas/solar': { getSolarVisuals: (date, latitude, longitude) => ({ date, latitude, longitude }) },
     react: {
       useMemo: (compute) => compute(),
       useState: (initialize) => [initialize(), (date) => {

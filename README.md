@@ -1,6 +1,12 @@
-## Personal blog with nextjs
+# [My Blog 98](https://xleepy.github.io/personal-blog/)
 
-URL: <https://xleepy.github.io/personal-blog/>
+The blog runs on a single Windows 98 desktop. Opening a post, About Me or My Projects changes the URL and the document window. Other windows and the animated city stay mounted during in-app navigation.
+
+## Architecture
+
+The project follows [Feature-Sliced Design](https://feature-sliced.design/). Start with [the architecture guide](docs/architecture.md) for the layer map, import rules and instructions for adding windows and interactive posts.
+
+Next.js exports static HTML for each URL. `npm run build` targets the site root. `npm run deploy` builds locally with the GitHub Pages prefix `/personal-blog`. Both write to `out/`. GitHub Actions publishes pushes to `main`.
 
 ## Local development
 

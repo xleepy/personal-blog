@@ -12,7 +12,7 @@
     "test": "npm run test:eslint && npm run test:app && npm run test:weather",
     "test:app": "node --test --test-concurrency=1 --test-timeout=60000 scripts/app.test.cjs",
     "test:weather": "node --test --test-concurrency=1 --test-timeout=60000 scripts/weather-*.test.cjs",
-    "generate-holidays-api": "openapi-generator-cli generate -i https://openholidaysapi.org/swagger/v1/swagger.json -g typescript-fetch -o ./src/api/holidays"
+    "generate-holidays-api": "openapi-generator-cli generate -i https://openholidaysapi.org/swagger/v1/swagger.json -g typescript-fetch -o ./src/shared/api/holidays"
   },
   "dependencies": {
     "@mdx-js/loader": "^3.1.1",

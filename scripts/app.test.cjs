@@ -15,7 +15,7 @@ test('the generated calendar client requests and displays both year boundaries e
   for (const timezone of ['Europe/Prague', 'America/New_York']) {
     process.env.TZ = timezone;
     const signal = new AbortController().signal;
-    const calendar = loadSource('src/components/holidays/calendar.ts', {}, {
+    const calendar = loadSource('src/widgets/holidays/api/calendar.ts', {}, {
       URLSearchParams,
       fetch: async (url, init) => {
         const request = new URL(url);
@@ -36,7 +36,7 @@ test('the generated calendar client requests and displays both year boundaries e
 
 test('calendar handles empty translations, HTTP failure and a fresh request after failure', async () => {
   let calls = 0;
-  const { loadCountries } = loadSource('src/components/holidays/calendar.ts', {}, {
+  const { loadCountries } = loadSource('src/widgets/holidays/api/calendar.ts', {}, {
     URLSearchParams,
     fetch: async () => {
       calls++;
@@ -52,7 +52,7 @@ test('calendar handles empty translations, HTTP failure and a fresh request afte
 });
 
 test('countdown follows the deadline after delayed updates and rounds partial seconds up', () => {
-  const { formatTime, remainingTime } = loadSource('src/components/pomodoro-challenge/countdown.ts');
+  const { formatTime, remainingTime } = loadSource('src/widgets/pomodoro/model/countdown.ts');
   const deadline = 25 * 60_000;
   assert.equal(formatTime(deadline), '25:00');
   assert.equal(formatTime(remainingTime(deadline, 65_200)), '23:55');
@@ -61,7 +61,7 @@ test('countdown follows the deadline after delayed updates and rounds partial se
 });
 
 test('manual windows fit a narrower desktop, recover their preferred size and resize from a fixed corner', () => {
-  const { fitWindow, resizeWindow } = loadSource('src/hooks/windowBounds.ts');
+  const { fitWindow, resizeWindow } = loadSource('src/_pages/desktop/model/windowBounds.ts');
   const wide = { width: 1512, height: 900 };
   const narrow = { width: 390, height: 320 };
   const preferred = { left: 317, top: 90, width: 800, height: 470 };

@@ -89,7 +89,7 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
       return fetcher ? fetcher(url, options, calls.length) : response();
     },
   };
-  const hooks = loadSource('src/hooks/useWeather.ts', { react }, sandbox);
+  const hooks = loadSource('src/entities/weather/model/useWeather.ts', { react }, sandbox);
   hooks.useWeatherState();
   const cleanup = effect();
   return {

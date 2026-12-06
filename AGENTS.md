@@ -14,12 +14,13 @@ Use the [Next.js best practices](docs/agent-guides/nextjs-best-practices.md) for
 
 ## Project structure
 
-- `src/app/` owns routes, layouts and metadata. `src/app/layout.tsx` composes the desktop, shared weather provider, background and taskbar weather widget.
-- `src/components/` owns the desktop interface. Update `desktopPageShortcuts` in `src/components/desktop-windows.ts` when a page needs a desktop shortcut and Start menu entry.
-- `src/components/canvas/` owns the Three.js and React Three Fiber scene. `src/hooks/` contains browser state such as live weather and local solar time.
-- `src/markdown/posts/` contains MDX posts with YAML frontmatter. `src/utilts/fileUtils.ts` reads content and metadata during the build.
-- `src/api/holidays/` is generated from OpenAPI. Regenerate it with `npm run generate-holidays-api` when the schema changes.
-- `src/app/globals.css` owns the Tailwind CSS 4 configuration and theme variables. Reuse the desktop's existing controls and styles.
+Read the [architecture guide](docs/architecture.md) for the Feature-Sliced Design boundaries. Use relative imports inside a slice and its public entry points from other layers. ESLint checks TypeScript imports with `blog/slice-imports`.
+
+- `src/app/` owns Next.js routes, metadata and `globals.css` (Tailwind CSS 4 and the desktop theme). Keep the desktop mounted in the root layout.
+- `src/_pages/desktop/` owns the single screen, its windows and taskbar. Register linked windows in `model/desktop-windows.ts` via `desktopPageShortcuts`. Reuse the existing window controls.
+- `src/widgets/city/ui/canvas/` owns the Three.js scene and city simulation. The city widget owns solar time and debug controls. The city and taskbar share live data through `src/entities/weather/`.
+- `src/markdown/posts/` contains MDX posts with YAML frontmatter. `src/_pages/desktop/api/posts.ts` reads metadata during the build. Keep the source listings in the holidays and Pomodoro widgets' `server.tsx` entries in sync with their files.
+- `src/shared/api/holidays/` is generated from OpenAPI. Regenerate it with `npm run generate-holidays-api` when the schema changes.
 
 ## Working in the project
 

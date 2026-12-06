@@ -1,5 +1,6 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
+import { sliceImports } from "./scripts/eslint/slice-imports.mjs";
 import { jsxProps } from "./scripts/eslint/jsx-props.mjs";
 
 const eslintConfig = [
@@ -7,6 +8,9 @@ const eslintConfig = [
   ...nextTypescript,
   {
     files: ["**/*.{js,jsx,mjs,cjs,ts,tsx}"],
+    plugins: {
+      blog: { rules: { "jsx-props": jsxProps, "slice-imports": sliceImports } },
+    },
     rules: {
       indent: ["error", 2, {
         SwitchCase: 1,
@@ -24,16 +28,17 @@ const eslintConfig = [
     },
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: { "blog/slice-imports": "error" },
+  },
+  {
     files: ["**/*.{jsx,tsx}"],
-    plugins: {
-      blog: { rules: { "jsx-props": jsxProps } },
-    },
     rules: {
       "blog/jsx-props": "error",
     },
   },
   {
-    ignores: ["src/api/holidays/**"],
+    ignores: ["src/shared/api/holidays/**"],
   },
 ];
 

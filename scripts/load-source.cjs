@@ -52,7 +52,7 @@ function loadSource(relativePath, overrides = {}, globals = {}) {
 }
 
 function loadCanvas(name, overrides, globals) {
-  return loadSource('src/components/canvas/' + name, overrides, globals);
+  return loadSource('src/widgets/city/ui/canvas/' + name, overrides, globals);
 }
 
 module.exports = { loadSource, loadCanvas };

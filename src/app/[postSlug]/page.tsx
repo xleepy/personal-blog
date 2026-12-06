@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
-import Win98Window from "@/components/Win98Window";
-import { getPostSlugs, getPostTitle } from "@/utilts/fileUtils";
+import { getPostSlugs, getPostTitle, PostWindow } from "@/_pages/desktop";
 
 type Props = { params: Promise<{ postSlug: string }> };
 
@@ -25,16 +24,5 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function Page({ params }: Props) {
   const { slug, title } = await getPost(params);
-  const { default: Post } = await import(`@/markdown/posts/${slug}.mdx`);
-  return (
-    <Win98Window
-      title={`${title} - WordPad`}
-      label={title}
-      className="win98-document-window"
-      contentClassName="win98-document"
-      initialHeight="min(70dvh, 720px)"
-    >
-      <Post />
-    </Win98Window>
-  );
+  return <PostWindow slug={slug} title={title} />;
 }

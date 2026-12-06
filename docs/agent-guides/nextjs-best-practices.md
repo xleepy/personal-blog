@@ -4,9 +4,11 @@ Use the App Router docs bundled with the installed Next.js version at `node_modu
 
 ## Static export and routes
 
+Follow the [desktop architecture](../architecture.md). Keep the persistent screen in the root layout and pass the route window through `children`. The FSD Pages layer lives in `src/_pages/` because Next.js reserves `pages/` for its Pages Router.
+
 - Keep `output: "export"` in `next.config.mjs` for GitHub Pages. Server Components run at build time and generate HTML and navigation data. Request-time cookies, Server Actions, ISR, Proxy and request-dependent handlers require a deployment that can run Next.js at request time. [Static export](https://nextjs.org/docs/app/guides/static-exports)
 - Enumerate dynamic paths with `generateStaticParams()`. For `[postSlug]`, derive the route list, content and metadata from the same MDX source. Await the `params` promise in the page and in `generateMetadata()`. Check a direct request to a newly added post and the host's 404 response for an unknown slug. [Static parameters](https://nextjs.org/docs/app/api-reference/functions/generate-static-params)
-- Keep filesystem and Git history reads in build-time modules such as `src/utilts/fileUtils.ts`. Preserve the source of post dates when changing the build environment. The Pages workflow checks out the full Git history for those reads.
+- Keep filesystem and Git history reads in build-time modules such as `src/_pages/desktop/api/posts.ts`. Preserve the source of post dates when changing the build environment. The Pages workflow checks out the full Git history for those reads.
 - Use `next/link` with route paths such as `/projects`. Next.js applies `basePath` to those links during the build. Prefer imported image assets, as in the projects page. For a string URL under `public/` or an asset referenced by raw browser markup, verify the prefix in both export modes. [Base path](https://nextjs.org/docs/app/api-reference/config/next-config-js/basePath)
 - Keep the static image setup in mind when adding an asset. The project uses `images.unoptimized: true`, so serve a suitably sized file and provide its dimensions and meaningful alt text where applicable. [Image optimization with static export](https://nextjs.org/docs/app/guides/static-exports#image-optimization)
 
