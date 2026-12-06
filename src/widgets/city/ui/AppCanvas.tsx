@@ -64,6 +64,7 @@ export const AppCanvas = () => {
   const [cycleSeconds, setCycleSeconds] = useState(0);
   const lastReading = useRef<StreetReading | null>(null);
   const observer = useRef<((reading: StreetReading) => void) | null>(null);
+  const cityTiltRef = useRef(0);
   const displayStreet = useCallback((report: typeof observer.current) => {
     observer.current = report;
     // A paused city may have drawn its only frame before the lazy panel mounted.
@@ -184,6 +185,7 @@ export const AppCanvas = () => {
               visuals={visuals}
               sky={sky}
               reducedMotion={reducedMotion}
+              cityTiltRef={cityTiltRef}
             />
             <Metropolis
               sky={sky}
@@ -191,6 +193,7 @@ export const AppCanvas = () => {
               weather={weather}
               reducedMotion={reducedMotion}
               view={view}
+              cityTiltRef={cityTiltRef}
               snowSource={snowSource}
               snowOverride={debug.snowCover}
               sunlightAt={sunlightAt}

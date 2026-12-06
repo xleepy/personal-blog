@@ -356,7 +356,9 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
 });
 
 function createSkySimulation(t) {
-  let frame, cursor = 0, mounted = false;
+  let cursor = 0, mounted = false;
+  const frames = new Map();
+  const cityTiltRef = { current: 0 };
   const slots = [], materials = [], cleanups = [], draws = [];
   const slot = (initialize) => {
     const index = cursor++;
@@ -398,8 +400,8 @@ function createSkySimulation(t) {
     },
     '@react-three/fiber': {
       useThree: (select) => select({ gl, invalidate: () => {} }),
-      useFrame: (callback) => {
-        frame = callback;
+      useFrame: (callback, priority) => {
+        frames.set(priority, callback);
       },
       createPortal: (children) => children,
     },
@@ -425,7 +427,7 @@ function createSkySimulation(t) {
   const render = (condition, options = {}) => {
     cursor = 0;
     const visuals = getAtmosphere({ condition, cloudCover: condition === 'fog' ? 100 : 0 });
-    const tree = SkyDome({ sky, visuals, reducedMotion: false, ...options });
+    const tree = SkyDome({ sky, visuals, cityTiltRef, reducedMotion: false, ...options });
     if (!mounted) {
       mountMaterials(tree);
     }
@@ -433,7 +435,17 @@ function createSkySimulation(t) {
     return visuals;
   };
 
-  return { render, materials, state, draws, previousTarget, gl, step: (delta) => frame(state, delta) };
+  function step(delta, frameCity) {
+    if (frameCity) {
+      frames.set(-0.5, () => {
+        cityTiltRef.current = frameCity();
+      });
+    }
+    for (const [, drawFrame] of [...frames].sort(([first], [second]) => first - second)) {
+      drawFrame(state, delta);
+    }
+  }
+  return { render, materials, state, draws, previousTarget, gl, step };
 }
 
 test('solar composite follows clear → fog → clear with independent R3F scalar uniforms', (t) => {
@@ -469,6 +481,35 @@ test('cloud rendering switches between 24 desktop and 22 mobile steps on resize'
     step(1 / 24);
     assert.equal(cloud.uniforms.marchSteps.value, steps, `cloud samples at ${width}px`);
   }
+});
+
+test('cloud fade follows the city tilt in the same frame after resize and zoom', (t) => {
+  const { render, materials, state, gl, step } = createSkySimulation(t);
+  const partlyCloudy = render('partly-cloudy', { reducedMotion: true });
+  const { cloudHorizonFade, cloudHorizonBand } = materials.find((material) => material.uniforms.cloudNoise).uniforms;
+  let bandAtRender, skyHeight;
+  gl.render = () => {
+    skyHeight = gl.getRenderTarget().height;
+    bandAtRender = cloudHorizonBand.value.toArray();
+  };
+
+  const { camera } = state;
+  for (const [width, height, cityTilt] of [[1512, 731, -14], [390, 844, 28], [844, 390, -10]]) {
+    state.size = { width, height };
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    step(0, () => THREE.MathUtils.degToRad(cityTilt));
+    const axis = new THREE.Vector3(1, 0, 0);
+    for (const [index, elevation] of [1, 13].entries()) {
+      const ray = new THREE.Vector3(0, 0, -1).applyAxisAngle(axis, THREE.MathUtils.degToRad(cityTilt + elevation));
+      const ndc = ray.applyMatrix4(camera.projectionMatrix);
+      assert.ok(Math.abs(bandAtRender[index] - (1 + ndc.y) * skyHeight * 0.5) < 1e-8);
+    }
+    assert.equal(cloudHorizonFade.value, partlyCloudy.cloudHorizonFade);
+  }
+  render('overcast', { reducedMotion: true });
+  step(0);
+  assert.equal(cloudHorizonFade.value, 0);
 });
 
 test('strong wind produces the same cloud drift rate at 24 and 12 fps', (t) => {

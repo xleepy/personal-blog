@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Color, MathUtils, type BufferGeometry, type Group, type Mesh, type MeshBasicMaterial } from 'three';
 import type { WeatherData } from '@/entities/weather';
 import type { Atmosphere } from './atmosphere';
@@ -24,12 +24,13 @@ function cityTint(elevation: number, haze: number) {
   return tint;
 }
 
-export function Metropolis({ sky, visuals, weather, reducedMotion, view, snowSource, snowOverride, onSnowPercent, onSeconds, sunlightAt }: {
+export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTiltRef, snowSource, snowOverride, onSnowPercent, onSeconds, sunlightAt }: {
   sky: Pick<ReturnType<typeof getSolarVisuals>, 'elevation' | 'solarHour' | 'calendarMonth' | 'daylight' | 'weekend' | 'latitude'>;
   visuals: Atmosphere;
   weather: WeatherData | null;
   reducedMotion: boolean;
   view: CityView;
+  cityTiltRef: RefObject<number>;
   snowSource: string;
   snowOverride: number | null;
   onSeconds?: StreetObserver;
@@ -105,6 +106,7 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, snowSou
       aspect: size.width / size.height, projectionX: camera.projectionMatrix.elements[0],
       height: size.height, taskbarHeight: taskbarHeight.current, zoom: view.zoom, focus: view.focus, target: view.target,
     });
+    cityTiltRef.current = district.current.rotation.x;
   }, -0.5);
 
   return (

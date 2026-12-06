@@ -1,3 +1,4 @@
+import { MathUtils } from 'three';
 import type { WeatherCondition, WeatherData } from '@/entities/weather';
 import { DEFAULT_WEATHER_VISUALS, WEATHER_VISUALS } from './constants';
 import type { CloudProfile } from './types';
@@ -104,11 +105,15 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
   const hazeFactor = thin ? 0.12 : 0.54;
   const lowCloudOpacity = thin ? 0.35 : 0.92;
   const fogTransmission = isFog ? 0.12 : 1;
+  const cloudHorizonFade = weather?.condition === 'partly-cloudy'
+    ? 0.8 * (1 - MathUtils.smoothstep(lowCloudCover, 0.75, 0.98))
+    : 0;
   return {
     ...preset,
     cloudCover,
     lowCloudCover,
     highCloudCover,
+    cloudHorizonFade,
     cloudProfile,
     ...DEFAULT_CLOUD_SHAPE,
     cloudDepth: convective ? 1 : DEFAULT_CLOUD_SHAPE.cloudDepth,

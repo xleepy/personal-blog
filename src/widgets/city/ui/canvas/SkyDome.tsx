@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal, useFrame, useThree } from '@react-three/fiber';
 import {
-  BackSide, Color, HalfFloatType, Matrix3, Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
+  BackSide, Color, HalfFloatType, MathUtils, Matrix3, Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
 } from 'three';
 import type { Atmosphere } from './atmosphere';
 import type { getSolarVisuals } from './solar';
@@ -11,6 +11,8 @@ import { CLOUD_SHADER } from './cloudShader';
 const SKY_PIXEL_BUDGET = 640 * 360;
 const DESKTOP_MARCH_STEPS = 24;
 const MOBILE_MARCH_STEPS = 22;
+const HORIZON_FADE_START = MathUtils.degToRad(1);
+const HORIZON_FADE_END = MathUtils.degToRad(13);
 // Shader offset per second per km/h of forecast wind, tuned for visible cloud drift.
 const CLOUD_DRIFT_PER_KMH = 0.0036;
 
@@ -27,8 +29,9 @@ const fragmentShader = `
   uniform vec3 moonDirection, moonLightDirection;
   uniform mat3 starFrame;
   uniform vec2 cloudOffset;
+  uniform vec2 cloudHorizonBand;
   uniform float cover, haze, daylight, sunVisibility, celestialVisibility, storm;
-  uniform float moonSinRadius, moonFraction;
+  uniform float moonSinRadius, moonFraction, cloudHorizonFade;
   varying vec3 vDirection;
   const vec3 moonColor = vec3(0.79, 0.88, 1.0);
 
@@ -98,8 +101,11 @@ const fragmentShader = `
     float starLight = star * mix(0.12, 1.0, brightness * brightness) * visibility * smoothstep(0.0, 0.15, dir.y);
 
     float celestialTransmission = 1.0;
-    sky = upperClouds(sky, dir, twilight, moonScatter, celestialTransmission);
-    sky = lowerClouds(sky, dir, moonScatter, celestialTransmission);
+    vec3 cloudySky = upperClouds(sky, dir, twilight, moonScatter, celestialTransmission);
+    cloudySky = lowerClouds(cloudySky, dir, moonScatter, celestialTransmission);
+    // Soften the visible cloud contrast while preserving direct-light occlusion.
+    float aboveCityHorizon = smoothstep(cloudHorizonBand.x, cloudHorizonBand.y, gl_FragCoord.y);
+    sky = mix(cloudySky, sky, cloudHorizonFade * (1.0 - aboveCityHorizon));
     sky = mix(sky, muted, haze * horizon * 0.48);
     sky += vec3(0.55, 0.65, 0.85) * starLight * (1.0 - moonDisc) * celestialTransmission;
     float moonContrast = mix(1.05, 0.40, daylight) * mix(0.4, 1.0, smoothstep(0.0, 0.22, moonDirection.y));
@@ -133,10 +139,11 @@ const compositeShader = `
   }
 `;
 
-export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirection = 270 }: {
+export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 0, windDirection = 270 }: {
   sky: ReturnType<typeof getSolarVisuals>;
   visuals: Atmosphere;
   reducedMotion: boolean;
+  cityTiltRef: RefObject<number>;
   windSpeed?: number;
   windDirection?: number;
 }) {
@@ -178,6 +185,8 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     moonSinRadius: { value: moon.sinRadius }, moonFraction: { value: moon.fraction },
     starFrame: { value: targets.starFrame.clone() },
     cloudOffset: { value: new Vector2(3.2, 1.7) },
+    cloudHorizonBand: { value: new Vector2() },
+    cloudHorizonFade: { value: visuals.cloudHorizonFade },
     cover: { value: visuals.cloudCover }, haze: { value: visuals.skyMute },
     daylight: { value: Math.max(0, Math.min(1, (targets.direction.y + 0.22) / 0.16)) }, sunVisibility: { value: visuals.sunVisibility },
     celestialVisibility: { value: visuals.celestialVisibility },
@@ -232,6 +241,7 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     uniforms.raggedness.value = approach(uniforms.raggedness.value, visuals.cloudRaggedness);
     uniforms.waves.value = approach(uniforms.waves.value, visuals.cloudWaves);
     uniforms.opticalDepth.value = approach(uniforms.opticalDepth.value, visuals.cloudOpticalDepth);
+    uniforms.cloudHorizonFade.value = approach(uniforms.cloudHorizonFade.value, visuals.cloudHorizonFade);
     uniforms.marchSteps.value = state.size.width < 600 ? MOBILE_MARCH_STEPS : DESKTOP_MARCH_STEPS;
     uniforms.haze.value = approach(uniforms.haze.value, visuals.skyMute);
     uniforms.sunVisibility.value = approach(uniforms.sunVisibility.value, visuals.sunVisibility);
@@ -246,6 +256,15 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     const angle = windDirection * Math.PI / 180;
     uniforms.cloudOffset.value.x -= Math.sin(angle) * speed * step;
     uniforms.cloudOffset.value.y += Math.cos(angle) * speed * step;
+  }, -1);
+
+  // The city is framed at -0.5 using the camera just set at -1.
+  useFrame((state) => {
+    const uniforms = materialRef.current?.uniforms;
+    const composite = compositeRef.current?.uniforms;
+    if (!uniforms || !composite) {
+      return;
+    }
 
     const scale = Math.min(1, Math.sqrt(SKY_PIXEL_BUDGET / (state.size.width * state.size.height)));
     const width = Math.max(1, Math.floor(state.size.width * scale));
@@ -253,6 +272,13 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     if (skyTarget.width !== width || skyTarget.height !== height) {
       skyTarget.setSize(width, height);
     }
+    const projectionY = state.camera.projectionMatrix.elements[5];
+    const tilt = cityTiltRef.current;
+    // Project rays along the city's ground plane into offscreen pixel coordinates.
+    uniforms.cloudHorizonBand.value.set(
+      height * 0.5 * (1 + projectionY * Math.tan(tilt + HORIZON_FADE_START)),
+      height * 0.5 * (1 + projectionY * Math.tan(tilt + HORIZON_FADE_END)),
+    );
     gl.getDrawingBufferSize(composite.outputResolution.value);
     const previousTarget = gl.getRenderTarget();
     try {
@@ -261,7 +287,7 @@ export function SkyDome({ sky, visuals, reducedMotion, windSpeed = 0, windDirect
     } finally {
       gl.setRenderTarget(previousTarget);
     }
-  }, -1);
+  }, -0.25);
 
   return (
     <>

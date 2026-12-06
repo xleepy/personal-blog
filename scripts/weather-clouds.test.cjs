@@ -30,6 +30,17 @@ test('observed cloud layers select cirrus, stratus, and mixed skies', () => {
   assert.equal(mixed.highCloudCover, 0.5);
 });
 
+test('city horizon fade is limited to broken clouds in partly cloudy weather', () => {
+  const normal = getAtmosphere(live).cloudHorizonFade;
+  const mostlyCovered = getAtmosphere({ ...live, cloudCoverLow: 88 }).cloudHorizonFade;
+  assert.ok(normal > 0);
+  assert.ok(mostlyCovered > 0 && mostlyCovered < normal);
+  assert.equal(getAtmosphere({ ...live, cloudCoverLow: 100 }).cloudHorizonFade, 0);
+  for (const condition of ['clear', 'overcast', 'fog', 'rain', 'snow', 'thunderstorm']) {
+    assert.equal(getAtmosphere({ ...live, condition }).cloudHorizonFade, 0, condition);
+  }
+});
+
 test('thunderstorm and shower codes produce deep convective clouds', () => {
   const fair = getAtmosphere({ ...live, cloudCoverHigh: 0 });
   for (const [condition, weatherCode] of [['thunderstorm', 95], ['rain', 80], ['rain', 81], ['rain', 82], ['snow', 85], ['snow', 86]]) {
