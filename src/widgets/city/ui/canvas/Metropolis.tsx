@@ -40,7 +40,8 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
   onSnowPercent?: (percent: number) => void;
 }) {
   const composition = useRef<Group>(null);
-  const district = useRef<Group>(null);
+  const scenery = useRef<Group>(null);
+  const street = useRef<Group>(null);
   const taskbarHeight = useRef(0);
   const snowLayer = useRef<Mesh<BufferGeometry, MeshBasicMaterial>>(null);
   const snowman = useRef<Mesh>(null);
@@ -106,21 +107,21 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
 
   // Frame the city after the sky camera and before projecting resident labels.
   useFrame(({ camera, size }) => {
-    if (!composition.current || !district.current) {
+    if (!composition.current || !scenery.current || !street.current) {
       return;
     }
     composition.current.position.copy(camera.position);
     composition.current.quaternion.copy(camera.quaternion);
-    frameCity(district.current, {
+    frameCity({ scenery: scenery.current, street: street.current }, {
       aspect: size.width / size.height, projectionX: camera.projectionMatrix.elements[0],
       height: size.height, taskbarHeight: taskbarHeight.current, zoom: view.zoom, focus: view.focus, target: view.target,
     });
-    cityTiltRef.current = district.current.rotation.x;
+    cityTiltRef.current = street.current.rotation.x;
   }, -0.5);
 
   return (
     <group ref={composition} name="metropolis">
-      <group ref={district}>
+      <group ref={scenery}>
         <mesh geometry={geometry.body}>
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
         </mesh>
@@ -156,6 +157,8 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
         <mesh ref={snowman} geometry={winterPark.snowman} name="snowman">
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
         </mesh>
+      </group>
+      <group ref={street}>
         <StreetActivity
           key={view.restart}
           seed={onSeconds ? view.seed : undefined}

@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 
-const CYCLE_DISTANCE = 0.78;
+const CYCLE_DISTANCE = 0.60;
 
 export function walkingPhase(distance: number) {
   return distance * 2 * Math.PI / CYCLE_DISTANCE;

@@ -320,31 +320,34 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
     const camera = new THREE.PerspectiveCamera(60, aspect);
     const projectionX = camera.projectionMatrix.elements[0];
     const district = new THREE.Group();
+    const street = new THREE.Group();
     const composition = new THREE.Group();
-    composition.add(district);
+    composition.add(district, street);
+    const groups = { scenery: district, street };
     let night;
     for (const pitch of [14, 57, 72]) {
       camera.rotation.set(pitch * Math.PI / 180, pitch / 10, 0, 'YXZ');
       camera.updateMatrixWorld();
       composition.quaternion.copy(camera.quaternion);
       const overview = { aspect, projectionX, height, taskbarHeight: 44, zoom: 1, focus: 'stop' };
-      frameCity(district, overview);
-      const project = (x, y, z) => district.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
-      const origin = project(0, 0, 0);
+      frameCity(groups, overview);
+      const project = (group, x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
+      const origin = project(district, 0, 0, 0);
       night ??= origin;
       assert.ok(origin.distanceTo(night) < 1e-10);
       for (const x of PARK_BENCHES) {
-        const feet = project(x, 0.035, benchDepth(x));
+        const feet = project(district, x, 0.035, benchDepth(x));
         assert.ok((1 - feet.y) * height / 2 < height - 44);
       }
-      const doorHeight = () => project(BUS_STOP.x, 0.6, curbPose(BUS_STOP.x).z).y - project(BUS_STOP.x, 0, curbPose(BUS_STOP.x).z).y;
+      const doorHeight = () => project(street, BUS_STOP.x, 0.6, curbPose(BUS_STOP.x).z).y
+        - project(street, BUS_STOP.x, 0, curbPose(BUS_STOP.x).z).y;
       const initialHeight = doorHeight();
       for (const [focus, points] of Object.entries(subjects)) {
         for (let zoom = 1.25; zoom <= 6; zoom += 0.25) {
-          frameCity(district, { ...overview, zoom, focus });
+          frameCity(groups, { ...overview, zoom, focus });
           for (const [x, z] of points) {
             for (const y of [0, 0.6]) {
-              const screen = project(x, y, z);
+              const screen = project(street, x, y, z);
               const aboveTaskbar = (1 - screen.y) * height / 2 < height - 44;
               assert.ok(aboveTaskbar && Math.abs(screen.x) < 1 && Math.abs(screen.y) < 1 && Math.abs(screen.z) < 1,
                 `${focus} at ${width}×${height}, zoom ${zoom}: ${screen.toArray()}`);
@@ -355,7 +358,7 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
           assert.ok(doorHeight() > 4 * initialHeight);
         }
       }
-      frameCity(district, overview);
+      frameCity(groups, overview);
       const wide = aspect > 1;
       const halfWidth = 16 / projectionX;
       const widthFraction = wide ? 0.60 : 0.86;
@@ -364,9 +367,9 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
       const original = new THREE.Vector3(halfWidth * centre, -1.03 - scale * 0.35, -16)
         .applyAxisAngle(new THREE.Vector3(1, 0, 0), -14 * Math.PI / 180).project(new THREE.PerspectiveCamera(60, aspect));
       if (height >= 720) {
-        assert.ok(project(0, 0, 0).distanceTo(original) < 1e-10);
+        assert.ok(project(district, 0, 0, 0).distanceTo(original) < 1e-10);
       }
-      assert.ok(project(0, 0, 0).distanceTo(night) < 1e-10);
+      assert.ok(project(district, 0, 0, 0).distanceTo(night) < 1e-10);
       assert.equal(doorHeight(), initialHeight);
     }
   }
@@ -375,24 +378,22 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
 test('city overview straightens distant facades without moving the ground plane', () => {
   const { frameCity } = load('metropolis/framing.ts');
   const { STREET_BLOCKS, streetFootprint } = load('metropolis/buildings.ts');
-  const city = new THREE.Group();
-  const perspective = new THREE.Group();
-  for (const [width, height] of [[1512, 731], [390, 844], [844, 390]]) {
+  const { gardenPathDepth, PARK_WALKWAY_Y } = load('metropolis/parkRoutes.ts');
+  const scenery = new THREE.Group();
+  const street = new THREE.Group();
+  for (const [width, height] of [[1512, 731], [390, 710], [844, 390]]) {
     const aspect = width / height;
     const camera = new THREE.PerspectiveCamera(60, aspect);
     const view = { aspect, height, taskbarHeight: 44, projectionX: camera.projectionMatrix.elements[0], focus: 'homes' };
     const project = (group, x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
     for (const zoom of [1, 1.5, 2.5, 1]) {
-      frameCity(city, { ...view, zoom });
-      perspective.position.copy(city.position);
-      perspective.rotation.copy(city.rotation);
-      perspective.scale.copy(city.scale);
+      frameCity({ scenery, street }, { ...view, zoom });
       for (const index of [0, STREET_BLOCKS.length - 1]) {
         const { x, front } = streetFootprint(index);
-        const ground = project(city, x, 0, front);
-        const facade = project(city, x, 1.9, front);
-        const originalGround = project(perspective, x, 0, front);
-        const originalFacade = project(perspective, x, 1.9, front);
+        const ground = project(scenery, x, 0, front);
+        const facade = project(scenery, x, 1.9, front);
+        const originalGround = project(street, x, 0, front);
+        const originalFacade = project(street, x, 1.9, front);
         assert.ok(ground.distanceTo(originalGround) < 1e-10, 'the ground plane keeps its projection');
         if (zoom === 1) {
           assert.ok(Math.abs(ground.x - facade.x) < 1e-10, 'overview keeps facades vertical');
@@ -402,6 +403,15 @@ test('city overview straightens distant facades without moving the ground plane'
           assert.ok(Math.abs(ground.x - facade.x) < Math.abs(originalGround.x - originalFacade.x),
             'the correction fades while zooming');
         }
+      }
+      if (width < height && zoom === 1) {
+        const path = gardenPathDepth(0);
+        const feet = project(street, 0, PARK_WALKWAY_Y, path);
+        const head = project(street, 0, PARK_WALKWAY_Y + 0.5, path);
+        const heightInScenery = project(scenery, 0, PARK_WALKWAY_Y + 0.5, path).y
+          - project(scenery, 0, PARK_WALKWAY_Y, path).y;
+        assert.ok(head.y - feet.y > heightInScenery, 'the foreground pedestrian keeps its perspective');
+        assert.ok((1 - feet.y) * height / 2 < height - 44, 'the feet clear the taskbar');
       }
     }
   }

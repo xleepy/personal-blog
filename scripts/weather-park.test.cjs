@@ -35,11 +35,12 @@ test('park planting and the shelter leave seated residents and the bus queue vis
     for (const [focus, people] of Object.entries(subjects)) {
       const headHeight = focus === 'park' ? 0.35 : 0.44;
       for (const zoom of [1, 2.5]) {
-        const district = new THREE.Group();
-        frameCity(district, { aspect, projectionX, height, taskbarHeight: 44, zoom, focus });
-        const camera = district.worldToLocal(new THREE.Vector3());
+        const sceneryGroup = new THREE.Group();
+        const street = new THREE.Group();
+        frameCity({ scenery: sceneryGroup, street }, { aspect, projectionX, height, taskbarHeight: 44, zoom, focus });
+        const camera = sceneryGroup.worldToLocal(new THREE.Vector3());
         for (const { x, z, height: ground } of people) {
-          const head = new THREE.Vector3(x, ground + headHeight, z);
+          const head = sceneryGroup.worldToLocal(street.localToWorld(new THREE.Vector3(x, ground + headHeight, z)));
           const ray = new THREE.Raycaster(camera, head.clone().sub(camera).normalize(), 0, camera.distanceTo(head));
           const hit = ray.intersectObjects(scenery)[0];
           assert.ok(!hit, `${focus} at ${x}, ${width}×${height}, zoom ${zoom} obscured by ${hit?.point.toArray()}`);

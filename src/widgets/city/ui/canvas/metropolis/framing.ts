@@ -26,15 +26,7 @@ function overviewTilt(scale: number, groundY: number, projectionY: number, botto
   return Math.max(-NIGHT_PITCH, lowestAngle - benchAngle);
 }
 
-function correctVerticalPerspective(district: Group, closeUp: number) {
-  district.matrixAutoUpdate = false;
-  district.updateMatrix();
-  // The district's parent tracks the camera. Scale the Y basis vector's
-  // depth component to straighten verticals while preserving the ground plane.
-  district.matrix.elements[6] *= closeUp;
-}
-
-export function frameCity(district: Group, view: {
+type CityFraming = {
   aspect: number;
   projectionX: number;
   height: number;
@@ -42,7 +34,9 @@ export function frameCity(district: Group, view: {
   zoom: number;
   focus: CityFocus;
   target?: { x: number; y: number; z: number };
-}) {
+};
+
+function positionCity(district: Group, view: CityFraming) {
   const { aspect, projectionX, height, taskbarHeight, zoom, focus } = view;
   const landscape = MathUtils.smoothstep(aspect, 0.62, 1.45);
   const citySpan = MathUtils.lerp(0.86, 0.60, landscape);
@@ -57,8 +51,7 @@ export function frameCity(district: Group, view: {
   district.position.set(halfWidth * cityOffset, groundY, -CITY_DISTANCE).applyQuaternion(district.quaternion);
   district.scale.setScalar(scale);
   if (zoom === 1) {
-    correctVerticalPerspective(district, 0);
-    return;
+    return 0;
   }
 
   // Move towards the selected spot in camera space. Pivot around it as the
@@ -77,5 +70,18 @@ export function frameCity(district: Group, view: {
   district.translateX(-target.x * scale);
   district.translateY(-target.y * scale);
   district.translateZ(-target.z * scale);
-  correctVerticalPerspective(district, close);
+  return close;
+}
+
+export function frameCity({ scenery, street }: { scenery: Group; street: Group }, view: CityFraming) {
+  const closeUp = positionCity(street, view);
+  scenery.position.copy(street.position);
+  scenery.quaternion.copy(street.quaternion);
+  scenery.scale.copy(street.scale);
+  scenery.matrixAutoUpdate = false;
+  scenery.updateMatrix();
+
+  // Straighten the skyline by reducing how much height changes depth.
+  // Street activity shares the ground plane and keeps its natural perspective.
+  scenery.matrix.elements[6] *= closeUp;
 }

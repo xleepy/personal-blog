@@ -18,6 +18,8 @@ function draw(pose, opening = 0) {
 test('a sole on the ground stays in place as the walker advances', () => {
   const pace = 0.8;
   const plantedSteps = [0, 0];
+  const uprightHeight = Math.max(...draw({}).parts.map(({ position, size }) => position[1] + size[1] / 2));
+  let longestStep = 0;
   let previous = [];
   for (let frame = 0; frame < 180; frame++) {
     const distance = pace * frame / 60;
@@ -27,6 +29,7 @@ test('a sole on the ground stays in place as the walker advances', () => {
       onGround: position[1] - size[1] / 2 < 0.00051,
     }));
     assert.equal(soles.length, 2);
+    longestStep = Math.max(longestStep, Math.abs(soles[0].along - soles[1].along));
     assert.ok(soles.some(({ onGround }) => onGround), 'one foot supports the walker throughout a step');
     for (const [side, sole] of soles.entries()) {
       if (sole.onGround && previous[side]?.onGround) {
@@ -37,6 +40,7 @@ test('a sole on the ground stays in place as the walker advances', () => {
     previous = soles;
   }
   assert.ok(plantedSteps.every((count) => count > 70), 'both feet spend successive frames on the ground');
+  assert.ok(longestStep < uprightHeight * 2 / 3, 'a walker keeps a compact stride at full pace');
 });
 
 test('seasonal layers preserve the auburn walker, tote and signature scarf / umbrella colour', () => {

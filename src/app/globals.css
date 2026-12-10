@@ -1,7 +1,15 @@
 @import "tailwindcss";
 
 :root {
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
   --taskbar-height: 44px;
+  --taskbar-space: calc(var(--taskbar-height) + var(--safe-area-bottom));
+  --desktop-width: calc(100vw - var(--safe-area-left) - var(--safe-area-right));
+  --desktop-height: calc(100dvh - var(--safe-area-top) - var(--taskbar-space));
+  --desktop-sky-color: #050b18;
   --win98-face: #c0c0c0;
   --win98-light: #ffffff;
   --win98-highlight: #dfdfdf;
@@ -51,8 +59,9 @@ a {
 }
 
 .win98-page {
+  display: flow-root;
   isolation: isolate;
-  background: #008080;
+  background: var(--desktop-sky-color);
 }
 
 .win98-page::before {
@@ -141,9 +150,10 @@ a {
   --window-top: clamp(36px, 8dvh, 84px);
   --window-left-gutter: 132px;
   --window-right-gutter: 18px;
-  height: calc(100dvh - var(--taskbar-height));
   position: relative;
   z-index: 10;
+  height: var(--desktop-height);
+  margin: var(--safe-area-top) var(--safe-area-right) 0 var(--safe-area-left);
 }
 
 .win98-desktop-icons {
@@ -667,8 +677,10 @@ a {
   right: 0;
   bottom: 0;
   left: 0;
-  height: var(--taskbar-height);
+  height: var(--taskbar-space);
   padding: 4px;
+  padding-inline: calc(4px + var(--safe-area-left)) calc(4px + var(--safe-area-right));
+  padding-bottom: calc(4px + var(--safe-area-bottom));
   background: var(--win98-face);
   border-top: 2px solid var(--win98-light);
   box-shadow: 0 -1px var(--win98-highlight);
@@ -766,8 +778,8 @@ a {
 .win98-weather-tray {
   position: fixed;
   z-index: 1010;
-  right: 4px;
-  bottom: 4px;
+  right: calc(4px + var(--safe-area-right));
+  bottom: calc(4px + var(--safe-area-bottom));
   display: flex;
   width: 174px;
   height: 34px;
@@ -785,21 +797,22 @@ a {
 /* Start menu */
 .win98-location-notice .win98-tooltip {
   position: fixed;
-  bottom: var(--taskbar-height);
-  right: 6px;
-  max-width: calc(100vw - 12px);
+  bottom: var(--taskbar-space);
+  right: calc(6px + var(--safe-area-right));
+  max-width: calc(var(--desktop-width) - 12px);
 }
 
 .win98-start-menu {
+  --start-menu-max-height: calc(var(--desktop-height) - 2px);
   position: absolute;
   z-index: 80;
-  bottom: 42px;
-  left: 3px;
+  bottom: calc(42px + var(--safe-area-bottom));
+  left: calc(3px + var(--safe-area-left));
   display: flex;
   width: 342px;
-  max-width: calc(100vw - 6px);
-  min-height: min(390px, calc(100dvh - 46px));
-  max-height: calc(100dvh - 46px);
+  max-width: calc(var(--desktop-width) - 6px);
+  min-height: min(390px, var(--start-menu-max-height));
+  max-height: var(--start-menu-max-height);
   padding: 3px;
   color: #000;
   background: var(--win98-face);
@@ -949,7 +962,8 @@ a {
 /* Desktop applications */
 .win98-app-window {
   position: fixed;
-  max-height: calc(100dvh - var(--taskbar-height) - var(--app-top));
+  top: calc(var(--safe-area-top) + var(--app-top));
+  max-height: calc(var(--desktop-height) - var(--app-top));
   box-shadow:
     inset 1px 1px var(--win98-light),
     inset -1px -1px var(--win98-shadow),
@@ -982,8 +996,7 @@ a {
 
 .win98-minesweeper-window {
   --app-top: 12vh;
-  top: var(--app-top);
-  left: max(12px, calc(50% - 290px));
+  left: max(calc(12px + var(--safe-area-left)), calc(50% - 290px));
   width: 244px;
 }
 
@@ -1095,10 +1108,9 @@ a {
 
 .win98-paint-window {
   --app-top: 7vh;
-  top: var(--app-top);
-  left: 50%;
+  left: calc(var(--safe-area-left) + var(--desktop-width) / 2);
   display: flex;
-  width: min(700px, calc(100vw - 28px));
+  width: min(700px, calc(var(--desktop-width) - 28px));
   height: min(540px, calc(100dvh - 70px));
   transform: translateX(-50%);
   flex-direction: column;
@@ -1368,20 +1380,20 @@ a {
   }
 
   .win98-start-menu {
-    min-height: min(370px, calc(100dvh - 46px));
+    min-height: min(370px, var(--start-menu-max-height));
   }
 
   .win98-minesweeper-window {
     --app-top: 10px;
-    left: 50%;
+    left: calc(var(--safe-area-left) + var(--desktop-width) / 2);
     transform: translateX(-50%);
   }
 
   .win98-paint-window {
     --app-top: 7px;
-    left: 6px;
-    width: calc(100vw - 12px);
-    height: calc(100dvh - var(--taskbar-height) - 14px);
+    left: calc(6px + var(--safe-area-left));
+    width: calc(var(--desktop-width) - 12px);
+    height: calc(var(--desktop-height) - 14px);
     transform: none;
   }
 

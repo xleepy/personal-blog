@@ -112,9 +112,11 @@ export const AppCanvas = () => {
   const fallbackTop = blendColor(timeVisuals.zenithColor, timeVisuals.cloudTint, visuals.skyMute);
   const fallbackHorizon = blendColor(timeVisuals.horizonColor, timeVisuals.cloudTint, visuals.skyMute);
   const isSnowing = visuals.precipitation === 'snow';
-  const fallbackStyle = (reducedMotion !== null && {
-    background: `linear-gradient(${fallbackTop}, ${fallbackHorizon})`,
-  }) || undefined;
+  const fallbackStyle = {
+    bottom: 'var(--safe-area-bottom)',
+    backgroundColor: 'var(--desktop-sky-color)',
+    backgroundImage: (reducedMotion !== null && `linear-gradient(${fallbackTop}, ${fallbackHorizon})`) || undefined,
+  };
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -136,6 +138,14 @@ export const AppCanvas = () => {
   useEffect(() => {
     document.documentElement.setAttribute('data-time', period);
   }, [period]);
+
+  useEffect(() => {
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--desktop-sky-color', fallbackTop);
+    return () => {
+      rootStyle.removeProperty('--desktop-sky-color');
+    };
+  }, [fallbackTop]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-weather', weather?.condition ?? 'unavailable');
@@ -174,7 +184,7 @@ export const AppCanvas = () => {
   return (
     <>
       <div
-        className="pointer-events-none fixed inset-0 -z-10"
+        className="pointer-events-none fixed inset-x-0 top-0 -z-10"
         aria-hidden="true"
         style={fallbackStyle}
       >
