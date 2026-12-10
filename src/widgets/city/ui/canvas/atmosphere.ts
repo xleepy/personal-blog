@@ -8,6 +8,7 @@ export type AtmosphericWeather = WeatherData & { manualCloudCover?: boolean };
 const COVER = { clear: 0.04, 'partly-cloudy': 0.42, overcast: 0.98, fog: 1, drizzle: 0.95, rain: 0.98, snow: 0.96, thunderstorm: 1 };
 const LAYERED_CONDITIONS = new Set<WeatherCondition>(['overcast', 'fog', 'drizzle', 'rain', 'snow']);
 const SHOWER_CODES = [80, 81, 82, 85, 86];
+const FALLBACK_RAIN_RATE: Partial<Record<WeatherCondition, number>> = { drizzle: 0.2, rain: 2, thunderstorm: 6 };
 const DEFAULT_CLOUD_SHAPE = {
   cloudFlatness: 0,
   cloudRaggedness: 0,
@@ -99,7 +100,10 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
   const precipitation = weather?.precipitation;
   const wetWeatherIntensity = precipitation === undefined ? preset.rainIntensity : Math.min(1.55, Math.sqrt(precipitation) * 0.8);
   const rainIntensity = preset.precipitation === 'none' ? 0 : wetWeatherIntensity;
-  const precipitationHaze = rainIntensity * 0.1;
+  const rainRate = weather && preset.precipitation === 'rain'
+    ? precipitation ?? FALLBACK_RAIN_RATE[weather.condition] ?? 0 : 0;
+  const downpour = MathUtils.smoothstep(rainRate, 2, 12);
+  const precipitationHaze = rainIntensity * 0.1 + downpour * 0.03;
   const overcast = Math.max(0, (lowCloudCover - 0.5) * 2);
   const thin = cloudProfile === 'stratus-translucidus';
   const hazeFactor = thin ? 0.12 : 0.54;
@@ -119,6 +123,9 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
     cloudDepth: convective ? 1 : DEFAULT_CLOUD_SHAPE.cloudDepth,
     ...CLOUD_SHAPES[cloudProfile],
     rainIntensity,
+    rainRate,
+    fogNear: MathUtils.lerp(preset.fogNear, 3.8, downpour),
+    fogFar: MathUtils.lerp(preset.fogFar, 20, downpour),
     // Fog is scattering near the observer; it is independent of the cloud layer.
     skyMute: isFog ? 0.94 : Math.min(0.9, overcast * hazeFactor + precipitationHaze),
     celestialVisibility: isFog ? 0 : 1 - precipitationHaze,

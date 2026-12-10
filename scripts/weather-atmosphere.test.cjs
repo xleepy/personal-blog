@@ -134,8 +134,22 @@ test('measured cloud and precipitation values control atmosphere without inventi
   assert.ok(clear.sunVisibility > overcast.sunVisibility);
   assert.ok(overcast.skyMute > clear.skyMute);
   assert.equal(clear.rainIntensity, 0);
+  assert.equal(clear.rainRate, 0);
   assert.ok(getAtmosphere({ ...weather, precipitation: 4 }).rainIntensity > 0);
   const unavailable = getAtmosphere(null);
   assert.equal(unavailable.rainIntensity, 0);
+  assert.equal(unavailable.rainRate, 0);
   assert.equal(unavailable.cloudCover, 0.25);
+});
+
+test('rain visibility continues changing above the street simulation intensity cap', () => {
+  const rain = { condition: 'rain', cloudCover: 100 };
+  const heavy = getAtmosphere({ ...rain, precipitation: 4 });
+  const downpour = getAtmosphere({ ...rain, precipitation: 8 });
+  assert.equal(heavy.rainIntensity, downpour.rainIntensity);
+  assert.equal(downpour.rainRate, 8);
+  assert.ok(downpour.fogFar < heavy.fogFar);
+  assert.ok(downpour.fogNear < heavy.fogNear);
+  assert.equal(getAtmosphere(rain).rainRate, 2);
+  assert.equal(getAtmosphere({ ...rain, condition: 'snow', precipitation: 8 }).rainRate, 0);
 });

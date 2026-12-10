@@ -1,114 +1,99 @@
 import { useFrame } from '@react-three/fiber';
-import { useLayoutEffect, useRef } from 'react';
-import { InstancedMesh, Object3D } from 'three';
-import { NIGHT_PITCH } from './celestial';
+import { useRef, useState } from 'react';
+import { Color, MathUtils, Vector2, type InstancedBufferGeometry, type Mesh, type ShaderMaterial } from 'three';
+import { getPrecipitationStep, placePrecipitation, projectWind } from './precipitationFrame';
+import { rainFragmentShader, rainVertexShader, RAIN_VOLUME } from './rainShader';
+
+const MAX_DROPS = 3_100;
+const MAX_VISIBLE_RATE = 12; // mm/h
+const STREAK_QUAD = new Float32Array([
+  -0.5, 0, 0,
+  0.5, 0, 0,
+  -0.5, 1, 0,
+  0.5, 1, 0,
+]);
+const QUAD_INDICES = new Uint16Array([0, 1, 2, 2, 1, 3]);
+
+function createDropSeeds() {
+  // XYZ are the initial position in the volume. W varies the drop's size and speed.
+  return Float32Array.from({ length: MAX_DROPS * 4 }, () => Math.random());
+}
 
 export function Rain({
-  intensity,
-  precipitation,
+  rate,
   windSpeed = 0,
   windDirection = 0,
   reducedMotion = false,
   zoom = 1,
 }: {
-  intensity: number;
-  precipitation: 'none' | 'rain' | 'snow';
+  rate: number; // mm/h
   windSpeed?: number; // km/h
-  windDirection?: number; // meteorological degrees (direction the wind comes from)
+  windDirection?: number; // direction the wind comes from
   reducedMotion?: boolean;
   zoom?: number;
 }) {
-  const isSnow = precipitation === 'snow';
-  const capacity = isSnow ? 900 : 2000;
-  const speedFactor = isSnow ? 1.3 : 4;
-  const count = precipitation === 'none' ? 0 : Math.floor(capacity * intensity);
-  const meshRef = useRef<InstancedMesh>(null);
-  const dummy = useRef(new Object3D());
-  const positions = useRef<Float32Array | null>(null);
-  const velocities = useRef<Float32Array | null>(null);
-  const elapsed = useRef(0);
+  const meshRef = useRef<Mesh<InstancedBufferGeometry, ShaderMaterial>>(null);
+  const [seeds] = useState(createDropSeeds);
+  const strength = Math.log1p(1.75 * MathUtils.clamp(rate, 0, MAX_VISIBLE_RATE)) / Math.log1p(1.75 * MAX_VISIBLE_RATE);
+  const [initialUniforms] = useState(() => ({
+    rainStrength: { value: strength },
+    density: { value: 0 },
+    fallPhase: { value: 0 },
+    drawingBufferHeight: { value: 1 },
+    windOffset: { value: new Vector2() },
+    windVelocity: { value: new Vector2() },
+    tint: { value: new Color('#c7d4df') },
+  }));
 
-  useLayoutEffect(() => {
-    positions.current = new Float32Array(count * 3);
-    velocities.current = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-      positions.current[i * 3] = (Math.random() - 0.5) * 50;
-      positions.current[i * 3 + 1] = Math.random() * 30 - 5;
-      positions.current[i * 3 + 2] = -(Math.random() * 20 + 2);
-      velocities.current[i] = isSnow ? 0.025 + Math.random() * 0.04 : 0.2 + Math.random() * 0.3;
-    }
-  }, [count, isSnow]);
-
-  useFrame((state, delta) => {
-    if (!meshRef.current || !positions.current || !velocities.current) {
+  useFrame(({ camera, gl }, delta) => {
+    const mesh = meshRef.current;
+    if (!mesh) {
       return;
     }
-    // Preserve the original 60 fps speed, and avoid a large jump after a paused tab.
-    const step = reducedMotion ? 0 : Math.min(Math.max(delta, 0), 0.05);
-    const swayStart = elapsed.current;
-    elapsed.current += step;
-    const pos = positions.current;
-    const vel = velocities.current;
-    const wind = Number.isFinite(windSpeed) ? Math.min(Math.max(windSpeed, 0), 50) : 0;
-    const direction = Number.isFinite(windDirection) ? windDirection : 0;
-    // Keep the same falling volume in view as the sky follows the Sun.
-    // Wind still depends on the compass heading.
-    const yaw = state.camera.rotation.y;
-    meshRef.current.quaternion.copy(state.camera.quaternion);
-    meshRef.current.rotateX(-NIGHT_PITCH);
-    // Bring the whole volume towards the camera with the street. Uniform scaling
-    // preserves apparent size and velocity while buildings still hide distant flakes.
-    const scale = 1 / (zoom * (1 + 0.25 * (zoom - 1)));
-    meshRef.current.scale.setScalar(scale);
-    meshRef.current.position.set(0, 0, -5 * scale).applyQuaternion(meshRef.current.quaternion).add(state.camera.position);
-    const angle = direction * Math.PI / 180 + yaw;
-    const drift = Math.sin(angle) * wind * 0.05;
-    const driftZ = -Math.cos(angle) * wind * 0.05;
-    for (let i = 0; i < count; i++) {
-      const fallSpeed = vel[i] * 60 * speedFactor;
-      pos[i * 3 + 1] -= fallSpeed * step;
-      pos[i * 3] += drift * step;
-      pos[i * 3 + 2] += driftZ * step;
-      if (pos[i * 3 + 1] < -10) {
-        // Keep travel beyond the boundary, including any complete volume crossings.
-        const overshoot = (-10 - pos[i * 3 + 1]) % 35;
-        pos[i * 3 + 1] = 25 - overshoot;
-      }
-      if (isSnow) {
-        // Integrate sway exactly across frames and volume crossings.
-        pos[i * 3] += 0.36 / 0.8 * (
-          Math.cos(swayStart * 0.8 + i) - Math.cos(elapsed.current * 0.8 + i)
-        );
-      }
-      // Wrap horizontal movement without losing distance at the edge.
-      pos[i * 3] = ((pos[i * 3] + 25) % 50 + 50) % 50 - 25;
-      pos[i * 3 + 2] = ((pos[i * 3 + 2] + 22) % 20 + 20) % 20 - 22;
-      dummy.current.position.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
-      dummy.current.rotation.z = isSnow ? elapsed.current * 0.2 + i : Math.atan2(drift, fallSpeed);
-      dummy.current.updateMatrix();
-      meshRef.current.setMatrixAt(i, dummy.current.matrix);
+    // R3F copies uniform entries when applying the material props.
+    const uniforms = mesh.material.uniforms as typeof initialUniforms;
+    const step = getPrecipitationStep(delta, reducedMotion);
+    const currentStrength = reducedMotion ? strength : MathUtils.damp(uniforms.rainStrength.value, strength, 4, step);
+    // At this point the final faded drops would be subpixel. Stop drawing clear frames.
+    const rainStrength = strength === 0 && currentStrength < 0.002 ? 0 : currentStrength;
+    const density = MAX_DROPS * rainStrength ** 0.82;
+    uniforms.rainStrength.value = rainStrength;
+    uniforms.density.value = density;
+    mesh.geometry.instanceCount = Math.ceil(density);
+    mesh.visible = density > 0;
+    if (!mesh.visible) {
+      return;
     }
-    meshRef.current.instanceMatrix.needsUpdate = true;
+
+    placePrecipitation(mesh, camera, zoom);
+    uniforms.drawingBufferHeight.value = Math.max(1, gl.domElement.height);
+    const wind = projectWind(windSpeed, windDirection, camera.rotation.y, 0.17);
+    uniforms.windVelocity.value.set(wind.x, wind.z);
+    const offset = uniforms.windOffset.value;
+    offset.x = MathUtils.euclideanModulo(offset.x + wind.x * step / RAIN_VOLUME.width, 1);
+    offset.y = MathUtils.euclideanModulo(offset.y + wind.z * step / RAIN_VOLUME.depth, 1);
+    // Using the height as the period makes the shader's integer traversal rates scene units/s.
+    uniforms.fallPhase.value = MathUtils.euclideanModulo(uniforms.fallPhase.value + step / RAIN_VOLUME.height, 1);
   });
 
-  if (count === 0) {
-    return null;
-  }
-
   return (
-    <instancedMesh
+    <mesh
       ref={meshRef}
-      args={[undefined, undefined, count]}
       frustumCulled={false}
+      visible={false}
     >
-      {isSnow ? <circleGeometry args={[0.045, 8]} /> : <planeGeometry args={[0.025, 0.8]} />}
-      <meshBasicMaterial
-        color={isSnow ? '#d9e7f7' : '#b6c4cf'}
+      <instancedBufferGeometry instanceCount={0}>
+        <bufferAttribute attach="attributes-position" args={[STREAK_QUAD, 3]} />
+        <bufferAttribute attach="index" args={[QUAD_INDICES, 1]} />
+        <instancedBufferAttribute attach="attributes-drop" args={[seeds, 4]} />
+      </instancedBufferGeometry>
+      <shaderMaterial
+        uniforms={initialUniforms}
+        vertexShader={rainVertexShader}
+        fragmentShader={rainFragmentShader}
         transparent
         depthWrite={false}
-        opacity={isSnow ? 0.62 : 0.38}
-        side={2}
       />
-    </instancedMesh>
+    </mesh>
   );
 }

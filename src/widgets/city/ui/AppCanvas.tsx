@@ -9,6 +9,7 @@ import {
   Rain,
   SceneBackground,
   Sky,
+  Snow,
 } from './canvas';
 import { getAtmosphere } from './canvas/atmosphere';
 import { cycleInstant, DEFAULT_DEBUG_SETTINGS, getDebugTime, getDebugWeather, getTimePresets, isWeatherDebugActive, type WeatherDebugSettings } from './canvas/debug';
@@ -110,6 +111,10 @@ export const AppCanvas = () => {
   const debugActive = process.env.NODE_ENV === 'development' && isWeatherDebugActive(debug);
   const fallbackTop = blendColor(timeVisuals.zenithColor, timeVisuals.cloudTint, visuals.skyMute);
   const fallbackHorizon = blendColor(timeVisuals.horizonColor, timeVisuals.cloudTint, visuals.skyMute);
+  const isSnowing = visuals.precipitation === 'snow';
+  const fallbackStyle = (reducedMotion !== null && {
+    background: `linear-gradient(${fallbackTop}, ${fallbackHorizon})`,
+  }) || undefined;
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -171,9 +176,7 @@ export const AppCanvas = () => {
       <div
         className="pointer-events-none fixed inset-0 -z-10"
         aria-hidden="true"
-        style={reducedMotion === null
-          ? undefined
-          : { background: `linear-gradient(${fallbackTop}, ${fallbackHorizon})` }}
+        style={fallbackStyle}
       >
         {reducedMotion !== null && (
           <WeatherCanvas>
@@ -197,17 +200,27 @@ export const AppCanvas = () => {
               snowSource={snowSource}
               snowOverride={debug.snowCover}
               sunlightAt={sunlightAt}
-              onSeconds={WeatherDebugPanel ? handleClock : undefined}
-              onSnowPercent={WeatherDebugPanel ? setSnowPercent : undefined}
+              onSeconds={(WeatherDebugPanel || undefined) && handleClock}
+              onSnowPercent={(WeatherDebugPanel || undefined) && setSnowPercent}
             />
-            <Rain
-              intensity={visuals.rainIntensity}
-              precipitation={visuals.precipitation}
-              windSpeed={weather?.windSpeed}
-              windDirection={weather?.windDirection}
-              reducedMotion={reducedMotion}
-              zoom={view.zoom}
-            />
+            {isSnowing && (
+              <Snow
+                intensity={visuals.rainIntensity}
+                windSpeed={weather?.windSpeed}
+                windDirection={weather?.windDirection}
+                reducedMotion={reducedMotion}
+                zoom={view.zoom}
+              />
+            )}
+            {!isSnowing && (
+              <Rain
+                rate={visuals.rainRate}
+                windSpeed={weather?.windSpeed}
+                windDirection={weather?.windDirection}
+                reducedMotion={reducedMotion}
+                zoom={view.zoom}
+              />
+            )}
             <Lightning active={!reducedMotion && weather?.condition === 'thunderstorm'} />
           </WeatherCanvas>
         )}

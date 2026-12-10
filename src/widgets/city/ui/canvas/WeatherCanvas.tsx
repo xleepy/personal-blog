@@ -1,11 +1,14 @@
 import { createRoot, extend } from '@react-three/fiber';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  CircleGeometry, Color, Fog, Group, InstancedMesh, Mesh, MeshBasicMaterial,
-  PlaneGeometry, ShaderMaterial, SphereGeometry, WebGLRenderer,
+  BufferAttribute, CircleGeometry, Color, Fog, Group, InstancedBufferAttribute, InstancedBufferGeometry,
+  InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, WebGLRenderer,
 } from 'three';
 
-extend({ CircleGeometry, Color, Fog, Group, InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry });
+extend({
+  BufferAttribute, CircleGeometry, Color, Fog, Group, InstancedBufferAttribute, InstancedBufferGeometry,
+  InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry,
+});
 
 const CONTEXT_ATTRIBUTES = {
   alpha: true,
