@@ -32,9 +32,9 @@ export function createMetropolisGeometry() {
   buildStreetBlocks(layers);
 
   buildPark(body, lights, snow);
-  buildRoadNetwork(body, lights, snow);
+  const asphalt = buildRoadNetwork(body, lights, snow);
   buildSnowdrifts(snow);
   const snowSurface = snow.build();
   setSnowCoordinates(snowSurface);
-  return { body: body.build(), lights: lights.build(), snow: snowSurface, windows: layers.windows.build() };
+  return { body: body.build(), asphalt, lights: lights.build(), snow: snowSurface, windows: layers.windows.build() };
 }

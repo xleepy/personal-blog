@@ -101,6 +101,73 @@ test('settled snow slows cars and walkers even after snowfall stops', () => {
   assert.ok(speed(dry) > speed(half) && speed(half) > speed(deep));
 });
 
+test('asphalt holds rainwater after rain stops and dries on the city clock', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const { advanceRoadWetness } = load('metropolis/roadWetness.ts');
+  function step(previous, rainRate, options = {}) {
+    return advanceStreetSimulation(previous, {
+      delta: 0.1, daylight: 0, grip: 1, parkActivity: 1, solarHour: 22, raining: rainRate > 0, reducedMotion: false,
+      roadWeather: { source: 'Prague', rainRate }, ...options,
+    });
+  }
+  const initial = createStreetSimulation();
+  assert.equal(step(initial, null).roadWetness, null);
+  const dry = step(initial, 0);
+  assert.equal(dry.roadWetness.amount, 0);
+  const wet = step(initial, 8);
+  assert.ok(wet.roadWetness.amount > step(initial, 2).roadWetness.amount);
+  const gettingWet = step(dry, 8);
+  assert.ok(gettingWet.roadWetness.amount > 0 && gettingWet.roadWetness.amount < wet.roadWetness.amount);
+
+  const stopped = step(wet, 0, { delta: 0 });
+  assert.equal(stopped.roadWetness.amount, wet.roadWetness.amount);
+  assert.equal(step(stopped, 0, { speed: 0 }).roadWetness.amount, stopped.roadWetness.amount);
+  assert.equal(step(stopped, null).roadWetness.amount, stopped.roadWetness.amount);
+  const drying = step(stopped, 0);
+  assert.ok(drying.roadWetness.amount > 0 && drying.roadWetness.amount < stopped.roadWetness.amount);
+  assert.equal(step(stopped, 0, { delta: 15 }).roadWetness.amount, drying.roadWetness.amount);
+  assert.ok(step(stopped, 0, { speed: 8 }).roadWetness.amount < drying.roadWetness.amount);
+  assert.equal(step(stopped, 0, { reducedMotion: true }).roadWetness.amount, 0);
+  assert.equal(step(stopped, 0, { roadWeather: { source: 'Oslo', rainRate: 0 } }).roadWetness.amount, 0);
+  const dried = advanceRoadWetness(drying.roadWetness, { source: 'Prague', rainRate: 0 }, {
+    seconds: 36, reducedMotion: false,
+  });
+  assert.equal(dried.amount, 0);
+});
+
+test('lamp reflection anchors are over asphalt and stay constant within each triangle', (t) => {
+  const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
+  const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const body = new MeshBuilder();
+  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const pavement = body.build();
+  const material = new THREE.MeshBasicMaterial();
+  t.after(() => {
+    asphalt.dispose(); pavement.dispose(); material.dispose();
+  });
+  const mesh = new THREE.Mesh(asphalt, material);
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+  const lamps = asphalt.getAttribute('lampReflection');
+  assert.equal(pavement.hasAttribute('lampReflection'), false);
+  assert.equal(lamps.count, asphalt.getAttribute('position').count);
+  const anchors = new Map();
+  function lamp(vertex) {
+    return [lamps.getX(vertex), lamps.getY(vertex), lamps.getZ(vertex), lamps.getW(vertex)];
+  }
+  for (let vertex = 0; vertex < lamps.count; vertex += 3) {
+    const [x, z, acrossX, acrossZ] = lamp(vertex);
+    assert.deepEqual(lamp(vertex + 1), lamp(vertex));
+    assert.deepEqual(lamp(vertex + 2), lamp(vertex));
+    assert.ok(Math.abs(Math.hypot(acrossX, acrossZ) - 1) < 1e-6);
+    anchors.set(`${x},${z}`, [x, z]);
+  }
+  assert.ok(anchors.size > 10);
+  for (const [x, z] of anchors.values()) {
+    ray.ray.origin.set(x, 0.5, z);
+    assert.ok(ray.intersectObject(mesh).length > 0, 'every lamp reflection stays on the road');
+  }
+});
+
 test('snow patches cover the requested fraction and use stable coordinates across shared edges', (t) => {
   const { createSnowMask, setSnowCoordinates } = load('metropolis/snowSurface.ts');
   const mask = createSnowMask();
@@ -133,7 +200,7 @@ test('apartment windows follow their resident and other rooms follow the solar h
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const city = createMetropolisGeometry();
   t.after(() => {
-    for (const mesh of [city.body, city.lights, city.snow, city.windows.geometry]) {
+    for (const mesh of [city.body, city.asphalt, city.lights, city.snow, city.windows.geometry]) {
       mesh.dispose();
     }
   });
@@ -323,12 +390,17 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   t.after(() => windows.geometry.dispose());
   const state = { camera: new THREE.PerspectiveCamera(), size: { width: 1280, height: 720 } };
   let frame;
+  let drawnSurfaces;
   const conditions = {
     onSeconds: (_, reading) => {
       frame = reading.frame;
     },
     windows, seed: 0, steps: 0, weekend: false, solarHour: 12, localDay: 0, localHour: 12, speed: 1, raining: true,
-    snow: { source: 'Prague', initial: 0, changePerSecond: 0, override: null }, drawSnow: () => {},
+    snow: { source: 'Prague', initial: 0, changePerSecond: 0, override: null },
+    roadWeather: { source: 'Prague', rainRate: 8 },
+    drawSurfaces: (surfaces) => {
+      drawnSurfaces = surfaces;
+    },
     tint: new THREE.Color('white'), headlamps: 0, grip: 1, outfit: 'raincoat', daylight: 1, parkActivity: 1, reducedMotion: false,
   };
   const scene = StreetActivity(conditions);
@@ -351,6 +423,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     return mesh;
   });
   step(state, 1 / 24);
+  assert.equal(drawnSurfaces, frame, 'the clock supplies road and snow values to the painter');
   const { CITY_VEHICLE_COUNT } = load('metropolis/traffic.ts');
   const pedestrians = frame.sidewalkWalkers.length + frame.parkWalkers.length
     + frame.sideStreetWalkers.length + frame.walkingResidents.length;

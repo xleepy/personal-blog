@@ -1,5 +1,5 @@
-import { Color } from 'three';
-import type { MeshBuilder, Point } from './meshBuilder';
+import { Color, Float32BufferAttribute, type BufferGeometry } from 'three';
+import { MeshBuilder, type Point } from './meshBuilder';
 import {
   JUNCTION_LEFT, JUNCTION_RIGHT, JUNCTION_X, SIDE_STREET_HALF_WIDTH, SIDE_STREET_OUTER_EDGE,
   cityDelivery, cityStreet, isNearSideStreet, parkStreet, type SideStreet,
@@ -18,12 +18,38 @@ const PARK_PAVING = new Color('#baa996');
 const CURB = new Color('#cac1ae');
 const CURB_HEIGHT = SIDEWALK_Y - STREET_Y;
 const LAMP_POST = new Color('#4e616e');
-const LAMP_LIGHT = new Color('#ffd292');
+export const STREET_LAMP_LIGHT = new Color('#ffd292');
 const STOP_BLUE = new Color('#387388');
 const STOP_SIGN = new Color('#dbeaf2');
 const STOP_MARKING = new Color('#bda96a');
 
 type Pavement = { near: number; far: number; height: number; color: Color };
+type RoadReflection = { x: number; z: number; acrossX: number; acrossZ: number };
+
+function assignRoadReflections(road: BufferGeometry, reflections: readonly RoadReflection[]) {
+  const { position } = road.attributes;
+  const lampData = new Float32Array(position.count * 4);
+  // Every triangle uses the same lamp at all three vertices. The reflection falls
+  // to zero well before the halfway point between streetlights.
+  for (let vertex = 0; vertex < position.count; vertex += 3) {
+    const x = (position.getX(vertex) + position.getX(vertex + 1) + position.getX(vertex + 2)) / 3;
+    const z = (position.getZ(vertex) + position.getZ(vertex + 1) + position.getZ(vertex + 2)) / 3;
+    let nearest = reflections[0];
+    let nearestDistance = Infinity;
+    for (const reflection of reflections) {
+      const distance = (x - reflection.x) ** 2 + (z - reflection.z) ** 2;
+      if (distance < nearestDistance) {
+        nearest = reflection;
+        nearestDistance = distance;
+      }
+    }
+    const attributes = [nearest.x, nearest.z, nearest.acrossX, nearest.acrossZ];
+    for (let corner = 0; corner < 3; corner++) {
+      lampData.set(attributes, (vertex + corner) * 4);
+    }
+  }
+  road.setAttribute('lampReflection', new Float32BufferAttribute(lampData, 4));
+}
 
 function boulevardSection(body: MeshBuilder, from: number, to: number, { near, far, height, color }: Pavement) {
   const leftDepth = streetDepth(from);
@@ -41,10 +67,10 @@ function boulevardStrip(body: MeshBuilder, from: number, to: number, pavement: P
 function buildStreetLamp(body: MeshBuilder, lights: MeshBuilder, x: number, z: number, ground = STREET_Y) {
   body.box(x, ground, z, 0.045, 0.79, 0.045, LAMP_POST);
   body.box(x, ground + 0.77, z + 0.07, 0.10, 0.044, 0.18, LAMP_POST);
-  lights.box(x, ground + 0.765, z + 0.11, 0.078, 0.032, 0.12, LAMP_LIGHT);
+  lights.box(x, ground + 0.765, z + 0.11, 0.078, 0.032, 0.12, STREET_LAMP_LIGHT);
 }
 
-function buildBoulevard(body: MeshBuilder, lights: MeshBuilder) {
+function buildBoulevard(body: MeshBuilder, lights: MeshBuilder, road: MeshBuilder, reflections: RoadReflection[]) {
   const asphalt = { near: STREET_HALF_WIDTH, far: -STREET_HALF_WIDTH, height: STREET_Y, color: ASPHALT };
   const walkways = [
     { near: SIDEWALK_OUTSIDE, far: STREET_HALF_WIDTH, height: SIDEWALK_Y, color: SIDEWALK },
@@ -52,10 +78,10 @@ function buildBoulevard(body: MeshBuilder, lights: MeshBuilder) {
     { near: PARK_APRON_OUTSIDE, far: SIDEWALK_OUTSIDE, height: SIDEWALK_Y, color: PARK_PAVING },
   ];
 
-  boulevardStrip(body, -68, JUNCTION_LEFT, asphalt);
+  boulevardStrip(road, -68, JUNCTION_LEFT, asphalt);
   // One quad gives both branch mouths the same curb edge as the boulevard.
-  boulevardSection(body, JUNCTION_LEFT, JUNCTION_RIGHT, asphalt);
-  boulevardStrip(body, JUNCTION_RIGHT, 51, asphalt);
+  boulevardSection(road, JUNCTION_LEFT, JUNCTION_RIGHT, asphalt);
+  boulevardStrip(road, JUNCTION_RIGHT, 51, asphalt);
   for (const walkway of walkways) {
     boulevardStrip(body, -68, JUNCTION_LEFT, walkway);
     boulevardStrip(body, JUNCTION_RIGHT, 51, walkway);
@@ -87,6 +113,7 @@ function buildBoulevard(body: MeshBuilder, lights: MeshBuilder) {
     const z = streetDepth(x) - SIDEWALK_OFFSET - 1.05;
     if (!isNearSideStreet(x, z, 0.13)) {
       buildStreetLamp(body, lights, x, z);
+      reflections.push({ x, z: streetDepth(x) - 0.43, acrossX: 0, acrossZ: 1 });
     }
   }
 }
@@ -116,8 +143,8 @@ function sideStreetStrip(body: MeshBuilder, street: SideStreet, { from, left, ri
   }
 }
 
-function buildSideStreet(body: MeshBuilder, street: SideStreet) {
-  sideStreetStrip(body, street,
+function buildSideStreet(body: MeshBuilder, road: MeshBuilder, street: SideStreet) {
+  sideStreetStrip(road, street,
     { from: 0, left: SIDE_STREET_HALF_WIDTH, right: -SIDE_STREET_HALF_WIDTH, rise: 0, color: ASPHALT });
   sideStreetStrip(body, street, {
     from: street.sidewalkStart, left: SIDE_STREET_OUTER_EDGE, right: SIDE_STREET_HALF_WIDTH, rise: CURB_HEIGHT, color: SIDEWALK,
@@ -150,7 +177,7 @@ function buildShelter(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder)
   }
   body.box(x, roof, z, 1.25, 0.043, 0.49, LAMP_POST);
   body.box(x, roof + 0.009, z + 0.246, 1.21, 0.024, 0.006, trim);
-  lights.box(x, roof - 0.016, z + 0.22, 0.97, 0.016, 0.024, LAMP_LIGHT);
+  lights.box(x, roof - 0.016, z + 0.22, 0.97, 0.016, 0.024, STREET_LAMP_LIGHT);
   snow.box(x, roof + 0.043, z, 1.24, 0.035, 0.48, new Color('#e1eaf0'));
 
   const timetableX = x - 0.48;
@@ -194,13 +221,22 @@ function buildLoadingBay(body: MeshBuilder) {
 }
 
 export function buildRoadNetwork(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
-  buildBoulevard(body, lights);
-  buildSideStreet(body, parkStreet);
-  buildSideStreet(body, cityStreet);
+  const road = new MeshBuilder();
+  const reflections: RoadReflection[] = [];
+  buildBoulevard(body, lights, road, reflections);
+  buildSideStreet(body, road, parkStreet);
+  buildSideStreet(body, road, cityStreet);
   buildBusStop(body, lights, snow);
   buildLoadingBay(body);
   for (const distance of [2.4, 5.2, 8]) {
     const { x, z, height } = cityStreet.roadPoseAt(distance, SIDE_STREET_OUTER_EDGE + 0.2);
     buildStreetLamp(body, lights, x, z, height);
+    // Put the reflection on the asphalt by the lamp, beyond the raised pavement.
+    const pool = cityStreet.roadPoseAt(distance, SIDE_STREET_HALF_WIDTH * 0.56);
+    const acrossLength = Math.hypot(pool.x - x, pool.z - z);
+    reflections.push({ x: pool.x, z: pool.z, acrossX: (pool.x - x) / acrossLength, acrossZ: (pool.z - z) / acrossLength });
   }
+  const asphalt = road.build();
+  assignRoadReflections(asphalt, reflections);
+  return asphalt;
 }

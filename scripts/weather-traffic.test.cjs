@@ -115,17 +115,17 @@ test('both mouths meet the boulevard flush and the zebra lies between sidewalks'
   const { JUNCTION_X, SIDE_STREET_HALF_WIDTH, boulevardWalkingHeight } = load('metropolis/sideStreet.ts');
   const { SIDEWALK_Y, STREET_HALF_WIDTH, STREET_Y, streetDepth } = load('metropolis/street.ts');
   const body = new MeshBuilder();
-  buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
   const geometry = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {
-    geometry.dispose(); material.dispose();
+    geometry.dispose(); asphalt.dispose(); material.dispose();
   });
-  const mesh = new THREE.Mesh(geometry, material);
+  const road = [geometry, asphalt].map((layer) => new THREE.Mesh(layer, material));
   const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
   const heightAt = (x, outward) => {
     ray.ray.origin.set(x, 0.3, streetDepth(x) + outward);
-    return ray.intersectObject(mesh)[0]?.point.y;
+    return ray.intersectObjects(road)[0]?.point.y;
   };
   const expectHeight = (x, outward, height) => {
     assert.ok(Math.abs(heightAt(x, outward) - height) < 1e-5, 'the rendered surface has the expected height');

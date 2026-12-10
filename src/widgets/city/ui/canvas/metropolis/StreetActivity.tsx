@@ -16,6 +16,7 @@ import { occupiedApartments, preparingApartments } from './residents';
 import { RESIDENT_COUNT } from './buildings';
 import type { WindowLayer } from './windows';
 import type { SnowConditions } from './snow';
+import type { RoadWeather } from './roadWetness';
 import { BICYCLE_PARTS } from './bicycleModel';
 import { BUS_PARTS, CAR_PARTS, CARGO_PARTS, drawDeliveryCargo, drawVehicle } from './vehicleModels';
 
@@ -67,7 +68,8 @@ type StreetProps = {
   onSeconds?: StreetObserver;
   sunlightAt?: SunlightAt;
   snow: SnowConditions;
-  drawSnow: (cover: number) => void;
+  roadWeather: RoadWeather;
+  drawSurfaces: (frame: Pick<StreetSimulation, 'snowCover' | 'roadWetness'>) => void;
   windows: ReturnType<WindowLayer['build']>;
   solarHour: number;
   localDay: number;
@@ -86,7 +88,7 @@ type StreetProps = {
 export function StreetActivity(props: StreetProps) {
   const {
     seed, steps, onSeconds, sunlightAt, weekend, windows, solarHour, localDay, localHour, tint, headlamps, grip, outfit,
-    raining, daylight, parkActivity, reducedMotion, speed, snow, drawSnow,
+    raining, daylight, parkActivity, reducedMotion, speed, snow, roadWeather, drawSurfaces,
   } = props;
   const pausedFrame = useRef<{ props: StreetProps; width?: number; height?: number } | null>(null);
   const actors = useRef<InstancedMesh>(null);
@@ -129,7 +131,7 @@ export function StreetActivity(props: StreetProps) {
     let frame = simulation.current ?? createStreetSimulation(seed ?? Math.floor(Math.random() * 1_000_000), {
       daylight, parkActivity, raining, localHour, weekend,
     });
-    const conditions = { grip, daylight, parkActivity, solarHour, localDay, localHour, weekend, sunlightAt, snow, raining };
+    const conditions = { grip, daylight, parkActivity, solarHour, localDay, localHour, weekend, sunlightAt, snow, roadWeather, raining };
     frame = advanceStreetSimulation(frame, { ...conditions, delta, speed, reducedMotion });
     while (consumedSteps.current < steps) {
       frame = advanceStreetSimulation(frame, { ...conditions, delta: 0.1, speed: 1, reducedMotion: false });
@@ -141,7 +143,7 @@ export function StreetActivity(props: StreetProps) {
     const sampled = Math.floor((elapsed + 1e-9) / interval) * interval;
     const display = Number((paused ? elapsed : sampled).toFixed(3));
     onSeconds?.(elapsed, { seconds: display, frame, mesh, camera: state.camera });
-    drawSnow(frame.snowCover ?? 0);
+    drawSurfaces(frame);
     const occupied = occupiedApartments(frame.residents, frame.trafficSeconds, localHour, weekend);
     const preparing = preparingApartments(frame.residents, frame.trafficSeconds);
     windows.update({ hour: solarHour, seconds: frame.trafficSeconds, occupied, preparing, weekend, darkness: 1 - daylight, tint });

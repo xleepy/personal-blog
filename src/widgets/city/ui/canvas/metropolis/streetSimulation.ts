@@ -6,6 +6,7 @@ import { PARK_WALKERS } from './parkRoutes';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
 import { advanceSnow, type SnowConditions } from './snow';
+import { advanceRoadWetness, type RoadWeather, type RoadWetness } from './roadWetness';
 import { commuting } from './routines';
 import { walkRoundTrip, streetDepth, streetSignal, type Signal } from './street';
 import { advanceCityTraffic, createCityTraffic, findBus, getSidewalkCrossings, applyPassengerVisit, type LaneTraffic } from './traffic';
@@ -21,6 +22,7 @@ export type StreetSimulation = {
   umbrellaOpen: number;
   snowCover: number | null;
   snowSource: string | null;
+  roadWetness: RoadWetness | null;
   trafficSeconds: number;
   walkingSeconds: number;
   traffic: readonly LaneTraffic[];
@@ -47,6 +49,7 @@ export function createStreetSimulation(seed = 0, {
     umbrellaOpen: raining ? 1 : 0,
     snowCover: null,
     snowSource: null,
+    roadWetness: null,
     trafficSeconds: INITIAL_TRAFFIC_SECONDS,
     walkingSeconds: 0,
     traffic: createCityTraffic(),
@@ -68,6 +71,7 @@ type StreetConditions = {
   reducedMotion: boolean;
   speed?: number;
   snow?: SnowConditions;
+  roadWeather?: RoadWeather;
   grip: number;
   daylight: number;
   parkActivity: number;
@@ -95,7 +99,11 @@ export function advanceStreetSimulation(previous: StreetSimulation, frame: Stree
     const conditions = sunlight ? { ...frame, ...sunlight } : frame;
     current = advanceStreetStep(current, 1 / TICKS_PER_SECOND, conditions);
   }
-  return { ...current, fraction };
+  const roadWetness = advanceRoadWetness(previous.roadWetness, frame.roadWeather, {
+    seconds: steps / TICKS_PER_SECOND,
+    reducedMotion: frame.reducedMotion,
+  });
+  return { ...current, fraction, roadWetness };
 }
 
 // Change attendance at route stops, without interrupting an ongoing walk.
@@ -200,7 +208,8 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
   }
   const parkWalkerCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
   return {
-    raining, umbrellaOpen, snowCover, snowSource, trafficSeconds, walkingSeconds, traffic, sidewalkWalkers,
+    raining, umbrellaOpen, snowCover, snowSource, roadWetness: previous.roadWetness,
+    trafficSeconds, walkingSeconds, traffic, sidewalkWalkers,
     parkWalkers: activeWalks(PARK_WALKERS, previous.parkWalkers, parkWalkerCount, !previous.initialized,
       (walk) => step > 0 && walkRoundTrip(walk, walkingSeconds).stride === 0),
     sideStreetWalkers,

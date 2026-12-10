@@ -403,17 +403,17 @@ test('side-street walkers stay on the rendered pavement at turns and stops', (t)
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
   const { WALK_RAMP } = load('metropolis/street.ts');
   const body = new MeshBuilder();
-  buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
   const geometry = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {
-    geometry.dispose(); material.dispose();
+    geometry.dispose(); asphalt.dispose(); material.dispose();
   });
-  const mesh = new THREE.Mesh(geometry, material);
+  const pavement = [geometry, asphalt].map((layer) => new THREE.Mesh(layer, material));
   const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 0.4);
   function checkSurface(pose) {
     ray.ray.origin.set(pose.x, pose.height + 0.35, pose.z);
-    const surface = ray.intersectObject(mesh)[0]?.point.y;
+    const surface = ray.intersectObjects(pavement)[0]?.point.y;
     assert.ok(Math.abs(surface - pose.height) < 0.002, 'feet follow the raised pavement');
   }
   const localWalks = SIDE_STREET_WALKS.filter(({ route }) => route === 'sidewalk');

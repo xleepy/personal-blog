@@ -4,11 +4,13 @@ import { Color, MathUtils, type BufferGeometry, type Group, type Mesh, type Mesh
 import type { WeatherData } from '@/entities/weather';
 import type { Atmosphere } from './atmosphere';
 import { getCityAppearance } from './metropolis/appearance';
+import { createAsphaltShader } from './metropolis/asphaltMaterial';
 import { frameCity, type CityFocus } from './metropolis/framing';
 import { createMetropolisGeometry } from './metropolis/geometry';
+import { STREET_LAMP_LIGHT } from './metropolis/roadGeometry';
 import { getSnowConditions } from './metropolis/snow';
 import { createSnowMask } from './metropolis/snowSurface';
-import type { SunlightAt } from './metropolis/streetSimulation';
+import type { StreetSimulation, SunlightAt } from './metropolis/streetSimulation';
 import { StreetActivity, type StreetObserver } from './metropolis/StreetActivity';
 import { createWinterPark } from './metropolis/winterPark';
 import type { getSolarVisuals } from './solar';
@@ -24,14 +26,14 @@ function cityTint(elevation: number, haze: number) {
   return tint;
 }
 
-export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTiltRef, snowSource, snowOverride, onSnowPercent, onSeconds, sunlightAt }: {
+export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTiltRef, surfaceSource, snowOverride, onSnowPercent, onSeconds, sunlightAt }: {
   sky: Pick<ReturnType<typeof getSolarVisuals>, 'elevation' | 'solarHour' | 'calendarMonth' | 'daylight' | 'weekend' | 'latitude' | 'localDay' | 'localHour'>;
   visuals: Atmosphere;
   weather: WeatherData | null;
   reducedMotion: boolean;
   view: CityView;
   cityTiltRef: RefObject<number>;
-  snowSource: string;
+  surfaceSource: string;
   snowOverride: number | null;
   onSeconds?: StreetObserver;
   sunlightAt?: SunlightAt;
@@ -44,6 +46,7 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
   const snowman = useRef<Mesh>(null);
   const lastPercent = useRef<number | null>(null);
   const [geometry] = useState(createMetropolisGeometry);
+  const [asphalt] = useState(() => createAsphaltShader(STREET_LAMP_LIGHT));
   const [snowMask] = useState(createSnowMask);
   const [winterPark] = useState(createWinterPark);
   const { elevation, calendarMonth, latitude } = sky;
@@ -61,14 +64,16 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
   const showLights = lamps > 0.04;
   const showHolidayLights = holidaySeason && showLights;
   const snow = getSnowConditions({
-    source: snowSource, winter, temperature: weather?.temperature, precipitation: visuals.precipitation,
+    source: surfaceSource, winter, temperature: weather?.temperature, precipitation: visuals.precipitation,
     intensity: visuals.rainIntensity, override: snowOverride,
   });
 
-  function drawSnow(cover: number) {
+  function drawSurfaces({ snowCover, roadWetness }: Pick<StreetSimulation, 'snowCover' | 'roadWetness'>) {
+    asphalt.update({ amount: roadWetness?.amount ?? 0, lampIntensity: showLights ? lights.r : 0 });
     if (!snowLayer.current || !snowman.current) {
       return;
     }
+    const cover = snowCover ?? 0;
     snowLayer.current.visible = cover > 0;
     snowLayer.current.material.alphaTest = Math.max(0.001, 1 - cover);
     snowman.current.visible = holidaySeason && cover >= 0.5;
@@ -86,6 +91,7 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
 
   useEffect(() => () => {
     geometry.body.dispose();
+    geometry.asphalt.dispose();
     geometry.lights.dispose();
     geometry.windows.geometry.dispose();
     geometry.snow.dispose();
@@ -114,6 +120,14 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
       <group ref={district}>
         <mesh geometry={geometry.body}>
           <meshBasicMaterial vertexColors color={tint} toneMapped={false} />
+        </mesh>
+        <mesh geometry={geometry.asphalt} name="city-asphalt">
+          <meshBasicMaterial
+            vertexColors
+            color={tint}
+            toneMapped={false}
+            onBeforeCompile={asphalt.compile}
+          />
         </mesh>
         <mesh name="city-windows" geometry={geometry.windows.geometry}>
           <meshBasicMaterial vertexColors toneMapped={false} />
@@ -160,7 +174,8 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
           reducedMotion={reducedMotion}
           speed={view.speed}
           snow={snow}
-          drawSnow={drawSnow}
+          roadWeather={{ source: surfaceSource, rainRate: weather && visuals.rainRate }}
+          drawSurfaces={drawSurfaces}
         />
       </group>
     </group>

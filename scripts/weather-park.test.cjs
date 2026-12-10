@@ -15,9 +15,9 @@ test('park planting and the shelter leave seated residents and the bus queue vis
   const lights = new MeshBuilder();
   const snow = new MeshBuilder();
   buildPark(body, lights, snow);
-  buildRoadNetwork(body, lights, snow);
+  const asphalt = buildRoadNetwork(body, lights, snow);
   const material = new THREE.MeshBasicMaterial();
-  const scenery = [body, snow].map((layer) => new THREE.Mesh(layer.build(), material));
+  const scenery = [body.build(), snow.build(), asphalt].map((layer) => new THREE.Mesh(layer, material));
   t.after(() => {
     for (const mesh of scenery) {
       mesh.geometry.dispose();

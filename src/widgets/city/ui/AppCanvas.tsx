@@ -104,9 +104,9 @@ export const AppCanvas = () => {
   }, [cycle, latitude, longitude, offset]);
   const view = process.env.NODE_ENV === 'development' ? debug.city : DEFAULT_DEBUG_SETTINGS.city;
   // A new forecast location or an explicit reset starts a fresh estimate.
-  // Ordinary refreshes and changes to the preview keep the accumulated snow.
+  // Ordinary refreshes and changes to the preview keep snow cover and road wetness.
   const forecastSite = liveWeather ? `${liveWeather.latitude},${liveWeather.longitude}` : 'pending';
-  const snowSource = `${forecastSite}/${debug.weatherReset}`;
+  const surfaceSource = `${forecastSite}/${debug.weatherReset}`;
   const { period, timeVisuals } = sky;
   const debugActive = process.env.NODE_ENV === 'development' && isWeatherDebugActive(debug);
   const fallbackTop = blendColor(timeVisuals.zenithColor, timeVisuals.cloudTint, visuals.skyMute);
@@ -197,7 +197,7 @@ export const AppCanvas = () => {
               reducedMotion={reducedMotion}
               view={view}
               cityTiltRef={cityTiltRef}
-              snowSource={snowSource}
+              surfaceSource={surfaceSource}
               snowOverride={debug.snowCover}
               sunlightAt={sunlightAt}
               onSeconds={(WeatherDebugPanel || undefined) && handleClock}
