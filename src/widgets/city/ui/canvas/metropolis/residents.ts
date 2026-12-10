@@ -263,7 +263,7 @@ function crossingLimit(person: Resident, direction: 'out' | 'back', people: read
       limit = Math.min(limit, path.gate - ahead - 0.55);
     }
   }
-  if (limit <= path.gate || person.distance + conditions.delta * CROSSING_PACE <= path.gate) {
+  if (limit <= path.gate || person.distance < path.gate) {
     return limit;
   }
 
@@ -279,18 +279,23 @@ function crossingLimit(person: Resident, direction: 'out' | 'back', people: read
 }
 
 function walkHomeRoute(person: Resident, direction: 'out' | 'back', people: readonly Resident[], conditions: Conditions) {
-  const path = homeRoutes(person.id)[direction];
+  const { gate, clear, length } = homeRoutes(person.id)[direction];
   const limit = crossingLimit(person, direction, people, conditions);
-  // People already on the zebra finish at a steady pace even when the weather changes.
-  const next = walk(person, limit, CROSSING_PACE, conditions.delta);
-  if (next.distance < path.length) {
+  const crossing = person.distance >= gate && person.distance < clear;
+  if (crossing) {
+    // Keep the pace reserved by the red-light check until the resident reaches the far sidewalk.
+    return walk(person, Math.min(limit, clear), CROSSING_PACE, conditions.delta);
+  }
+  const pavementEnd = person.distance < gate ? gate : length;
+  const next = walk(person, Math.min(limit, pavementEnd), walkingPace(person, conditions), conditions.delta);
+  if (next.distance < length) {
     return next;
   }
   return direction === 'back' ? homeStay(next, conditions) : chooseDestination(next, people, conditions);
 }
 
 function walkingPace(person: Resident, conditions: Conditions) {
-  return (0.73 + preference(conditions.seed, person.id, 0, 'pace') * 0.34) * conditions.walkingRate;
+  return (0.66 + preference(conditions.seed, person.id, 0, 'pace') * 0.21) * conditions.walkingRate;
 }
 
 // Leave space at the fork for people waiting to cross back to their homes.
@@ -380,7 +385,7 @@ function approachStop(person: Resident, arrival: number | null, people: readonly
   const walkSeconds = (target - person.distance) / pace;
   const canCatchBus = eta < 12 && walkSeconds + 2 >= eta && walkSeconds < eta + 8;
   const hurrying = bus.visit.phase === 'stopped' || canCatchBus;
-  const speed = hurrying ? pace * 1.55 : pace;
+  const speed = hurrying ? pace * 1.2 : pace;
   const entry = STOP_ROUTE.sidewalkEntry;
   if (person.distance <= entry && person.distance + speed * delta > entry
     && !sidewalkClear(STOP_ROUTE, entry, STOP_ROUTE.curb, speed, conditions)) {

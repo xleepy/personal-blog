@@ -221,6 +221,51 @@ test('residents wait for a clear boulevard and enough red time to reach the oppo
   assert.ok(step(11, 0) > gate);
 });
 
+test('residents walk at sidewalk pace and save their faster pace for the crossing', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const { CROSSING_PACE, HOME_ROUTES, LOCAL_ROUTES, STOP_ROUTE } = load('metropolis/residentRoutes.ts');
+  const { WALKERS } = load('metropolis/street.ts');
+  const { BUS_STOP_DISTANCE } = load('metropolis/transit.ts');
+  const initial = createStreetSimulation();
+  const delta = 1 / 60;
+  const [person] = initial.residents;
+  const home = HOME_ROUTES[0].out;
+  const cafe = LOCAL_ROUTES[0].cafe;
+  const sidewalkPace = Math.max(...WALKERS.map(({ pace }) => pace));
+
+  function advance({ activity, distance, grip = 1, traffic = initial.traffic }) {
+    const frame = advanceStreetSimulation({ ...initial, traffic, residents: [{ ...person, activity, distance }] }, {
+      delta, reducedMotion: false, daylight: 1, solarHour: 12, grip, parkActivity: 1,
+    });
+    return frame.residents[0].distance;
+  }
+
+  for (const [activity, distance] of [
+    [{ kind: 'out' }, home.gate / 2],
+    [{ kind: 'out' }, (home.clear + home.length) / 2],
+    [{ kind: 'local', place: 'cafe', restUntil: null }, cafe.stopAt / 2],
+  ]) {
+    const speed = (advance({ activity, distance }) - distance) / delta;
+    assert.ok(speed > 0 && speed <= sidewalkPace);
+  }
+  assert.equal(advance({ activity: { kind: 'out' }, distance: home.gate - 0.001 }), home.gate);
+  const crossing = (home.gate + home.clear) / 2;
+  for (const grip of [1, 0.78]) {
+    const speed = (advance({ activity: { kind: 'out' }, distance: crossing, grip }) - crossing) / delta;
+    assert.ok(Math.abs(speed - CROSSING_PACE) < 1e-10);
+  }
+
+  const [lane, opposite] = initial.traffic;
+  const vehicles = lane.vehicles.map((vehicle) => vehicle.kind === 'bus' ? {
+    ...vehicle, distance: BUS_STOP_DISTANCE, speed: 0,
+    visit: { phase: 'stopped', openedAt: initial.trafficSeconds, departAt: initial.trafficSeconds + 1.1 },
+  } : vehicle);
+  const distance = STOP_ROUTE.queueDistance(0) - 0.3;
+  const stop = advance({ activity: { kind: 'stop', joinedAt: null }, distance, traffic: [{ ...lane, vehicles }, opposite] });
+  const hurriedPace = (stop - distance) / delta;
+  assert.ok(hurriedPace > 0 && hurriedPace <= sidewalkPace * 1.2);
+});
+
 test('weather changes the odds at the park entrance and the same seed replays the choice', () => {
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const { HOME_ROUTES } = load('metropolis/residentRoutes.ts');

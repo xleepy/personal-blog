@@ -9,6 +9,19 @@ const { findBus } = loadCanvas('metropolis/traffic');
 const { homeRoutes, localResidentRoute } = loadCanvas('metropolis/residents');
 const { PARK_ROUTES } = loadCanvas('metropolis/residentRoutes');
 const day = { delta: 0.1, daylight: 1, solarHour: 12, grip: 1, parkActivity: 1, raining: false, weekend: true, reducedMotion: false };
+const DEMO_STEPS = 1800;
+
+function firstMeeting(place) {
+  let frame = createStreetSimulation(42, day);
+  for (let step = 0; step < DEMO_STEPS; step++) {
+    frame = advanceStreetSimulation(frame, day);
+    const event = frame.social.active.find((item) => item.place === place);
+    if (event) {
+      return { frame, event };
+    }
+  }
+  assert.fail(`expected a meeting at ${place} during the demo`);
+}
 
 test('relationships are mutual and personal traits persist across trips and weather', () => {
   const a = createStreetSimulation(42, day);
@@ -35,7 +48,7 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
   const meetings = new Set();
   const last = new Map();
   let localMeeting = false;
-  for (let i = 0; i < 1800; i++) {
+  for (let i = 0; i < DEMO_STEPS; i++) {
     const before = frame;
     frame = advanceStreetSimulation(frame, day);
     const busy = new Set();
@@ -88,12 +101,7 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
 });
 
 test('a shared bench conversation alternates gestures, freezes on pause and ends when rain empties the bench', () => {
-  let frame = createStreetSimulation(42, day);
-  for (let i = 0; i < 108; i++) {
-    frame = advanceStreetSimulation(frame, day);
-  }
-  const event = frame.social.active.find((item) => item.place === 'bench');
-  assert.ok(event);
+  const { frame, event } = firstMeeting('bench');
   const walker = frame.walkingResidents.find(({ id }) => id === event.first);
   const gesture = (time) => gestureFor(walker, frame.walkingResidents, [event], time, false);
   assert.equal(speaker(event, event.start + 0.5), event.first);
@@ -119,12 +127,7 @@ test('accelerated and ordinary frames produce the same social history, including
 
 test('a bus approaching the stop interrupts both speakers without changing their queue positions', () => {
   const { BUS_STOP_DISTANCE } = loadCanvas('metropolis/transit');
-  let frame = createStreetSimulation(42, day);
-  for (let i = 0; i < 420; i++) {
-    frame = advanceStreetSimulation(frame, day);
-  }
-  const event = frame.social.active.find((item) => item.place === 'stop');
-  assert.ok(event);
+  const { frame, event } = firstMeeting('stop');
   const bus = findBus(frame.traffic);
   const approaching = { ...bus, distance: BUS_STOP_DISTANCE - 0.8, speed: 1, visit: { phase: 'approaching' } };
   const traffic = frame.traffic.map((lane) => ({
