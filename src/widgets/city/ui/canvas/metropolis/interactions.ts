@@ -32,6 +32,7 @@ type Context = {
   raining: boolean;
   bus: Bus;
   checkNearby: boolean;
+  pavementBusy?: readonly number[];
 };
 
 const affinity = { strangers: 0.06, acquaintances: 0.42, neighbors: 0.61, friends: 0.85 };
@@ -148,11 +149,12 @@ export function advanceInteractions(previous: SocialLife, people: readonly Resid
 
   if (checkNearby) {
     for (const [id, a] of nearby) {
-      if (availableAt[id] > time) {
+      if (availableAt[id] > time || (a.place === 'street' && context.pavementBusy?.includes(id))) {
         continue;
       }
       for (const [other, b] of nearby) {
-        if (other <= id || availableAt[other] > time || !closeEnough(a, b, 0.95)) {
+        const yielding = b.place === 'street' && context.pavementBusy?.includes(other);
+        if (other <= id || availableAt[other] > time || yielding || !closeEnough(a, b, 0.95)) {
           continue;
         }
         const event = propose(a, b, context);

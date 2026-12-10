@@ -1,7 +1,8 @@
-import { MathUtils } from 'three';
+import { CurvePath, LineCurve, MathUtils, QuadraticBezierCurve, Vector2 } from 'three';
 import { HOMES, doorway, storefrontSite } from './buildings';
 import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth, entrancePathX, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
 import { CROSSING_X, SIDEWALK_Y, STREET_Y, streetDepth } from './street';
+import { cafeFurniture } from './streetFurniture';
 import { QUEUE_CAPACITY, QUEUE_ENTRY_X, busCurb, curbPose, queuePosition } from './transit';
 
 type Point = { x: number; z: number; height: number };
@@ -67,11 +68,10 @@ export const HOME_ROUTES = HOMES.map((home) => ({
 
 export type LocalPlace = 'cafe' | 'market';
 
-const cafe = storefrontSite(3);
+const chair = cafeFurniture(storefrontSite(3)).right;
 const market = storefrontSite(4);
 const localStops = {
-  // The awning continues past the chairs, leaving a sheltered place beside the table.
-  cafe: { x: cafe.shopCenter + cafe.shopSpan * 0.37, z: cafe.front + 0.23, height: SIDEWALK_Y },
+  cafe: { ...chair, height: SIDEWALK_Y },
   market: { x: market.shopCenter - market.shopSpan * 0.25, z: market.front + 0.46, height: SIDEWALK_Y },
 };
 
@@ -81,33 +81,114 @@ function frontagePath(from: number, to: number, offset: number) {
   return [...approach, pavement(to, offset)];
 }
 
+function roundedPavementRoute(points: Point[]) {
+  const vertices = points.map(({ x, z }) => new Vector2(x, z));
+  const path = new CurvePath<Vector2>();
+  const distances = [0];
+  let distance = 0;
+  let start = vertices[0];
+  for (let index = 1; index < vertices.length - 1; index++) {
+    const vertex = vertices[index];
+    const previous = vertices[index - 1];
+    const next = vertices[index + 1];
+    const incoming = vertex.distanceTo(previous);
+    const outgoing = vertex.distanceTo(next);
+    // Keep room for a bend at either end of a shared segment.
+    const inset = Math.min(0.52, incoming / 2, outgoing / 2);
+    const enter = vertex.clone().lerp(previous, inset / incoming);
+    const leave = vertex.clone().lerp(next, inset / outgoing);
+    if (!start.equals(enter)) {
+      path.add(new LineCurve(start, enter));
+      distance += start.distanceTo(enter);
+    }
+    const bend = new QuadraticBezierCurve(enter, vertex, leave);
+    const length = bend.getLength();
+    path.add(bend);
+    distances.push(distance + length / 2);
+    distance += length;
+    start = leave;
+  }
+  path.add(new LineCurve(start, vertices[vertices.length - 1]));
+  const length = path.getLength();
+  distances.push(length);
+  return {
+    length,
+    distanceAt(index: number) {
+      return distances[index];
+    },
+    pose(distance: number) {
+      const progress = MathUtils.clamp(distance / length, 0, 1);
+      const point = path.getPoint(progress);
+      const tangent = path.getTangent(progress);
+      return { x: point.x, z: point.y, height: SIDEWALK_Y, heading: Math.atan2(-tangent.y, tangent.x) };
+    },
+  };
+}
+
+export function shortestTurn(from: number, to: number) {
+  return MathUtils.euclideanModulo(to - from + Math.PI, 2 * Math.PI) - Math.PI;
+}
+
 function localRoute(home: (typeof HOMES)[number], place: LocalPlace) {
   const door = { ...doorway(home), height: SIDEWALK_Y };
   const stop = localStops[place];
-  const approach = [door, ...frontagePath(door.x, stop.x, -2.04)];
-  const exit = [...frontagePath(stop.x, door.x, -2.22), door];
-  const path = route([...approach, stop, ...exit]);
-  const stopAt = path.distanceAt(approach.length);
+  const cafe = place === 'cafe';
+  // Enter from the pavement between the table and the chair, then back onto the seat.
+  const chairFront = { ...stop, x: stop.x - 0.17 };
+  const entranceX = cafe ? chairFront.x : stop.x;
+  const approach = [door, ...frontagePath(door.x, entranceX, -2.04)];
+  const exit = [...frontagePath(entranceX, door.x, -2.22), door];
+  const outward = roundedPavementRoute(cafe ? [...approach, chairFront, stop] : [...approach, stop]);
+  const inward = roundedPavementRoute(cafe ? [stop, chairFront, ...exit] : [stop, ...exit]);
+  const stopAt = outward.length;
+  const arrivalHeading = cafe ? Math.PI : outward.pose(stopAt).heading;
+  const departureHeading = inward.pose(0).heading;
+  const turn = shortestTurn(arrivalHeading, departureHeading);
+  const chairTurnEnd = stopAt - 0.29;
+  const chairTurnStart = chairTurnEnd - 0.4;
+  const approachHeading = outward.pose(chairTurnStart).heading;
+  const turnToTable = shortestTurn(approachHeading, arrivalHeading);
+  const chairExitTurnEnd = 0.46;
+  const turnFromTable = shortestTurn(arrivalHeading, inward.pose(chairExitTurnEnd).heading);
+  const exitFrontage = cafe ? 2 : 1;
   const frontage = [
-    [path.distanceAt(1), path.distanceAt(approach.length - 1)],
-    [path.distanceAt(approach.length + 1), path.distanceAt(approach.length + exit.length - 1)],
+    [outward.distanceAt(1), outward.distanceAt(approach.length - 1)],
+    [stopAt + inward.distanceAt(exitFrontage), stopAt + inward.distanceAt(exitFrontage + exit.length - 2)],
   ];
+  function walkingPose(distance: number) {
+    const leaving = distance - stopAt;
+    if (leaving <= 0) {
+      const pose = outward.pose(distance);
+      if (!cafe || distance <= chairTurnStart) {
+        return pose;
+      }
+      const progress = MathUtils.smoothstep(distance, chairTurnStart, chairTurnEnd);
+      return { ...pose, heading: approachHeading + turnToTable * progress };
+    }
+    const pose = inward.pose(leaving);
+    if (cafe && leaving <= chairExitTurnEnd) {
+      const progress = MathUtils.smoothstep(leaving, 0.07, chairExitTurnEnd);
+      return { ...pose, heading: arrivalHeading + turnFromTable * progress };
+    }
+    // At the market, turn away from the stall across the first steps.
+    const progress = MathUtils.smoothstep(leaving, 0, 0.40);
+    return { ...pose, heading: pose.heading - turn * (1 - progress) };
+  }
   return {
-    length: path.length,
+    length: stopAt + inward.length,
     stopAt,
     canStopToTalk(distance: number) {
       const onFrontage = frontage.some(([from, to]) => distance > from + 0.55 && distance < to - 0.55);
-      return onFrontage && Math.abs(path.pose(distance).x - CROSSING_X) > 0.75;
+      return onFrontage && Math.abs(walkingPose(distance).x - CROSSING_X) > 0.75;
     },
     pose(distance: number) {
-      const pose = path.pose(distance);
-      const leaving = distance - stopAt;
-      // Face the shop while stopped, then turn back towards the pavement.
-      if (leaving >= 0 && leaving < 0.25) {
-        pose.heading = MathUtils.lerp(Math.PI / 2, pose.heading, MathUtils.smoothstep(leaving, 0, 0.25));
+      const pose = walkingPose(distance);
+      if (!cafe) {
+        return { ...pose, sit: 0, umbrella: 1 };
       }
-      const umbrella = place === 'cafe' ? MathUtils.smoothstep(Math.abs(leaving), 0.1, 0.53) : 1;
-      return { ...pose, umbrella };
+      const gap = Math.abs(distance - stopAt);
+      const sit = 1 - MathUtils.smoothstep(gap, 0, 0.18);
+      return { ...pose, sit, umbrella: MathUtils.smoothstep(gap, 0.1, 0.53) };
     },
   };
 }

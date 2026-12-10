@@ -4,7 +4,8 @@ import { PARK_BENCHES } from './parkRoutes';
 import { relationship } from './relationships';
 import { preference } from './choices';
 import { CROSSING_PACE, EXIT_ROUTES, HOME_ROUTES, LOCAL_ROUTES, PARK_ROUTES, RETURN_ROUTE, STOP_ROUTE, type LocalPlace } from './residentRoutes';
-import { redSecondsLeft, streetDepth, walkerPose } from './street';
+import { advanceWalkSegment, redSecondsLeft, streetDepth, walkerPose } from './street';
+import { walkingPhase } from './walkingGait';
 import type { SidewalkWalker } from './sidewalkActivity';
 import { BOARD_SECONDS, EXIT_SECONDS, alightingPose, boardingPose, type BusVisit } from './transit';
 import { busWeight, queueOrder, secondsToStop, serveStop, tiredOfWaiting } from './busStop';
@@ -104,8 +105,10 @@ export function residentPose({ id, activity, distance, phase, stride }: Resident
     case 'out':
     case 'back':
       return { ...homeRoutes(id)[activity.kind].pose(distance), ...step };
-    case 'local':
-      return { ...step, ...localResidentRoute(id, activity.place).pose(distance) };
+    case 'local': {
+      const pose = localResidentRoute(id, activity.place).pose(distance);
+      return { ...step, ...pose, stride: stride * (1 - pose.sit) };
+    }
     case 'park': {
       const pose = PARK_ROUTES[activity.seat].pose(distance);
       return { ...step, ...pose, stride: stride * (1 - pose.sit), umbrella: 1 - pose.sit };
@@ -211,13 +214,13 @@ function chooseDestination(person: Resident, people: readonly Resident[], condit
   return start(person, { kind: 'back' });
 }
 
+function moveAlongRoute(person: Resident, distance: number, stride: number, stepDistance = distance - person.distance): Resident {
+  return { ...person, distance, stride, phase: person.phase + walkingPhase(stepDistance) };
+}
+
 function walk(person: Resident, limit: number, speed: number, delta: number): Resident {
   const distance = Math.max(person.distance, Math.min(limit, person.distance + speed * delta));
-  const travel = distance - person.distance;
-  return {
-    ...person, distance,
-    phase: person.phase + travel * 2 * Math.PI / 0.78, stride: travel / (speed * delta),
-  };
+  return moveAlongRoute(person, distance, (distance - person.distance) / (speed * delta));
 }
 
 // Check where the passing walkers will be as the resident crosses each sidewalk lane.
@@ -342,9 +345,22 @@ function visitLocalPlace(person: Resident, activity: Extract<Activity, { kind: '
   }
   const path = localResidentRoute(person.id, activity.place);
   const approaching = person.distance < path.stopAt;
+  const from = approaching ? 0 : path.stopAt;
   const limit = approaching ? path.stopAt : path.length;
-  const next = walk(person, limit, walkingPace(person, conditions), delta);
-  if (next.distance < limit) {
+  const length = limit - from;
+  const pace = walkingPace(person, conditions);
+  const gap = Math.abs(person.distance - path.stopAt);
+  const cafePace = MathUtils.lerp(0.52, 1, MathUtils.smoothstep(gap, 0.23, 0.65));
+  const paceScale = activity.place === 'cafe' ? cafePace : 1;
+  const leg = advanceWalkSegment({ distance: person.distance - from, length, pace: pace * paceScale, delta });
+  const finished = leg.distance >= length;
+  const distance = finished ? limit : from + leg.distance;
+  // By the chair the visitor turns and steps back, so drive the feet along the body's facing axis.
+  const before = path.pose(person.distance);
+  const after = path.pose(distance);
+  const stepDistance = (after.x - before.x) * Math.cos(after.heading) - (after.z - before.z) * Math.sin(after.heading);
+  const next = moveAlongRoute(person, distance, leg.speed / pace, stepDistance);
+  if (!finished) {
     if (activity.restUntil !== null) {
       return { ...next, activity: { ...activity, restUntil: null } };
     }

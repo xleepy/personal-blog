@@ -3,6 +3,7 @@ import { COURTYARD_BLOCKS, STREET_BLOCKS, TOWERS, storefrontSite } from './build
 import type { MeshBuilder } from './meshBuilder';
 import { buildTree, foliage } from './planting';
 import { SIDEWALK_Y, streetDepth } from './street';
+import { buildCafeFurniture, cafeFurniture } from './streetFurniture';
 import type { WindowLayer } from './windows';
 
 type Layers = { body: MeshBuilder; snow: MeshBuilder; lights: MeshBuilder; windows: WindowLayer };
@@ -146,17 +147,6 @@ function roof(layers: Layers, site: Site, roofFront: number, top: number, slab: 
   }
 }
 
-function cafeTable(body: MeshBuilder, x: number, z: number) {
-  body.box(x, SIDEWALK_Y, z, 0.045, 0.22, 0.045, FRAME);
-  body.box(x, SIDEWALK_Y + 0.22, z, 0.34, 0.03, 0.30, WOOD);
-  for (const side of [-1, 1]) {
-    const seat = x + side * 0.27;
-    body.box(seat, SIDEWALK_Y, z, 0.06, 0.14, 0.12, FRAME);
-    body.box(seat, SIDEWALK_Y + 0.14, z, 0.16, 0.025, 0.16, WOOD);
-    body.box(seat + side * 0.08, SIDEWALK_Y + 0.14, z, 0.025, 0.18, 0.16, WOOD);
-  }
-}
-
 function storefront(layers: Layers, site: ShopSite) {
   const { body, lights, snow } = layers;
   const { x, z, width, depth, front, shop, door, left, right, shopCenter: center, shopSpan: span } = site;
@@ -198,7 +188,7 @@ function storefront(layers: Layers, site: ShopSite) {
   }
   if (streetDepth(center) - front > 2.8) {
     // Leave space for the return route along the shop fronts.
-    cafeTable(body, center, front + 0.23);
+    buildCafeFurniture(body, cafeFurniture(site), WOOD, FRAME);
   }
 }
 

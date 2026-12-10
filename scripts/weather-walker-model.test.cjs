@@ -4,6 +4,7 @@ const test = require('node:test');
 const { loadCanvas } = require('./load-source.cjs');
 
 const { drawWalker, WALKER_PARTS } = loadCanvas('metropolis/walkerModel.ts');
+const { walkingPhase } = loadCanvas('metropolis/walkingGait.ts');
 
 function draw(pose, opening = 0) {
   const parts = [];
@@ -13,6 +14,30 @@ function draw(pose, opening = 0) {
   drawWalker(collect(parts), { index: 0, phase: 0, stride: 0, outfit: 'shirt', ...pose, umbrella });
   return { parts, canopies };
 }
+
+test('a sole on the ground stays in place as the walker advances', () => {
+  const pace = 0.8;
+  const plantedSteps = [0, 0];
+  let previous = [];
+  for (let frame = 0; frame < 180; frame++) {
+    const distance = pace * frame / 60;
+    const { parts } = draw({ phase: walkingPhase(distance), stride: 1 });
+    const soles = parts.filter(({ paint }) => paint === '#e4d8ba').map(({ position, size }) => ({
+      along: distance + position[0],
+      onGround: position[1] - size[1] / 2 < 0.00051,
+    }));
+    assert.equal(soles.length, 2);
+    assert.ok(soles.some(({ onGround }) => onGround), 'one foot supports the walker throughout a step');
+    for (const [side, sole] of soles.entries()) {
+      if (sole.onGround && previous[side]?.onGround) {
+        assert.ok(Math.abs(sole.along - previous[side].along) < 0.00001);
+        plantedSteps[side]++;
+      }
+    }
+    previous = soles;
+  }
+  assert.ok(plantedSteps.every((count) => count > 70), 'both feet spend successive frames on the ground');
+});
 
 test('seasonal layers preserve the auburn walker, tote and signature scarf / umbrella colour', () => {
   const summer = draw({}).parts;
@@ -45,6 +70,29 @@ test('walking, sitting and waving through weather transitions stay inside the sh
       }
     }
   }
+});
+
+test('a forward spacing adjustment keeps a planted sole in place', () => {
+  const { createResidents, residentPose } = loadCanvas('metropolis/residents.ts');
+  const { placeResidents } = loadCanvas('metropolis/pedestrianSpacing.ts');
+  const { walkingFoot, walkingPhase } = loadCanvas('metropolis/walkingGait.ts');
+  const [resident] = createResidents(0, 5, 1, 1, 12, false);
+  const person = {
+    ...resident, distance: 2, phase: walkingPhase(0.10), stride: 1,
+    activity: { kind: 'local', place: 'cafe', restUntil: null },
+  };
+  const before = residentPose(person);
+  const cos = Math.cos(before.heading);
+  const sin = Math.sin(before.heading);
+  const passing = [{ x: before.x - 0.21 * cos, z: before.z + 0.21 * sin }];
+  const [{ pose, offset }] = placeResidents([person], passing, [], 1 / 60);
+  const travel = offset.x * cos - offset.z * sin;
+  const footBefore = walkingFoot(before.phase, 1);
+  const footAfter = walkingFoot(pose.phase, 1);
+  assert.ok(travel > 0.05, 'passing pedestrians shift the visible body forward');
+  assert.equal(footBefore.lift, 0);
+  assert.equal(footAfter.lift, 0);
+  assert.ok(Math.abs(travel + footAfter.along - footBefore.along) < 1e-8);
 });
 
 test('ground contacts follow seated feet and the rising road on both side streets', () => {

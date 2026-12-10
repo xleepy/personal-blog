@@ -52,10 +52,12 @@ test('home routes reach the facade and occupied rooms remain visible behind balc
   assert.equal(HOME_ROUTES.length, HOMES.length);
 });
 
-test('local visits keep clear of the furniture and the cafe stop is under its awning', (t) => {
+test('local visits keep to the pavement and the cafe chair supports the visitor under its awning', (t) => {
   const { createMetropolisGeometry } = load('metropolis/geometry.ts');
   const { LOCAL_ROUTES } = load('metropolis/residentRoutes.ts');
-  const { streetDepth, SIDEWALK_OUTSIDE } = load('metropolis/street.ts');
+  const { streetDepth, SIDEWALK_OUTSIDE, SIDEWALK_Y } = load('metropolis/street.ts');
+  const { storefrontSite } = load('metropolis/buildings.ts');
+  const { cafeFurniture } = load('metropolis/streetFurniture.ts');
   const city = createMetropolisGeometry();
   const material = new THREE.MeshBasicMaterial();
   const walls = new THREE.Mesh(city.body, material);
@@ -66,23 +68,54 @@ test('local visits keep clear of the furniture and the cafe stop is under its aw
     }
   });
 
+  const furniture = cafeFurniture(storefrontSite(3));
   for (const routes of LOCAL_ROUTES) {
     for (const path of Object.values(routes)) {
       for (let distance = 0; distance <= path.length; distance += 0.1) {
         const { x, z } = path.pose(distance);
         assert.ok(z < streetDepth(x) - SIDEWALK_OUTSIDE);
       }
-      const { x, z } = path.pose(path.stopAt);
-      for (const offset of [-0.10, 0, 0.10]) {
-        const ray = new THREE.Raycaster(new THREE.Vector3(x + offset, 0.54, z), new THREE.Vector3(0, -1, 0), 0, 0.45);
-        assert.equal(ray.intersectObject(walls).length, 0);
-      }
+    }
+    const chair = routes.cafe.pose(routes.cafe.stopAt);
+    assert.equal(chair.x, furniture.right.x);
+    assert.equal(chair.z, furniture.right.z);
+    const cushion = new THREE.Raycaster(new THREE.Vector3(chair.x, 0.54, chair.z), new THREE.Vector3(0, -1, 0), 0, 0.45);
+    const [groundContact] = cushion.intersectObject(walls);
+    assert.ok(groundContact && Math.abs(groundContact.point.y - (SIDEWALK_Y + 0.138)) < 1e-6);
+    const market = routes.market.pose(routes.market.stopAt);
+    for (const offset of [-0.10, 0, 0.10]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(market.x + offset, 0.54, market.z), new THREE.Vector3(0, -1, 0), 0, 0.45);
+      assert.equal(ray.intersectObject(walls).length, 0);
     }
   }
   const { cafe } = LOCAL_ROUTES[0];
   const spot = cafe.pose(cafe.stopAt);
   const awning = new THREE.Raycaster(new THREE.Vector3(spot.x, 0.82, spot.z), new THREE.Vector3(0, -1, 0), 0, 0.15);
   assert.ok(awning.intersectObject(walls).length > 0);
+});
+
+test('local routes turn gradually and stop facing the table or market stall', () => {
+  const { LOCAL_ROUTES } = load('metropolis/residentRoutes.ts');
+  for (const routes of LOCAL_ROUTES) {
+    for (const [place, path] of Object.entries(routes)) {
+      // Sample at the longest distance covered in one tick at ordinary walking pace.
+      const ticks = Math.ceil(path.length / 0.016);
+      const step = path.length / ticks;
+      let previous = path.pose(0);
+      for (let tick = 1; tick <= ticks; tick++) {
+        const pose = path.pose(step * tick);
+        const angle = pose.heading - previous.heading;
+        const turn = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
+        assert.ok(turn < Math.PI / 15, 'a walker turns less than twelve degrees per tick');
+        assert.ok(Math.hypot(pose.x - previous.x, pose.z - previous.z) <= step * 1.001);
+        previous = pose;
+      }
+      const stop = path.pose(path.stopAt);
+      const seating = place === 'cafe';
+      assert.equal(stop.sit, Number(seating));
+      assert.ok(Math.abs(stop.heading - (seating ? Math.PI : Math.PI / 2)) < 0.001);
+    }
+  }
 });
 
 test('the second row has independent evening lights and snow above its apartments', (t) => {

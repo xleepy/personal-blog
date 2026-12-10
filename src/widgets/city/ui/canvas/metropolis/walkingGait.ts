@@ -1,0 +1,22 @@
+import { MathUtils } from 'three';
+
+const CYCLE_DISTANCE = 0.78;
+
+export function walkingPhase(distance: number) {
+  return distance * 2 * Math.PI / CYCLE_DISTANCE;
+}
+
+export function walkingFoot(phase: number, side: -1 | 1) {
+  const offset = side === 1 ? 0 : 0.5;
+  const cycle = MathUtils.euclideanModulo(phase / (2 * Math.PI) + offset, 1);
+  // Subtract the body travel while the sole is down.
+  const along = (0.25 - cycle) * CYCLE_DISTANCE;
+  if (cycle < 0.5) {
+    return { along, lift: 0 };
+  }
+  const swing = 2 * (cycle - 0.5);
+  // Ease the foot's world motion at lift-off and touchdown.
+  const advance = CYCLE_DISTANCE * MathUtils.smoothstep(swing, 0, 1);
+  const arch = 4 * swing * (1 - swing);
+  return { along: along + advance, lift: 0.045 * arch * arch };
+}

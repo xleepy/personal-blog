@@ -47,7 +47,7 @@ function describeActivity({ activity, purpose }: Resident) {
     return 'сидит на скамейке';
   }
   if (activity.kind === 'local' && activity.restUntil !== null) {
-    return activity.place === 'cafe' ? 'у кафе' : 'у магазина';
+    return activity.place === 'cafe' ? 'сидит за столиком' : 'у магазина';
   }
   if (activity.kind === 'out' && purpose === 'work') {
     return 'вышел на работу';

@@ -1,6 +1,7 @@
 import { CubicBezierCurve3, Vector3 } from 'three';
 import { JUNCTION_RIGHT, SIDE_STREET_HALF_WIDTH, SIDE_STREET_WALK_WIDTH, cityStreet, parkStreet, type SideStreet } from './sideStreet';
 import { SIDEWALK_Y, STREET_Y, WALK_RAMP, streetDepth, streetHeading, walkRoundTrip, walkSegment, type Direction } from './street';
+import { walkingPhase } from './walkingGait';
 
 type WalkTiming = {
   pace: number;
@@ -71,7 +72,7 @@ export function sideStreetWalkerPose(walk: SideStreetWalk, time: number) {
     const duration = throughLength / walk.pace + WALK_RAMP;
     const elapsed = (time + walk.offset) % (duration + walk.rest);
     const { distance, speed } = walkSegment(throughLength, walk.pace, Math.min(elapsed, duration));
-    return { ...throughPose(distance), stride: speed / walk.pace, phase: distance * 2 * Math.PI / 0.78 };
+    return { ...throughPose(distance), stride: speed / walk.pace, phase: walkingPhase(distance) };
   }
   const { position, turnAngle, stride, phase } = walkRoundTrip(walk, time);
   const pose = sidewalkPose(walk.street, position, walk.side);

@@ -1,6 +1,31 @@
 import { Color } from 'three';
 import type { MeshBuilder, Point } from './meshBuilder';
-import type { Direction } from './street';
+import { SIDEWALK_Y, type Direction } from './street';
+
+export function cafeFurniture({ shopCenter, front }: { shopCenter: number; front: number }) {
+  const z = front + 0.23;
+  return {
+    table: { x: shopCenter, z },
+    left: { x: shopCenter - 0.49, z },
+    right: { x: shopCenter + 0.49, z },
+  };
+}
+
+export function buildCafeFurniture(body: MeshBuilder, { table, left, right }: ReturnType<typeof cafeFurniture>, timber: Color, metal: Color) {
+  body.box(table.x, SIDEWALK_Y, table.z, 0.045, 0.22, 0.045, metal);
+  body.box(table.x, SIDEWALK_Y + 0.22, table.z, 0.34, 0.03, 0.30, timber);
+  for (const chair of [left, right]) {
+    const side = Math.sign(chair.x - table.x);
+    // Keep the front of the chair clear for a visitor stepping backwards into it.
+    for (const legX of [-0.014, 0.06]) {
+      for (const legZ of [-0.066, 0.066]) {
+        body.box(chair.x + side * legX, SIDEWALK_Y, chair.z + legZ, 0.024, 0.112, 0.024, metal);
+      }
+    }
+    body.box(chair.x, SIDEWALK_Y + 0.112, chair.z, 0.16, 0.026, 0.16, timber);
+    body.box(chair.x + side * 0.08, SIDEWALK_Y + 0.112, chair.z, 0.025, 0.20, 0.16, timber);
+  }
+}
 
 export function buildBench(body: MeshBuilder, { position: [x, ground, z], backDirection, seat, supports, snow }: {
   position: Point;

@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { advanceInteractions, stoppedToTalk, type SocialLife } from './interactions';
+import { advancePavementYields, type PavementYield } from './pavementYield';
 import { placeResidents, type WalkingResident } from './pedestrianSpacing';
 import { PARK_WALKERS } from './parkRoutes';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
@@ -32,6 +33,7 @@ export type StreetSimulation = {
   residents: readonly Resident[];
   social: SocialLife;
   walkingResidents: readonly WalkingResident[];
+  pavementYields: readonly PavementYield[];
   signal: Signal;
 };
 
@@ -54,6 +56,7 @@ export function createStreetSimulation(seed = 0, {
     social: { active: [], recent: [], availableAt: {} },
     residents: createResidents(seed, INITIAL_TRAFFIC_SECONDS, daylight, parkActivity, localHour, weekend),
     walkingResidents: [],
+    pavementYields: [],
     signal: streetSignal(INITIAL_TRAFFIC_SECONDS),
   };
 }
@@ -154,7 +157,7 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     parkActivity,
   });
   const { seed } = previous;
-  let { traffic, residents, social } = previous;
+  let { traffic, residents, social, pavementYields } = previous;
   let movedBus;
   if (step > 0) {
     // Walkers predict from the start of the tick. Boarding uses the doors after movement.
@@ -168,7 +171,11 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     traffic = advanceCityTraffic(traffic, { signal, delta: step, time: trafficSeconds, grip, daylight, crossingBusy, seed, density, bicycleAllowed });
     movedBus = findBus(traffic);
     const chatting = stoppedToTalk(previous.social.active, trafficSeconds);
-    const { people, visit } = advanceResidents(residents, context, movedBus.visit, chatting);
+    pavementYields = advancePavementYields({
+      previous: pavementYields, people: residents, walking: previous.walkingResidents, chatting, time: trafficSeconds,
+    });
+    const waiting = pavementYields.map(({ waiter }) => waiter);
+    const { people, visit } = advanceResidents(residents, context, movedBus.visit, [...chatting, ...waiting]);
     residents = people;
     traffic = applyPassengerVisit(traffic, movedBus, visit);
   }
@@ -183,10 +190,11 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
       passing.push(sideStreetWalkerPose(walk, walkingSeconds));
     }
   }
-  const walkingResidents = placeResidents(residents, passing, previous.walkingResidents, step);
+  const walkingResidents = placeResidents(residents, passing, previous.walkingResidents, step, { plans: pavementYields, time: trafficSeconds });
   if (movedBus) {
     social = advanceInteractions(social, residents, walkingResidents, {
       seed, time: trafficSeconds, solarHour, weekend, parkActivity, raining, bus: movedBus,
+      pavementBusy: pavementYields.flatMap(({ passer, waiter }) => [passer, waiter]),
       checkNearby: Math.floor(trafficSeconds * 2) !== Math.floor(previous.trafficSeconds * 2),
     });
   }
@@ -196,6 +204,6 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     parkWalkers: activeWalks(PARK_WALKERS, previous.parkWalkers, parkWalkerCount, !previous.initialized,
       (walk) => step > 0 && walkRoundTrip(walk, walkingSeconds).stride === 0),
     sideStreetWalkers,
-    fraction: previous.fraction, initialized: true, seed, residents, walkingResidents, social, signal,
+    fraction: previous.fraction, initialized: true, seed, residents, walkingResidents, pavementYields, social, signal,
   };
 }

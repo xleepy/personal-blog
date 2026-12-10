@@ -154,6 +154,7 @@ test('residents reserve the cafe and market, visit on the city side and return h
         continue;
       }
       assert.equal(pose.stride, 0);
+      assert.equal(pose.sit, Number(activity.place === 'cafe'));
       assert.equal(pose.umbrella, Number(activity.place === 'market'));
       if (!rested.has(activity.place)) {
         const paused = advanceStreetSimulation(frame, { ...settings, delta: 30, reducedMotion: true });
@@ -165,6 +166,67 @@ test('residents reserve the cafe and market, visit on the city side and return h
   }
   assert.deepEqual(rested, new Set(['cafe', 'market']));
   assert.deepEqual(completed, rested);
+});
+
+test('a cafe visitor slows down, sits, and stands up before leaving', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const { localResidentRoute } = load('metropolis/residents.ts');
+  const delta = 1 / 60;
+  const settings = { delta, reducedMotion: false, grip: 1, daylight: 1, solarHour: 12, parkActivity: 1 };
+  const initial = createStreetSimulation(0, settings);
+  const [resident] = initial.residents;
+  const route = localResidentRoute(resident.id, 'cafe');
+  const approaching = {
+    ...resident, purpose: 'cafe', distance: route.stopAt - 0.6,
+    activity: { kind: 'local', place: 'cafe', restUntil: null },
+  };
+  let frame = { ...initial, residents: [approaching] };
+  const approachSpeeds = [];
+  const approachPoses = [];
+  let backedIntoChair = false;
+  for (let tick = 0; tick < 120; tick++) {
+    const before = frame.residents[0];
+    frame = advanceStreetSimulation(frame, settings);
+    const person = frame.residents[0];
+    approachSpeeds.push((person.distance - before.distance) / delta);
+    const { sit } = frame.walkingResidents[0].pose;
+    approachPoses.push(sit);
+    backedIntoChair ||= sit > 0 && sit < 1 && person.distance > before.distance && person.phase < before.phase;
+    if (person.activity.restUntil !== null) {
+      break;
+    }
+  }
+  const [atRest] = frame.residents;
+  assert.equal(atRest.distance, route.stopAt);
+  assert.equal(atRest.stride, 0);
+  assert.equal(approachPoses.at(-1), 1);
+  assert.ok(approachPoses.some((sit) => sit > 0.35 && sit < 0.65));
+  assert.ok(backedIntoChair, 'foot timing follows the backward step onto the chair');
+  assert.ok(atRest.activity.restUntil > frame.trafficSeconds);
+  const finalApproach = approachSpeeds.slice(-16);
+  assert.ok(finalApproach[0] > 0.12 && finalApproach.at(-1) < 0.06);
+  assert.ok(finalApproach.slice(1).every((pace, i) => pace < finalApproach[i]));
+
+  const departureSpeeds = [];
+  const departurePoses = [];
+  for (let tick = 0; tick < 60 * 20; tick++) {
+    const before = frame.residents[0];
+    frame = advanceStreetSimulation(frame, settings);
+    const travel = frame.residents[0].distance - before.distance;
+    if (travel > 0) {
+      departureSpeeds.push(travel / delta);
+      departurePoses.push(frame.walkingResidents[0].pose.sit);
+      if (departurePoses.at(-1) === 0) {
+        break;
+      }
+    }
+  }
+  const firstSteps = departureSpeeds.slice(0, 16);
+  assert.equal(firstSteps.length, 16);
+  assert.ok(firstSteps[0] < 0.06 && firstSteps.at(-1) > 0.12);
+  assert.ok(firstSteps.slice(1).every((pace, i) => pace > firstSteps[i]));
+  assert.ok(departurePoses.some((sit) => sit > 0.35 && sit < 0.65));
+  assert.equal(departurePoses.at(-1), 0);
 });
 
 test('workers leave once in the morning and a night shift retains its date after midnight', () => {

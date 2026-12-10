@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { walkingPhase } from './walkingGait';
 
 export const STREET_END = 42;
 export const LANE_OFFSET = 0.57;
@@ -85,6 +86,30 @@ export function walkSegment(length: number, pace: number, seconds: number) {
   return { distance: pace * (seconds - WALK_RAMP / 2), speed: pace };
 }
 
+export function advanceWalkSegment({ distance, length, pace, delta }: {
+  distance: number;
+  length: number;
+  pace: number;
+  delta: number;
+}) {
+  if (distance >= length) {
+    return { distance: length, speed: 0 };
+  }
+  const cruise = Math.min(pace, length / WALK_RAMP);
+  const duration = length / cruise + WALK_RAMP;
+  const rampDistance = cruise * WALK_RAMP / 2;
+  const remaining = length - distance;
+  // Recover the clock from progress so the same ramp works after a pause or weather change.
+  let elapsed = distance / cruise + WALK_RAMP / 2;
+  if (distance < rampDistance) {
+    elapsed = Math.sqrt(2 * WALK_RAMP * distance / cruise);
+  }
+  if (remaining < rampDistance) {
+    elapsed = duration - Math.sqrt(2 * WALK_RAMP * remaining / cruise);
+  }
+  return walkSegment(length, cruise, Math.min(duration, elapsed + delta));
+}
+
 export function walkRoundTrip({ start, end, pace, rest, offset }: {
   start: number;
   end: number;
@@ -105,7 +130,7 @@ export function walkRoundTrip({ start, end, pace, rest, offset }: {
     position: returning ? end - movement.distance : start + movement.distance,
     turnAngle: Math.PI * (Number(returning) + turn),
     stride: movement.speed / pace,
-    phase: (movement.distance + completedDistance) * 2 * Math.PI / 0.78,
+    phase: walkingPhase(movement.distance + completedDistance),
   };
 }
 
@@ -127,6 +152,6 @@ export function walkerPose(walker: Walker, time: number) {
   return {
     x: (distance - STREET_END) * walker.direction,
     stride: speed / walker.pace,
-    phase: distance * 2 * Math.PI / 0.78,
+    phase: walkingPhase(distance),
   };
 }

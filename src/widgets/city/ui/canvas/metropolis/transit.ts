@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { SIDEWALK_Y, STREET_END, WALK_RAMP, boulevardVehiclePose, streetDepth, streetHeading, walkSegment } from './street';
+import { walkingPhase } from './walkingGait';
 
 export const BUS_HALF_LENGTH = 1.25;
 export const BUS_WIDTH = 0.66;
@@ -39,7 +40,7 @@ function planWalk(length: number, preferredPace: number): Walk {
 
 function sampleWalk(walk: Walk, elapsed: number) {
   const { distance, speed } = walkSegment(walk.length, walk.pace, elapsed);
-  return { distance, stride: speed / walk.pace, phase: distance * 2 * Math.PI / 0.78 };
+  return { distance, stride: speed / walk.pace, phase: walkingPhase(distance) };
 }
 
 export function curbPose(x: number) {
@@ -99,7 +100,7 @@ export function alightingPose(elapsed: number) {
 
 function doorwayPose(elapsed: number, exiting: boolean) {
   const { distance, stride, phase } = sampleWalk(doorwayWalk, elapsed);
-  const exitPhase = (doorwayWalk.length - distance) * 2 * Math.PI / 0.78;
+  const exitPhase = walkingPhase(doorwayWalk.length - distance);
   const heading = exiting ? doorHeading - Math.PI : doorHeading;
   const across = curbAcross - distance;
   // The leading foot reaches the edge before the center of the passenger.

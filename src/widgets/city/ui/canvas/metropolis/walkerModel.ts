@@ -2,6 +2,7 @@ import { MathUtils } from 'three';
 import type { AddPart, Position } from './actorPainter';
 import type { Outfit } from './appearance';
 import type { gestureFor } from './gestures';
+import { walkingFoot } from './walkingGait';
 
 // The same person keeps their silhouette and colours as the weather changes.
 const LOOKS = [
@@ -136,9 +137,9 @@ export function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrel
   const winter = outfit === 'coat';
   const padding = short ? 0 : 0.016;
   const width = look.width + padding;
-  const swing = Math.sin(phase) * stride;
-  const bounce = (1 - Math.cos(phase * 2)) * 0.009 * stride;
-  const hips = MathUtils.lerp(0.25 * look.height + bounce, 0.156, sit);
+  const swing = Math.cos(phase) * 0.72 * stride;
+  const bounce = (1 - Math.cos(phase * 2)) * 0.006;
+  const hips = MathUtils.lerp(0.25 * look.height + (bounce - 0.02) * stride, 0.156, sit);
   const shoulder = hips + 0.12 * look.height;
   const coatLength = short ? 0 : 0.044 * (1 - sit);
   const hem = hips - coatLength;
@@ -162,9 +163,10 @@ export function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrel
   const waveOnLeft = umbrella || (gesture && Math.cos(gesture.heading) < 0);
   const gesturingSide = waveOnLeft ? -1 : 1;
   const gestureLift = gesture?.lift ?? 0;
-  for (const side of [-1, 1]) {
-    const lift = Math.max(0, Math.cos(phase) * side) * 0.045 * stride;
-    const foot: Position = [MathUtils.lerp(swing * side * 0.108 + 0.014, 0.17, sit), 0.028 + lift, side * 0.035];
+  for (const side of [-1, 1] as const) {
+    const placement = walkingFoot(phase, side);
+    const lift = placement.lift * stride * (1 - sit);
+    const foot: Position = [MathUtils.lerp(placement.along * stride + 0.014, 0.17, sit), 0.028 + lift, side * 0.035];
     const knee: Position = [MathUtils.lerp(foot[0] * 0.54 + 0.024 + lift * 0.35, 0.13, sit),
       MathUtils.lerp((hips + foot[1]) * 0.50, hips, sit), foot[2]];
     limb(part, [0, hips, foot[2]], knee, 0.048, wardrobe.trousers);
