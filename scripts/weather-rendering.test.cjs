@@ -135,6 +135,38 @@ test('asphalt holds rainwater after rain stops and dries on the city clock', () 
   assert.equal(dried.amount, 0);
 });
 
+test('puddle impacts stop with the rain and existing ripples finish before the road dries', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const { puddleImpactAges } = load('metropolis/roadPuddles.ts');
+  function step(previous, rainRate, options = {}) {
+    return advanceStreetSimulation(previous, {
+      delta: 0.1, daylight: 0, grip: 1, parkActivity: 1, solarHour: 22, raining: rainRate > 0, reducedMotion: false,
+      roadWeather: { source: 'Prague', rainRate }, ...options,
+    });
+  }
+  const initial = createStreetSimulation();
+  const rain = step(initial, 8);
+  assert.ok(rain.puddleRain.density > step(initial, 2).puddleRain.density);
+  assert.equal(puddleImpactAges(rain.puddleRain, rain.trafficSeconds).youngest, 0);
+  const paused = step(rain, 0, { speed: 0 });
+  assert.equal(paused.puddleRain.end, rain.trafficSeconds);
+  assert.equal(paused.trafficSeconds, rain.trafficSeconds);
+  const stopped = step(rain, 0);
+  const { youngest, oldest } = puddleImpactAges(stopped.puddleRain, stopped.trafficSeconds);
+  assert.ok(youngest > 0 && oldest > youngest, 'only impacts from before the rain ended remain eligible');
+  let drying = stopped;
+  for (let frame = 0; frame < 9; frame++) {
+    drying = step(drying, 0);
+  }
+  assert.equal(drying.puddleRain, null);
+  assert.ok(drying.roadWetness.amount > 0.85, 'puddles outlast the rings');
+  const calm = step(initial, 8, { reducedMotion: true });
+  assert.equal(calm.puddleRain, null);
+  assert.ok(calm.roadWetness.amount > 0.9);
+  const moved = step(rain, 0, { roadWeather: { source: 'Oslo', rainRate: 0 } });
+  assert.equal(moved.puddleRain, null);
+});
+
 test('lamp reflection anchors are over asphalt and stay constant within each triangle', (t) => {
   const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
@@ -165,6 +197,42 @@ test('lamp reflection anchors are over asphalt and stay constant within each tri
   for (const [x, z] of anchors.values()) {
     ray.ray.origin.set(x, 0.5, z);
     assert.ok(ray.intersectObject(mesh).length > 0, 'every lamp reflection stays on the road');
+  }
+});
+
+test('puddles stay inside the asphalt and keep the same patch across triangles', (t) => {
+  const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
+  const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const body = new MeshBuilder();
+  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const pavement = body.build();
+  const material = new THREE.MeshBasicMaterial();
+  t.after(() => {
+    asphalt.dispose(); pavement.dispose(); material.dispose();
+  });
+  const mesh = new THREE.Mesh(asphalt, material);
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+  const patches = asphalt.getAttribute('puddlePatch');
+  assert.equal(pavement.hasAttribute('puddlePatch'), false);
+  assert.equal(patches.count, asphalt.getAttribute('position').count);
+  const layout = new Map();
+  function patch(vertex) {
+    return [patches.getX(vertex), patches.getY(vertex), patches.getZ(vertex), patches.getW(vertex)];
+  }
+  for (let vertex = 0; vertex < patches.count; vertex += 3) {
+    const [x, z, width, depth] = patch(vertex);
+    assert.deepEqual(patch(vertex + 1), patch(vertex));
+    assert.deepEqual(patch(vertex + 2), patch(vertex));
+    layout.set(`${x},${z}`, [x, z, width, depth]);
+  }
+  assert.ok(layout.size > 10);
+  for (const [x, z, width, depth] of layout.values()) {
+    for (const [dx, dz] of [[0, 0], [width * 0.8, 0], [-width * 0.8, 0], [0, depth * 0.8], [0, -depth * 0.8]]) {
+      ray.ray.origin.set(x + dx, 0.5, z + dz);
+      const hit = ray.intersectObject(mesh)[0];
+      assert.ok(hit, 'the puddle footprint lands on asphalt');
+      assert.deepEqual(patch(hit.faceIndex * 3), [x, z, width, depth]);
+    }
   }
 });
 

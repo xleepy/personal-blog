@@ -7,6 +7,7 @@ import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
 import { advanceSnow, type SnowConditions } from './snow';
 import { advanceRoadWetness, type RoadWeather, type RoadWetness } from './roadWetness';
+import { advancePuddleRain, type PuddleRain } from './roadPuddles';
 import { commuting } from './routines';
 import { walkRoundTrip, streetDepth, streetSignal, type Signal } from './street';
 import { advanceCityTraffic, createCityTraffic, findBus, getSidewalkCrossings, applyPassengerVisit, type LaneTraffic } from './traffic';
@@ -23,6 +24,7 @@ export type StreetSimulation = {
   snowCover: number | null;
   snowSource: string | null;
   roadWetness: RoadWetness | null;
+  puddleRain: PuddleRain | null;
   trafficSeconds: number;
   walkingSeconds: number;
   traffic: readonly LaneTraffic[];
@@ -50,6 +52,7 @@ export function createStreetSimulation(seed = 0, {
     snowCover: null,
     snowSource: null,
     roadWetness: null,
+    puddleRain: null,
     trafficSeconds: INITIAL_TRAFFIC_SECONDS,
     walkingSeconds: 0,
     traffic: createCityTraffic(),
@@ -103,7 +106,12 @@ export function advanceStreetSimulation(previous: StreetSimulation, frame: Stree
     seconds: steps / TICKS_PER_SECOND,
     reducedMotion: frame.reducedMotion,
   });
-  return { ...current, fraction, roadWetness };
+  const puddleRain = advancePuddleRain(previous.puddleRain, frame.roadWeather, {
+    previousSeconds: previous.trafficSeconds,
+    seconds: current.trafficSeconds,
+    reducedMotion: frame.reducedMotion,
+  });
+  return { ...current, fraction, roadWetness, puddleRain };
 }
 
 // Change attendance at route stops, without interrupting an ongoing walk.
@@ -208,7 +216,7 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
   }
   const parkWalkerCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
   return {
-    raining, umbrellaOpen, snowCover, snowSource, roadWetness: previous.roadWetness,
+    raining, umbrellaOpen, snowCover, snowSource, roadWetness: previous.roadWetness, puddleRain: previous.puddleRain,
     trafficSeconds, walkingSeconds, traffic, sidewalkWalkers,
     parkWalkers: activeWalks(PARK_WALKERS, previous.parkWalkers, parkWalkerCount, !previous.initialized,
       (walk) => step > 0 && walkRoundTrip(walk, walkingSeconds).stride === 0),

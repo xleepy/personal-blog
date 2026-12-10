@@ -60,6 +60,7 @@ function createUmbrellaGeometry() {
 
 export type StreetReading = { seconds: number; frame: StreetSimulation; mesh: InstancedMesh; camera: Camera };
 export type StreetObserver = (elapsed: number, reading: StreetReading) => void;
+export type StreetSurfaces = Pick<StreetSimulation, 'snowCover' | 'roadWetness' | 'puddleRain' | 'trafficSeconds'>;
 
 type StreetProps = {
   seed?: number;
@@ -69,7 +70,7 @@ type StreetProps = {
   sunlightAt?: SunlightAt;
   snow: SnowConditions;
   roadWeather: RoadWeather;
-  drawSurfaces: (frame: Pick<StreetSimulation, 'snowCover' | 'roadWetness'>) => void;
+  drawSurfaces: (frame: StreetSurfaces) => void;
   windows: ReturnType<WindowLayer['build']>;
   solarHour: number;
   localDay: number;

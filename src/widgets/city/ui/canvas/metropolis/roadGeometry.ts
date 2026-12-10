@@ -24,31 +24,60 @@ const STOP_SIGN = new Color('#dbeaf2');
 const STOP_MARKING = new Color('#bda96a');
 
 type Pavement = { near: number; far: number; height: number; color: Color };
-type RoadReflection = { x: number; z: number; acrossX: number; acrossZ: number };
+type RoadAnchor = { x: number; z: number };
+type RoadReflection = RoadAnchor & { acrossX: number; acrossZ: number };
+type RoadPuddle = RoadAnchor & { halfWidth: number; halfDepth: number };
 
-function assignRoadReflections(road: BufferGeometry, reflections: readonly RoadReflection[]) {
+function assignRoadAnchors<Anchor extends RoadAnchor>(
+  road: BufferGeometry, attribute: string, anchors: readonly Anchor[], measure: (anchor: Anchor) => [number, number],
+) {
   const { position } = road.attributes;
-  const lampData = new Float32Array(position.count * 4);
-  // Every triangle uses the same lamp at all three vertices. The reflection falls
-  // to zero well before the halfway point between streetlights.
+  const data = new Float32Array(position.count * 4);
+  // All three vertices share an anchor. Puddles and lamp streaks are spaced so
+  // their edges reach zero before the triangles assigned to their neighbors.
   for (let vertex = 0; vertex < position.count; vertex += 3) {
     const x = (position.getX(vertex) + position.getX(vertex + 1) + position.getX(vertex + 2)) / 3;
     const z = (position.getZ(vertex) + position.getZ(vertex + 1) + position.getZ(vertex + 2)) / 3;
-    let nearest = reflections[0];
+    let nearest = anchors[0];
     let nearestDistance = Infinity;
-    for (const reflection of reflections) {
-      const distance = (x - reflection.x) ** 2 + (z - reflection.z) ** 2;
+    for (const anchor of anchors) {
+      const distance = (x - anchor.x) ** 2 + (z - anchor.z) ** 2;
       if (distance < nearestDistance) {
-        nearest = reflection;
+        nearest = anchor;
         nearestDistance = distance;
       }
     }
-    const attributes = [nearest.x, nearest.z, nearest.acrossX, nearest.acrossZ];
+    const attributes = [nearest.x, nearest.z, ...measure(nearest)];
     for (let corner = 0; corner < 3; corner++) {
-      lampData.set(attributes, (vertex + corner) * 4);
+      data.set(attributes, (vertex + corner) * 4);
     }
   }
-  road.setAttribute('lampReflection', new Float32BufferAttribute(lampData, 4));
+  road.setAttribute(attribute, new Float32BufferAttribute(data, 4));
+}
+
+function roadPuddles(): RoadPuddle[] {
+  // Keep the shapes along the curbs, clear of the main zebra and the junction mouth.
+  const boulevard: [x: number, offset: number, halfWidth: number, halfDepth: number][] = [
+    [-24.3, -0.55, 0.63, 0.32], [-20.8, 0.58, 0.49, 0.35], [-17.8, -0.61, 0.57, 0.31],
+    [-12.6, 0.59, 0.60, 0.34], [-9.0, -0.60, 0.71, 0.35], [-5.7, 0.56, 0.47, 0.31],
+    [-0.2, -0.56, 0.56, 0.33], [3.7, 0.60, 0.66, 0.34], [7.4, -0.57, 0.47, 0.31],
+    [10.5, 0.56, 0.59, 0.36], [14.2, -0.63, 0.69, 0.29], [18.1, 0.56, 0.53, 0.34],
+  ];
+  const puddles = boulevard.map(([x, offset, halfWidth, halfDepth]) => ({
+    x, z: streetDepth(x) + offset, halfWidth, halfDepth,
+  }));
+  const bends = [
+    { street: parkStreet, distance: 5.7, across: 0.36, halfWidth: 0.32, halfDepth: 0.68 },
+    { street: parkStreet, distance: 8.3, across: -0.32, halfWidth: 0.32, halfDepth: 0.58 },
+    { street: parkStreet, distance: 11.6, across: 0.31, halfWidth: 0.32, halfDepth: 0.62 },
+    { street: cityStreet, distance: 3.1, across: 0.32, halfWidth: 0.31, halfDepth: 0.59 },
+    { street: cityStreet, distance: 6.7, across: -0.32, halfWidth: 0.30, halfDepth: 0.50 },
+  ];
+  for (const { street, distance, across, halfWidth, halfDepth } of bends) {
+    const { x, z } = street.roadPoseAt(distance, across);
+    puddles.push({ x, z, halfWidth, halfDepth });
+  }
+  return puddles;
 }
 
 function boulevardSection(body: MeshBuilder, from: number, to: number, { near, far, height, color }: Pavement) {
@@ -237,6 +266,7 @@ export function buildRoadNetwork(body: MeshBuilder, lights: MeshBuilder, snow: M
     reflections.push({ x: pool.x, z: pool.z, acrossX: (pool.x - x) / acrossLength, acrossZ: (pool.z - z) / acrossLength });
   }
   const asphalt = road.build();
-  assignRoadReflections(asphalt, reflections);
+  assignRoadAnchors(asphalt, 'lampReflection', reflections, ({ acrossX, acrossZ }) => [acrossX, acrossZ]);
+  assignRoadAnchors(asphalt, 'puddlePatch', roadPuddles(), ({ halfWidth, halfDepth }) => [halfWidth, halfDepth]);
   return asphalt;
 }

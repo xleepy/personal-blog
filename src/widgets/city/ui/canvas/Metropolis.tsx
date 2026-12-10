@@ -10,8 +10,8 @@ import { createMetropolisGeometry } from './metropolis/geometry';
 import { STREET_LAMP_LIGHT } from './metropolis/roadGeometry';
 import { getSnowConditions } from './metropolis/snow';
 import { createSnowMask } from './metropolis/snowSurface';
-import type { StreetSimulation, SunlightAt } from './metropolis/streetSimulation';
-import { StreetActivity, type StreetObserver } from './metropolis/StreetActivity';
+import type { SunlightAt } from './metropolis/streetSimulation';
+import { StreetActivity, type StreetObserver, type StreetSurfaces } from './metropolis/StreetActivity';
 import { createWinterPark } from './metropolis/winterPark';
 import type { getSolarVisuals } from './solar';
 
@@ -68,8 +68,11 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
     intensity: visuals.rainIntensity, override: snowOverride,
   });
 
-  function drawSurfaces({ snowCover, roadWetness }: Pick<StreetSimulation, 'snowCover' | 'roadWetness'>) {
-    asphalt.update({ amount: roadWetness?.amount ?? 0, lampIntensity: showLights ? lights.r : 0 });
+  function drawSurfaces({ snowCover, roadWetness, puddleRain, trafficSeconds }: StreetSurfaces) {
+    asphalt.update({
+      amount: roadWetness?.amount ?? 0, lampIntensity: showLights ? lights.r : 0,
+      daylight: sky.daylight, rain: puddleRain, seconds: trafficSeconds,
+    });
     if (!snowLayer.current || !snowman.current) {
       return;
     }
