@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { preference } from './choices';
-import { cityStreet, parkStreet, type SideStreet } from './sideStreet';
+import { cityDelivery, cityStreet, parkStreet, type SideStreet } from './sideStreet';
 import { CROSSING_X, LONGEST_CAR_HALF_LENGTH, STREET_END, STREET_LENGTH, type Direction, type Signal } from './street';
 import { BUS_HALF_LENGTH, BUS_STOP_DISTANCE, openBusDoors, type BusVisit } from './transit';
 
@@ -17,6 +17,13 @@ const INITIAL_POSITIONS = {
   [-1]: [-28, -20, -12, -4, 8, 25],
 } as const;
 export const CITY_VEHICLE_COUNT = INITIAL_POSITIONS[1].length + INITIAL_POSITIONS[-1].length;
+const BICYCLE_SLOT_ID = CITY_VEHICLE_COUNT - 1;
+const BICYCLE_CRUISE = 1.85;
+const DELIVERY_DWELL_SECONDS = 7;
+const CAR_BODIES = [
+  'sedan', 'compact', 'wagon', 'sedan', 'sedan', 'compact',
+  'wagon', 'sedan', 'compact', 'wagon', 'van', 'sedan',
+] as const;
 
 type MovingVehicle = {
   id: number;
@@ -28,11 +35,20 @@ type MovingVehicle = {
   stopOnAmber?: boolean;
 };
 
-export type Car = MovingVehicle & { kind: 'car'; paint: number; trip: number; route: 'straight' | 'turn' | null };
+export type CarBody = typeof CAR_BODIES[number];
+type PrivateVehicle = MovingVehicle & { paint: number; trip: number; body?: CarBody };
+type CarRoute = 'straight' | 'turn' | 'delivery';
+export type Car = PrivateVehicle & { kind: 'car'; route: CarRoute | null };
+export type Bicycle = PrivateVehicle & { kind: 'bicycle'; route: null };
 export type Bus = MovingVehicle & { kind: 'bus'; visit: BusVisit };
-export type Vehicle = Car | Bus;
+export type Vehicle = Car | Bicycle | Bus;
 
-type TurningCar = { car: Car; distance: number };
+type DeliveryVisit =
+  | { phase: 'approaching' }
+  | { phase: 'unloading'; departAt: number }
+  | { phase: 'departed' };
+
+type TurningCar = { car: Car; distance: number; delivery?: DeliveryVisit };
 export type LaneTraffic = {
   street: SideStreet;
   vehicles: Vehicle[];
@@ -48,6 +64,7 @@ type TrafficFrame = {
   daylight: number;
   seed: number;
   density?: number;
+  bicycleAllowed?: boolean;
   crossingBusy: Readonly<Record<Direction, boolean>>;
 };
 
@@ -79,6 +96,7 @@ function createBoulevardVehicles(direction: Direction, laneIndex: number): Vehic
       trip: 0,
       route: null,
       paint: (index + laneIndex * 3) % 6,
+      body: CAR_BODIES[id],
     };
   });
 }
@@ -94,6 +112,14 @@ export function vehicleX({ direction, distance }: Vehicle) {
   return direction * (distance - STREET_END);
 }
 
+export function carBody(car: Car): CarBody {
+  return car.body ?? (car.paint === 2 ? 'van' : 'sedan');
+}
+
+export function signalsTurn(vehicle: Vehicle) {
+  return vehicle.kind === 'car' && (vehicle.route === 'turn' || vehicle.route === 'delivery');
+}
+
 function hasReachedSideStreetEnd(turning: TurningCar, street: SideStreet) {
   return turning.distance >= street.length - DISTANCE_EPSILON;
 }
@@ -102,7 +128,8 @@ export function getCarOnSideStreet({ street, turning }: LaneTraffic) {
   if (!turning || hasReachedSideStreetEnd(turning, street)) {
     return null;
   }
-  return { ...turning, pose: street.poseAt(turning.distance) };
+  const pose = turning.delivery ? cityDelivery.poseAt(turning.distance) : street.poseAt(turning.distance);
+  return { ...turning, pose };
 }
 
 export function getSidewalkCrossings(traffic: readonly LaneTraffic[], grip: number) {
@@ -182,6 +209,20 @@ function distanceToObstacle(vehicle: Vehicle, obstacle: number | undefined, clea
   return MathUtils.euclideanModulo(obstacle - vehicle.distance, STREET_LENGTH) - clearance;
 }
 
+function beginBoulevardLap(vehicle: Car | Bicycle, { bicycleAllowed }: TrafficFrame): Car | Bicycle {
+  if (vehicle.id === BICYCLE_SLOT_ID && bicycleAllowed) {
+    return { ...vehicle, kind: 'bicycle', route: null, speed: Math.min(vehicle.speed, BICYCLE_CRUISE) };
+  }
+  return { ...vehicle, kind: 'car', route: null };
+}
+
+function boulevardCruiseSpeed(vehicle: Vehicle) {
+  if (vehicle.kind === 'bicycle') {
+    return BICYCLE_CRUISE;
+  }
+  return signalsTurn(vehicle) ? TURN_SPEED : vehicle.cruiseSpeed;
+}
+
 function advanceBoulevardLane(
   vehicles: readonly Vehicle[],
   frame: TrafficFrame,
@@ -201,7 +242,7 @@ function advanceBoulevardLane(
     const busStopLimit = vehicle.kind === 'bus' ? distanceToBusStop(vehicle, time) : Infinity;
     const gapToJunction = distanceToObstacle(vehicle, occupiedAt, clearance);
     const room = Math.max(0, Math.min(gap, distanceToStop, busStopLimit, gapToJunction));
-    const cruise = vehicle.kind === 'car' && vehicle.route === 'turn' ? TURN_SPEED : vehicle.cruiseSpeed;
+    const cruise = boulevardCruiseSpeed(vehicle);
     const { travel, speed, needsBraking } = getCarMotion(vehicle.speed, { cruiseSpeed: cruise * grip, room, delta }, style);
     const nextDistance = vehicle.distance + travel;
     const wrapped = nextDistance >= STREET_LENGTH;
@@ -215,23 +256,38 @@ function advanceBoulevardLane(
     if (next.kind === 'bus') {
       return updateBusVisit(next, wrapped, frame);
     }
-    return wrapped ? { ...next, trip: next.trip + 1, route: null } : next;
+    return wrapped ? beginBoulevardLap({ ...next, trip: next.trip + 1 }, frame) : next;
   });
 }
 
-function advanceTurningCar(turning: TurningCar, street: SideStreet, { grip, crossingBusy, delta }: TrafficFrame): TurningCar {
-  const { car, distance } = turning;
+function advanceTurningCar(turning: TurningCar, street: SideStreet, { grip, crossingBusy, delta, time }: TrafficFrame): TurningCar {
+  const { car, distance, delivery } = turning;
   const { yieldAt, clearAt } = street.crossing;
+  if (delivery?.phase === 'unloading' && time < delivery.departAt) {
+    return turning;
+  }
   const waitingForPedestrian = crossingBusy[street.direction] && distance <= yieldAt;
-  const limit = waitingForPedestrian ? yieldAt : street.length;
+  const approachingDelivery = delivery?.phase === 'approaching';
+  const destination = approachingDelivery ? cityDelivery.stopDistance : street.length;
+  const limit = waitingForPedestrian ? yieldAt : destination;
   const room = Math.max(0, limit - distance);
   const cruise = distance < clearAt + 0.5 ? TURN_SPEED : Math.min(car.cruiseSpeed, 2.30);
   const { travel, speed, needsBraking } = getCarMotion(car.speed, { cruiseSpeed: cruise * grip, room, delta });
   const atYieldLine = waitingForPedestrian && room < 0.12;
-  return {
+  const nextDistance = distance + travel;
+  if (approachingDelivery && nextDistance >= destination - DISTANCE_EPSILON) {
+    return {
+      car: { ...car, speed: 0, braking: true },
+      distance: destination,
+      delivery: { phase: 'unloading', departAt: time + DELIVERY_DWELL_SECONDS },
+    };
+  }
+  const next = {
     car: { ...car, speed, braking: needsBraking || atYieldLine },
-    distance: distance + travel,
+    distance: nextDistance,
   };
+  const nextDelivery: DeliveryVisit | undefined = delivery?.phase === 'unloading' ? { phase: 'departed' } : delivery;
+  return nextDelivery ? { ...next, delivery: nextDelivery } : next;
 }
 
 function canReenterBoulevard(vehicles: readonly Vehicle[]) {
@@ -250,7 +306,11 @@ export function boulevardCrossingClear(traffic: readonly LaneTraffic[]) {
   }));
 }
 
-function chooseRoute(car: Car, vehicles: readonly Vehicle[], entry: number, frame: TrafficFrame) {
+function chooseRoute(car: Car, vehicles: readonly Vehicle[], entry: number, frame: TrafficFrame): CarRoute {
+  const deliveryDue = car.body === 'van' && car.direction === cityStreet.direction && car.trip % 2 === 0;
+  if (deliveryDue && frame.daylight >= 0.5) {
+    return 'delivery';
+  }
   const congestion = vehicles.filter((other) =>
     other.distance > entry && other.distance < entry + 19 && other.speed < 0.9,
   ).length;
@@ -270,15 +330,20 @@ function advanceJunctionLane(traffic: LaneTraffic, frame: TrafficFrame): LaneTra
   let { vehicles, turning } = traffic;
   if (turning && hasReachedSideStreetEnd(turning, street) && canReenterBoulevard(vehicles)) {
     const { car } = turning;
-    vehicles = [...vehicles, {
-      ...car, distance: 0, speed: 1.3 * frame.grip, braking: false, trip: car.trip + 1, route: null,
-    }];
+    const returning = beginBoulevardLap({
+      ...car, distance: 0, speed: 1.3 * frame.grip, braking: false, trip: car.trip + 1,
+    }, frame);
+    vehicles = [...vehicles, returning];
     turning = null;
   }
-  if (fleet - parked.length < desired && canReenterBoulevard(vehicles)) {
-    const car = parked.shift();
+  const bicycleCanRide = frame.bicycleAllowed && desired > 0;
+  const bicycleIndex = bicycleCanRide ? parked.findIndex(({ id }) => id === BICYCLE_SLOT_ID) : -1;
+  const shouldAdmit = fleet - parked.length < desired || bicycleIndex >= 0;
+  if (shouldAdmit && canReenterBoulevard(vehicles)) {
+    const [car] = parked.splice(Math.max(0, bicycleIndex), 1);
     if (car) {
-      vehicles = [...vehicles, { ...car, distance: 0, speed: 1.3 * frame.grip }];
+      const returning = beginBoulevardLap({ ...car, distance: 0, speed: 1.3 * frame.grip }, frame);
+      vehicles = [...vehicles, returning];
     }
   }
   if (turning) {
@@ -286,7 +351,7 @@ function advanceJunctionLane(traffic: LaneTraffic, frame: TrafficFrame): LaneTra
   }
 
   // Only one car can use the branch at a time. Commit to either route on approach.
-  let reserved = turning !== null || vehicles.some((car) => car.kind === 'car' && car.route === 'turn');
+  let reserved = turning !== null || vehicles.some(signalsTurn);
   const approaching = [...vehicles].sort((a, b) => a.distance - b.distance);
   for (let i = approaching.length - 1; i >= 0; i--) {
     const car = approaching[i];
@@ -294,26 +359,31 @@ function advanceJunctionLane(traffic: LaneTraffic, frame: TrafficFrame): LaneTra
       continue;
     }
     const route = reserved ? 'straight' : chooseRoute(car, vehicles, entry, frame);
-    if (route === 'turn') {
+    if (route !== 'straight') {
       reserved = true;
     }
     approaching[i] = { ...car, route };
   }
   const occupiesJunction = turning && turning.distance < street.crossing.boulevardClearAt;
   // Retire only at the far end of a lap, outside the visible district.
-  const nextVehicles = advanceBoulevardLane(approaching, frame, occupiesJunction ? entry : undefined).filter((car, i) => {
-    if (car.kind !== 'car' || car.distance >= approaching[i].distance || fleet - parked.length <= desired) {
+  const nextVehicles = advanceBoulevardLane(approaching, frame, occupiesJunction ? entry : undefined).filter((vehicle, i) => {
+    const reservedBicycle = vehicle.kind === 'bicycle' && bicycleCanRide;
+    const finishedLap = vehicle.distance < approaching[i].distance;
+    const excessTraffic = fleet - parked.length > desired;
+    if (vehicle.kind === 'bus' || reservedBicycle || !finishedLap || !excessTraffic) {
       return true;
     }
-    parked.push(car);
+    parked.push({ ...vehicle, kind: 'car', route: null });
     return false;
   });
-  const leaving = nextVehicles.find((car) => car.kind === 'car' && car.route === 'turn' && car.distance >= entry);
+  const leaving = nextVehicles.find((vehicle) => signalsTurn(vehicle) && vehicle.distance >= entry);
   if (leaving?.kind === 'car') {
+    const distance = leaving.distance - entry;
+    const delivery: DeliveryVisit | undefined = leaving.route === 'delivery' ? { phase: 'approaching' } : undefined;
     return {
       street, parked,
       vehicles: nextVehicles.filter(({ id }) => id !== leaving.id),
-      turning: { car: leaving, distance: leaving.distance - entry },
+      turning: delivery ? { car: leaving, distance, delivery } : { car: leaving, distance },
     };
   }
   return { street, parked, vehicles: nextVehicles, turning };

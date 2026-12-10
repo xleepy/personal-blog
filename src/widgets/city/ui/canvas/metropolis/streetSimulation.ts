@@ -35,7 +35,11 @@ export type StreetSimulation = {
   signal: Signal;
 };
 
-export function createStreetSimulation(seed = 0, { daylight = 1, parkActivity = 1, raining = false, solarHour = 12, weekend = false } = {}): StreetSimulation {
+type StreetStart = Partial<Pick<StreetConditions, 'daylight' | 'parkActivity' | 'raining' | 'solarHour' | 'localHour' | 'weekend'>>;
+
+export function createStreetSimulation(seed = 0, {
+  daylight = 1, parkActivity = 1, raining = false, solarHour = 12, localHour = solarHour, weekend = false,
+}: StreetStart = {}): StreetSimulation {
   return {
     raining,
     umbrellaOpen: raining ? 1 : 0,
@@ -48,13 +52,13 @@ export function createStreetSimulation(seed = 0, { daylight = 1, parkActivity = 
     parkWalkers: [], sideStreetWalkers: [], fraction: 0, initialized: false,
     seed,
     social: { active: [], recent: [], availableAt: {} },
-    residents: createResidents(seed, INITIAL_TRAFFIC_SECONDS, daylight, parkActivity, solarHour, weekend),
+    residents: createResidents(seed, INITIAL_TRAFFIC_SECONDS, daylight, parkActivity, localHour, weekend),
     walkingResidents: [],
     signal: streetSignal(INITIAL_TRAFFIC_SECONDS),
   };
 }
 
-export type SunlightAt = (seconds: number) => { solarHour: number; weekend: boolean; daylight: number };
+export type SunlightAt = (seconds: number) => { solarHour: number; localDay?: number; localHour?: number; weekend: boolean; daylight: number };
 
 type StreetConditions = {
   raining: boolean;
@@ -65,6 +69,8 @@ type StreetConditions = {
   daylight: number;
   parkActivity: number;
   solarHour: number;
+  localDay?: number;
+  localHour?: number;
   weekend?: boolean;
   sunlightAt?: SunlightAt;
 };
@@ -122,7 +128,7 @@ function trafficDensity(hour: number, daylight: number, weekend: boolean) {
 }
 
 function advanceStreetStep(previous: StreetSimulation, step: number, conditions: StreetConditions): StreetSimulation {
-  const { daylight, solarHour, snow, raining, weekend = false } = conditions;
+  const { daylight, solarHour, localDay, localHour, snow, raining, weekend = false } = conditions;
   const umbrellaOpen = advanceUmbrellas(previous, step, conditions);
   const snowSource = snow?.source ?? previous.snowSource;
   const priorCover = snowSource === previous.snowSource ? previous.snowCover : null;
@@ -154,10 +160,12 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     // Walkers predict from the start of the tick. Boarding uses the doors after movement.
     const bus = findBus(traffic);
     const context = {
-      seed, time: trafficSeconds, delta: step, solarHour, weekend, daylight, parkActivity, walkingRate, sidewalkWalkers, traffic, bus,
+      seed, time: trafficSeconds, delta: step, solarHour, localDay, localHour, weekend, daylight, parkActivity,
+      walkingRate, sidewalkWalkers, traffic, bus,
     };
     const density = trafficDensity(solarHour, daylight, weekend);
-    traffic = advanceCityTraffic(traffic, { signal, delta: step, time: trafficSeconds, grip, daylight, crossingBusy, seed, density });
+    const bicycleAllowed = daylight >= 0.6 && !raining && conditions.grip === 1 && snowCover === 0;
+    traffic = advanceCityTraffic(traffic, { signal, delta: step, time: trafficSeconds, grip, daylight, crossingBusy, seed, density, bicycleAllowed });
     movedBus = findBus(traffic);
     const chatting = stoppedToTalk(previous.social.active, trafficSeconds);
     const { people, visit } = advanceResidents(residents, context, movedBus.visit, chatting);

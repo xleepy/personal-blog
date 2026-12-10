@@ -11,12 +11,13 @@ import { boulevardWalkingHeight } from './sideStreet';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { CROSSING_X, STREET_Y, WALKERS, boulevardVehiclePose, streetDepth, streetHeading } from './street';
 import { advanceStreetSimulation, createStreetSimulation, INITIAL_TRAFFIC_SECONDS, type StreetSimulation, type SunlightAt } from './streetSimulation';
-import { CITY_VEHICLE_COUNT, getCarOnSideStreet, vehicleX } from './traffic';
+import { CITY_VEHICLE_COUNT, getCarOnSideStreet, signalsTurn, vehicleX } from './traffic';
 import { occupiedApartments, preparingApartments } from './residents';
 import { RESIDENT_COUNT } from './buildings';
 import type { WindowLayer } from './windows';
 import type { SnowConditions } from './snow';
-import { BUS_PARTS, CAR_PARTS, drawVehicle } from './vehicleModels';
+import { BICYCLE_PARTS } from './bicycleModel';
+import { BUS_PARTS, CAR_PARTS, CARGO_PARTS, drawDeliveryCargo, drawVehicle } from './vehicleModels';
 
 const HEADLAMP_OFF = new Color('#a4b7c1');
 const HEADLAMP_ON = new Color('#ffebbe');
@@ -26,7 +27,9 @@ const SIGNAL_BULB = {
   red: { offset: 0.045, paint: '#e66c64' },
 };
 const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + RESIDENT_COUNT;
-const MAX_PARTS = (CITY_VEHICLE_COUNT - 1) * CAR_PARTS + BUS_PARTS + MAX_PEDESTRIANS * WALKER_PARTS + 6;
+// One slot can hold a bicycle in place of a car. The bus has its own slot.
+const MAX_VEHICLE_PARTS = (CITY_VEHICLE_COUNT - 2) * CAR_PARTS + BICYCLE_PARTS + BUS_PARTS + CARGO_PARTS;
+const MAX_PARTS = MAX_VEHICLE_PARTS + MAX_PEDESTRIANS * WALKER_PARTS + 6;
 
 // The unlit material keeps the city's time-of-day tint. Shade the faces of the
 // shared box once so even small, single-colour parts have a readable silhouette.
@@ -67,6 +70,8 @@ type StreetProps = {
   drawSnow: (cover: number) => void;
   windows: ReturnType<WindowLayer['build']>;
   solarHour: number;
+  localDay: number;
+  localHour: number;
   tint: Color;
   headlamps: number;
   grip: number;
@@ -80,7 +85,7 @@ type StreetProps = {
 
 export function StreetActivity(props: StreetProps) {
   const {
-    seed, steps, onSeconds, sunlightAt, weekend, windows, solarHour, tint, headlamps, grip, outfit,
+    seed, steps, onSeconds, sunlightAt, weekend, windows, solarHour, localDay, localHour, tint, headlamps, grip, outfit,
     raining, daylight, parkActivity, reducedMotion, speed, snow, drawSnow,
   } = props;
   const pausedFrame = useRef<{ props: StreetProps; width?: number; height?: number } | null>(null);
@@ -122,9 +127,9 @@ export function StreetActivity(props: StreetProps) {
     }
     pausedFrame.current = paused ? { props, width: state?.size.width, height: state?.size.height } : null;
     let frame = simulation.current ?? createStreetSimulation(seed ?? Math.floor(Math.random() * 1_000_000), {
-      daylight, parkActivity, raining, solarHour, weekend,
+      daylight, parkActivity, raining, localHour, weekend,
     });
-    const conditions = { grip, daylight, parkActivity, solarHour, weekend, sunlightAt, snow, raining };
+    const conditions = { grip, daylight, parkActivity, solarHour, localDay, localHour, weekend, sunlightAt, snow, raining };
     frame = advanceStreetSimulation(frame, { ...conditions, delta, speed, reducedMotion });
     while (consumedSteps.current < steps) {
       frame = advanceStreetSimulation(frame, { ...conditions, delta: 0.1, speed: 1, reducedMotion: false });
@@ -137,7 +142,7 @@ export function StreetActivity(props: StreetProps) {
     const display = Number((paused ? elapsed : sampled).toFixed(3));
     onSeconds?.(elapsed, { seconds: display, frame, mesh, camera: state.camera });
     drawSnow(frame.snowCover ?? 0);
-    const occupied = occupiedApartments(frame.residents, frame.trafficSeconds, solarHour, weekend);
+    const occupied = occupiedApartments(frame.residents, frame.trafficSeconds, localHour, weekend);
     const preparing = preparingApartments(frame.residents, frame.trafficSeconds);
     windows.update({ hour: solarHour, seconds: frame.trafficSeconds, occupied, preparing, weekend, darkness: 1 - daylight, tint });
 
@@ -158,13 +163,17 @@ export function StreetActivity(props: StreetProps) {
       for (const vehicle of vehicles) {
         const pose = boulevardVehiclePose(vehicleX(vehicle), vehicle.direction);
         vehicleShadow(contacts.place(pose), vehicle);
-        drawVehicle(place(pose), vehicle, headlamps, lampPaint, blink && vehicle.kind === 'car' && vehicle.route === 'turn');
+        drawVehicle(place(pose), vehicle, headlamps, lampPaint, blink && signalsTurn(vehicle));
       }
       const sideStreetCar = getCarOnSideStreet(lane);
       if (sideStreetCar) {
-        const { pose, car, distance } = sideStreetCar;
+        const { pose, car, distance, delivery } = sideStreetCar;
         vehicleShadow(contacts.place(pose), car, sideStreetIncline(lane.street, distance));
-        drawVehicle(place(pose), car, headlamps, lampPaint, blink && distance < 6);
+        const part = place(pose);
+        drawVehicle(part, car, headlamps, lampPaint, blink && distance < 6);
+        if (delivery?.phase === 'unloading') {
+          drawDeliveryCargo(part);
+        }
       }
     }
 

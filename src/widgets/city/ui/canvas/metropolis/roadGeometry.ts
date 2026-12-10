@@ -2,7 +2,7 @@ import { Color } from 'three';
 import type { MeshBuilder, Point } from './meshBuilder';
 import {
   JUNCTION_LEFT, JUNCTION_RIGHT, JUNCTION_X, SIDE_STREET_HALF_WIDTH, SIDE_STREET_OUTER_EDGE,
-  cityStreet, isNearSideStreet, parkStreet, type SideStreet,
+  cityDelivery, cityStreet, isNearSideStreet, parkStreet, type SideStreet,
 } from './sideStreet';
 import {
   CROSSING_X, LANE_OFFSET, PARK_APRON_OUTSIDE, SIDEWALK_OFFSET, SIDEWALK_OUTSIDE, SIDEWALK_Y,
@@ -175,11 +175,30 @@ function buildBusStop(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder)
   boulevardStrip(body, x - 2.13, x + 0.73, { near: 1.13, far: 1.07, height: SIDEWALK_Y + 0.002, color: STOP_MARKING });
 }
 
+function buildLoadingBay(body: MeshBuilder) {
+  const { stopDistance, stopPose: { x, z, heading } } = cityDelivery;
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  function point(along: number, across: number): Point {
+    const rise = cityStreet.poseAt(stopDistance + along).height + 0.004;
+    return [x + along * cos + across * sin, rise, z - along * sin + across * cos];
+  }
+  for (const [from, to] of [[-1.10, -0.83], [0.54, 0.81]]) {
+    body.quad(point(from, 0.32), point(to, 0.32), point(to, 0.29), point(from, 0.29), STOP_MARKING);
+    body.quad(point(from, -0.29), point(to, -0.29), point(to, -0.32), point(from, -0.32), STOP_MARKING);
+  }
+  for (const from of [-1.10, 0.78]) {
+    const to = from + 0.03;
+    body.quad(point(from, 0.32), point(to, 0.32), point(to, -0.32), point(from, -0.32), STOP_MARKING);
+  }
+}
+
 export function buildRoadNetwork(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
   buildBoulevard(body, lights);
   buildSideStreet(body, parkStreet);
   buildSideStreet(body, cityStreet);
   buildBusStop(body, lights, snow);
+  buildLoadingBay(body);
   for (const distance of [2.4, 5.2, 8]) {
     const { x, z, height } = cityStreet.roadPoseAt(distance, SIDE_STREET_OUTER_EDGE + 0.2);
     buildStreetLamp(body, lights, x, z, height);

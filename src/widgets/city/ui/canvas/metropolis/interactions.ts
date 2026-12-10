@@ -3,7 +3,7 @@ import { preference } from './choices';
 import type { WalkingResident } from './pedestrianSpacing';
 import { pairId, relationship } from './relationships';
 import { PARK_ROUTES } from './residentRoutes';
-import { homeRoutes, type Resident } from './residents';
+import { homeRoutes, localResidentRoute, type Resident } from './residents';
 import { commuting } from './routines';
 import type { Bus } from './traffic';
 
@@ -63,6 +63,9 @@ function meetingPlace(person: Resident, bus: Bus): Place | undefined {
       return 'street';
     }
     return;
+  }
+  if (activity.kind === 'local' && localResidentRoute(person.id, activity.place).canStopToTalk(distance)) {
+    return 'street';
   }
   if (activity.kind === 'out' && distance < homeRoutes(person.id).out.gate - 1) {
     return 'street';

@@ -7,13 +7,14 @@ import { INITIAL_TRAFFIC_SECONDS } from './canvas/metropolis/streetSimulation';
 import { partnerOf, type Interaction } from './canvas/metropolis/interactions';
 import { relationship } from './canvas/metropolis/relationships';
 import { speaker } from './canvas/metropolis/gestures';
+import type { Resident } from './canvas/metropolis/residents';
 import styles from './WeatherDebugPanel.module.css';
 
 const places = { bench: 'на скамейке', street: 'на прогулке', stop: 'на остановке' };
 const bonds = { friends: 'друзья', neighbors: 'соседи', acquaintances: 'знакомые', strangers: 'незнакомы' };
 const activities = {
   home: 'дома', away: 'в отъезде', out: 'идёт из дома', back: 'возвращается домой',
-  park: 'в парке', stop: 'идёт на остановку', leaving: 'уходит из очереди', returning: 'идёт от автобуса',
+  local: 'по делам', park: 'в парке', stop: 'идёт на остановку', leaving: 'уходит из очереди', returning: 'идёт от автобуса',
   boarding: 'садится в автобус', alighting: 'выходит из автобуса',
 };
 
@@ -36,6 +37,22 @@ type Snapshot = ReturnType<typeof observeStreet>;
 function describe(event: Interaction) {
   const action = event.kind === 'wave' ? 'Приветствие' : 'Разговор';
   return `${action} ${places[event.place]} · №${event.first + 1} и №${event.second + 1}`;
+}
+
+function describeActivity({ activity, purpose }: Resident) {
+  if (activity.kind === 'stop' && activity.joinedAt !== null) {
+    return 'ждёт автобус';
+  }
+  if (activity.kind === 'park' && activity.restUntil !== null) {
+    return 'сидит на скамейке';
+  }
+  if (activity.kind === 'local' && activity.restUntil !== null) {
+    return activity.place === 'cafe' ? 'у кафе' : 'у магазина';
+  }
+  if (activity.kind === 'out' && purpose === 'work') {
+    return 'вышел на работу';
+  }
+  return activities[activity.kind];
 }
 
 function eventKey(event: Interaction) {
@@ -131,17 +148,9 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
   const { frame, positions } = snapshot;
   const { active, recent } = frame.social;
   const person = frame.residents[selected];
-  const { activity, routine } = person;
-  let status = activities[activity.kind];
-  if (activity.kind === 'stop' && activity.joinedAt !== null) {
-    status = 'ждёт автобус';
-  } else if (activity.kind === 'park' && activity.restUntil !== null) {
-    status = 'сидит на скамейке';
-  }
+  const { routine } = person;
   const meeting = active.find((event) => partnerOf(event, selected) !== undefined);
-  if (meeting) {
-    status = describe(meeting);
-  }
+  const status = meeting ? describe(meeting) : describeActivity(person);
   const contacts = frame.residents.filter(({ id }) => id !== selected && relationship(frame.seed, selected, id) !== 'strangers');
 
   function inspect(id: number, other = id) {

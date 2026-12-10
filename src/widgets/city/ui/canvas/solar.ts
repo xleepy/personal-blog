@@ -64,8 +64,11 @@ export function solarPeriod(solar: ReturnType<typeof getSolarPosition>): TimeOfD
 
 function cityTime(solar: ReturnType<typeof getSolarPosition>, calendar: Date) {
   const day = calendar.getUTCDay();
+  const localDay = Math.floor(calendar.getTime() / 86_400_000);
   return {
     solarHour: solar.solarHour,
+    localDay,
+    localHour: (calendar.getTime() - localDay * 86_400_000) / 3_600_000,
     daylight: MathUtils.smoothstep(solar.elevation, -9, 6),
     weekend: day === 0 || day === 6,
   };

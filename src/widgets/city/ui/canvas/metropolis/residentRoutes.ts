@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import { HOMES, doorway } from './buildings';
+import { HOMES, doorway, storefrontSite } from './buildings';
 import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth, entrancePathX, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
 import { CROSSING_X, SIDEWALK_Y, STREET_Y, streetDepth } from './street';
 import { QUEUE_CAPACITY, QUEUE_ENTRY_X, busCurb, curbPose, queuePosition } from './transit';
@@ -63,6 +63,57 @@ function homeRoute(home: (typeof HOMES)[number], returning: boolean) {
 
 export const HOME_ROUTES = HOMES.map((home) => ({
   out: homeRoute(home, false), back: homeRoute(home, true),
+}));
+
+export type LocalPlace = 'cafe' | 'market';
+
+const cafe = storefrontSite(3);
+const market = storefrontSite(4);
+const localStops = {
+  // The awning continues past the chairs, leaving a sheltered place beside the table.
+  cafe: { x: cafe.shopCenter + cafe.shopSpan * 0.37, z: cafe.front + 0.23, height: SIDEWALK_Y },
+  market: { x: market.shopCenter - market.shopSpan * 0.25, z: market.front + 0.46, height: SIDEWALK_Y },
+};
+
+function frontagePath(from: number, to: number, offset: number) {
+  const steps = Math.ceil(Math.abs(to - from));
+  const approach = Array.from({ length: steps }, (_, step) => pavement(MathUtils.lerp(from, to, step / steps), offset));
+  return [...approach, pavement(to, offset)];
+}
+
+function localRoute(home: (typeof HOMES)[number], place: LocalPlace) {
+  const door = { ...doorway(home), height: SIDEWALK_Y };
+  const stop = localStops[place];
+  const approach = [door, ...frontagePath(door.x, stop.x, -2.04)];
+  const exit = [...frontagePath(stop.x, door.x, -2.22), door];
+  const path = route([...approach, stop, ...exit]);
+  const stopAt = path.distanceAt(approach.length);
+  const frontage = [
+    [path.distanceAt(1), path.distanceAt(approach.length - 1)],
+    [path.distanceAt(approach.length + 1), path.distanceAt(approach.length + exit.length - 1)],
+  ];
+  return {
+    length: path.length,
+    stopAt,
+    canStopToTalk(distance: number) {
+      const onFrontage = frontage.some(([from, to]) => distance > from + 0.55 && distance < to - 0.55);
+      return onFrontage && Math.abs(path.pose(distance).x - CROSSING_X) > 0.75;
+    },
+    pose(distance: number) {
+      const pose = path.pose(distance);
+      const leaving = distance - stopAt;
+      // Face the shop while stopped, then turn back towards the pavement.
+      if (leaving >= 0 && leaving < 0.25) {
+        pose.heading = MathUtils.lerp(Math.PI / 2, pose.heading, MathUtils.smoothstep(leaving, 0, 0.25));
+      }
+      const umbrella = place === 'cafe' ? MathUtils.smoothstep(Math.abs(leaving), 0.1, 0.53) : 1;
+      return { ...pose, umbrella };
+    },
+  };
+}
+
+export const LOCAL_ROUTES = HOMES.map((home) => ({
+  cafe: localRoute(home, 'cafe'), market: localRoute(home, 'market'),
 }));
 
 function parkRoute(bench: number, seatSide: -1 | 1) {

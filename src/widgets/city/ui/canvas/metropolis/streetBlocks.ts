@@ -1,12 +1,12 @@
 import { Color } from 'three';
-import { COURTYARD_BLOCKS, HOMES, STREET_BLOCKS, TOWERS, streetFootprint } from './buildings';
+import { COURTYARD_BLOCKS, STREET_BLOCKS, TOWERS, storefrontSite } from './buildings';
 import type { MeshBuilder } from './meshBuilder';
 import { buildTree, foliage } from './planting';
 import { SIDEWALK_Y, streetDepth } from './street';
 import type { WindowLayer } from './windows';
 
 type Layers = { body: MeshBuilder; snow: MeshBuilder; lights: MeshBuilder; windows: WindowLayer };
-type ShopSite = ReturnType<typeof streetFootprint>;
+type ShopSite = ReturnType<typeof storefrontSite>;
 type Site = {
   x: number; z: number; width: number; depth: number; front: number; floors: number; style: keyof typeof WALL;
 };
@@ -157,19 +157,13 @@ function cafeTable(body: MeshBuilder, x: number, z: number) {
   }
 }
 
-function storefront(layers: Layers, site: ShopSite, door: number) {
+function storefront(layers: Layers, site: ShopSite) {
   const { body, lights, snow } = layers;
-  const { x, z, width, depth, front, shop } = site;
+  const { x, z, width, depth, front, shop, door, left, right, shopCenter: center, shopSpan: span } = site;
   body.box(x, 0, z, width, SHOP_HEIGHT, depth, FRAME);
-  const left = x - width / 2;
-  const right = x + width / 2;
   const ground = SIDEWALK_Y + 0.001;
   body.quad([left - 0.18, ground, front + 0.32], [right - 0.18, ground, front + 0.32],
     [right, ground, front], [left, ground, front], SHADE);
-  const shopLeft = door < x ? door + 0.30 : left;
-  const shopRight = door < x ? right : door - 0.30;
-  const center = (shopLeft + shopRight) / 2;
-  const span = shopRight - shopLeft;
   for (const side of [-1, 1]) {
     body.box(door + side * 0.125, SIDEWALK_Y, front, 0.23, 0.58, 0.022, GLASS[0]);
   }
@@ -225,10 +219,8 @@ function buildCourtyards(layers: Layers) {
 export function buildStreetBlocks(layers: Layers) {
   buildCourtyards(layers);
   for (const block of STREET_BLOCKS.keys()) {
-    const site = streetFootprint(block);
-    const home = HOMES.find((candidate) => candidate.block === block);
-    const door = home?.doorX ?? site.x - site.width / 2 + 0.32;
-    storefront(layers, site, door);
+    const site = storefrontSite(block);
+    storefront(layers, site);
     apartments(layers, site, TOWERS.length + block, 'street');
     const next = STREET_BLOCKS[block + 1];
     if (next) {

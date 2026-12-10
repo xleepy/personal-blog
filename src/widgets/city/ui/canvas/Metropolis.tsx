@@ -25,7 +25,7 @@ function cityTint(elevation: number, haze: number) {
 }
 
 export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTiltRef, snowSource, snowOverride, onSnowPercent, onSeconds, sunlightAt }: {
-  sky: Pick<ReturnType<typeof getSolarVisuals>, 'elevation' | 'solarHour' | 'calendarMonth' | 'daylight' | 'weekend' | 'latitude'>;
+  sky: Pick<ReturnType<typeof getSolarVisuals>, 'elevation' | 'solarHour' | 'calendarMonth' | 'daylight' | 'weekend' | 'latitude' | 'localDay' | 'localHour'>;
   visuals: Atmosphere;
   weather: WeatherData | null;
   reducedMotion: boolean;
@@ -148,6 +148,8 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
           weekend={sky.weekend}
           windows={geometry.windows}
           solarHour={sky.solarHour}
+          localDay={sky.localDay}
+          localHour={sky.localHour}
           tint={tint}
           headlamps={headlamps}
           grip={grip}

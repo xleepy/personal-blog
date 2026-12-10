@@ -272,6 +272,35 @@ test('city overview straightens distant facades without moving the ground plane'
   }
 });
 
+test('each car silhouette fits within the clearance used for turning', () => {
+  const { createCityTraffic, carBody } = load('metropolis/traffic.ts');
+  const { CAR_PARTS, drawVehicle } = load('metropolis/vehicleModels.ts');
+  const { LONGEST_CAR_HALF_LENGTH, LONGEST_CAR_HALF_WIDTH } = load('metropolis/street.ts');
+  const partBox = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
+  const transform = new THREE.Object3D();
+  const lampPaint = new THREE.Color('white');
+  const silhouettes = new Map();
+  for (const { vehicles } of createCityTraffic()) {
+    for (const car of vehicles.filter(({ kind }) => kind === 'car')) {
+      const bounds = new THREE.Box3();
+      let parts = 0;
+      drawVehicle((position, size, _paint, lean = 0) => {
+        parts++;
+        transform.position.fromArray(position);
+        transform.scale.fromArray(size);
+        transform.rotation.z = lean;
+        transform.updateMatrix();
+        bounds.union(partBox.clone().applyMatrix4(transform.matrix));
+      }, car, 1, lampPaint);
+      assert.ok(parts <= CAR_PARTS);
+      assert.ok(bounds.min.x >= -LONGEST_CAR_HALF_LENGTH && bounds.max.x <= LONGEST_CAR_HALF_LENGTH);
+      assert.ok(bounds.min.z >= -LONGEST_CAR_HALF_WIDTH && bounds.max.z <= LONGEST_CAR_HALF_WIDTH);
+      silhouettes.set(carBody(car), bounds.getSize(new THREE.Vector3()).toArray().join(','));
+    }
+  }
+  assert.equal(new Set(silhouettes.values()).size, 4);
+});
+
 test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) => {
   let step;
   let cursor = 0;
@@ -298,7 +327,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     onSeconds: (_, reading) => {
       frame = reading.frame;
     },
-    windows, seed: 0, steps: 0, weekend: false, solarHour: 12, speed: 1, raining: true,
+    windows, seed: 0, steps: 0, weekend: false, solarHour: 12, localDay: 0, localHour: 12, speed: 1, raining: true,
     snow: { source: 'Prague', initial: 0, changePerSecond: 0, override: null }, drawSnow: () => {},
     tint: new THREE.Color('white'), headlamps: 0, grip: 1, outfit: 'raincoat', daylight: 1, parkActivity: 1, reducedMotion: false,
   };
@@ -353,6 +382,21 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   assert.equal(umbrellas.count, 0);
   const lit = redraw({ steps: 1, reducedMotion: true, raining: false, outfit: 'coat', headlamps: 1 });
   assert.ok(lit[1] > changed[1]);
+
+  cursor = 0;
+  StreetActivity({ ...conditions, steps: 1, speed: 8, raining: false, outfit: 'shirt' });
+  let bicycleFrames = 0;
+  let deliveryFrames = 0;
+  for (let i = 0; i < 160; i++) {
+    step(state, 0.1);
+    bicycleFrames += Number(frame.traffic.some(({ vehicles }) => vehicles.some(({ kind }) => kind === 'bicycle')));
+    deliveryFrames += Number(frame.traffic.some(({ turning }) => turning?.delivery?.phase === 'unloading'));
+    if (bicycleFrames && deliveryFrames) {
+      break;
+    }
+  }
+  assert.ok(bicycleFrames, 'the painter fits a cyclist in the active fleet');
+  assert.ok(deliveryFrames, 'the painter fits the unloading van and cargo');
 });
 
 function createSkySimulation(t) {

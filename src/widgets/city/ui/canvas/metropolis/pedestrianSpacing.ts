@@ -38,8 +38,10 @@ export function placeResidents(people: readonly Resident[], passing: readonly Po
     if (!pose) {
       return [];
     }
-    const kind = person.activity.kind;
-    const fixed = pose.sit > 0 || kind === 'boarding' || kind === 'alighting' || (kind === 'stop' && person.activity.joinedAt !== null);
+    const { activity } = person;
+    const waiting = activity.kind === 'stop' && activity.joinedAt !== null;
+    const visiting = activity.kind === 'local' && activity.restUntil !== null;
+    const fixed = pose.sit > 0 || activity.kind === 'boarding' || activity.kind === 'alighting' || waiting || visiting;
     const old = previous.find(({ id }) => id === person.id);
     const offset = fixed || !old ? { x: 0, z: 0 } : { x: old.offset.x * decay, z: old.offset.z * decay };
     const target = { x: pose.x, z: pose.z };

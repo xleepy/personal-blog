@@ -28,7 +28,7 @@ Read the [architecture guide](docs/architecture.md) for the Feature-Sliced Desig
 - Use `@/` for imports rooted in `src/`. Default-export named page and layout functions. Use Next.js named exports for route metadata and static parameters.
 - Keep render logic pure and validate the fields you consume at file and network boundaries. Use the existing loading and error states when extending a feature.
 - Give decisions and their inputs descriptive names. Extract a function when several conditions contribute to a calculation. Avoid nested ternaries and conditional expressions embedded in arithmetic.
-- Prefer early returns when they simplify control flow. Handle unavailable options, invalid inputs and completed work first, then keep the main path flat.
+- Avoid long `else if` chains. Use early returns for unavailable options, invalid inputs and completed cases to keep the main path flat. Move a decision into a named function when its branches obscure the main flow. Use a lookup when a fixed key determines the result. Preserve the order of checks when precedence matters.
 - Write every `if`, `else if` and `else` body as a braced block on separate lines, including early returns, `continue` and single assignments. Reserve ternaries for a single choice between two short values.
 - Check JSX props when writing and reviewing code. The ESLint rule `blog/jsx-props` puts each prop on its own line when an opening tag spans multiple lines, ends past column 100, or has four or more props. Put the closing `>` or `/>` on its own line too.
 - If tasks are already running in parallel across the same repository, use one worktree and branch per task to isolate edits and build outputs. Check the task's base and preserve edits in the original working tree.

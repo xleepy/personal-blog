@@ -119,6 +119,39 @@ export type SideStreet = ReturnType<typeof createSideStreet>;
 export const parkStreet = createSideStreet({ direction: 1, finish: [[-10.9, 23.8], [-17, 35]] });
 export const cityStreet = createSideStreet({ direction: -1, finish: [[-15.65, -12.7], [-11.6, -16.8]] });
 
+const deliveryShiftStart = cityStreet.crossing.clearAt + 0.2;
+const deliveryStopDistance = deliveryShiftStart + 2;
+const deliveryShiftEnd = deliveryStopDistance + 2;
+const DELIVERY_OFFSET = 0.40;
+
+function deliveryPoint(distance: number): RoadPose {
+  const pose = cityStreet.poseAt(distance);
+  const moveAside = MathUtils.smoothstep(distance, deliveryShiftStart, deliveryStopDistance);
+  const moveBack = MathUtils.smoothstep(distance, deliveryStopDistance, deliveryShiftEnd);
+  const offset = DELIVERY_OFFSET * (moveAside - moveBack);
+  return {
+    ...pose,
+    x: pose.x + Math.sin(pose.heading) * offset,
+    z: pose.z + Math.cos(pose.heading) * offset,
+  };
+}
+
+function deliveryPoseAt(distance: number): RoadPose {
+  if (distance <= deliveryShiftStart || distance >= deliveryShiftEnd) {
+    return cityStreet.poseAt(distance);
+  }
+  const pose = deliveryPoint(distance);
+  const near = deliveryPoint(distance - 0.01);
+  const far = deliveryPoint(distance + 0.01);
+  return { ...pose, heading: Math.atan2(near.z - far.z, far.x - near.x) };
+}
+
+export const cityDelivery = {
+  stopDistance: deliveryStopDistance,
+  stopPose: deliveryPoseAt(deliveryStopDistance),
+  poseAt: deliveryPoseAt,
+};
+
 export function boulevardWalkingHeight(x: number) {
   const mouthEdgeDistance = Math.abs(x - JUNCTION_X) - SIDE_STREET_HALF_WIDTH;
   const curbTransition = MathUtils.smoothstep(mouthEdgeDistance, -0.10, 0.10);

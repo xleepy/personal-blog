@@ -31,6 +31,10 @@ export function sideStreetIncline(street: SideStreet, distance: number) {
 }
 
 export function vehicleShadow(part: AddPart, vehicle: Vehicle, incline = 0) {
+  if (vehicle.kind === 'bicycle') {
+    part([0, 0.012, 0], [0.83, 1, 0.37], '#000000');
+    return;
+  }
   const length = vehicle.kind === 'bus' ? BUS_HALF_LENGTH * 3 : 1.79;
   const width = vehicle.kind === 'bus' ? BUS_WIDTH * 1.83 : 0.89;
   part([0, 0.012, 0], [length, 1, width], '#000000', incline);

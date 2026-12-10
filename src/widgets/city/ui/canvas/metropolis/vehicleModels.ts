@@ -1,37 +1,63 @@
 import type { Color } from 'three';
 import type { AddPart } from './actorPainter';
-import type { Bus, Car, Vehicle } from './traffic';
+import { carBody, type Bus, type Car, type CarBody, type Vehicle } from './traffic';
+import { drawBicycle } from './bicycleModel';
 import { BUS_DOOR, BUS_HALF_LENGTH, BUS_WIDTH } from './transit';
 
 const CAR_PAINT = ['#68878d', '#a16b62', '#aab4ba', '#747b9c', '#9d8d72', '#59747b'];
+const CAR_BODIES = {
+  compact: { length: 0.88, width: 0.43, cabinX: -0.035, cabinLength: 0.53, cabinHeight: 0.14, glassLength: 0.33, lean: -0.31 },
+  sedan: { length: 1.10, width: 0.48, cabinX: -0.04, cabinLength: 0.51, cabinHeight: 0.11, glassLength: 0.37, lean: -0.41 },
+  wagon: { length: 1.23, width: 0.49, cabinX: -0.15, cabinLength: 0.73, cabinHeight: 0.15, glassLength: 0.58, lean: -0.39 },
+  van: { length: 1.28, width: 0.50, cabinX: -0.11, cabinLength: 0.99, cabinHeight: 0.27, glassLength: 0.23, lean: -0.13 },
+} as const satisfies Record<CarBody, Record<string, number>>;
 const TURN_SIGNAL_PAINT = '#ffb452';
 const DOOR_REAR_X = BUS_DOOR.along - BUS_DOOR.width / 2;
 const DOOR_FRONT_X = BUS_DOOR.along + BUS_DOOR.width / 2;
 
-export const CAR_PARTS = 13;
+export const CAR_PARTS = 15;
 export const BUS_PARTS = 31;
+export const CARGO_PARTS = 3;
+
+export function drawDeliveryCargo(part: AddPart) {
+  part([-0.84, 0.042, 0], [0.29, 0.061, 0.33], '#7a6450');
+  part([-0.85, 0.152, -0.07], [0.23, 0.17, 0.15], '#c89562');
+  part([-0.77, 0.126, 0.098], [0.13, 0.118, 0.13], '#d4af7e');
+}
 
 function drawCar(part: AddPart, car: Car, headlamps: number, lampPaint: Color, indicating = false) {
-  const van = car.paint === 2;
-  const bodyLength = van ? 1.28 : 1.10;
-  const top = van ? 0.37 : 0.29;
+  const body = carBody(car);
+  const { length, width, cabinX, cabinLength, cabinHeight, glassLength, lean } = CAR_BODIES[body];
   const paint = CAR_PAINT[car.paint];
-  part([0, 0.154, 0], [bodyLength, 0.145, 0.48], paint);
-  part([-0.04, top - 0.05, 0], [van ? 0.73 : 0.51, 0.16, 0.428], paint);
-  part([van ? 0.32 : 0.238, top - 0.045, 0], [0.072, 0.103, 0.37], '#3c596c', -0.37);
+  const upperPaint = body === 'van' ? '#e5e3d4' : paint;
+  const cabinBase = 0.21;
+  const roof = cabinBase + cabinHeight;
+  const cabinFront = cabinX + cabinLength / 2;
+  const glassHeight = cabinHeight * 0.68;
+  part([0, 0.154, 0], [length, 0.145, width], paint);
+  part([cabinX, cabinBase + cabinHeight / 2, 0], [cabinLength, cabinHeight, width - 0.052], upperPaint);
+  part([cabinFront - 0.013, roof - glassHeight * 0.64, 0], [0.054, glassHeight, width - 0.11], '#3c596c', lean);
   for (const side of [-1, 1]) {
-    part([-0.01, top - 0.051, side * 0.216], [van ? 0.53 : 0.39, 0.078, 0.008], '#354b59');
+    const windowSide = side * (width - 0.05) / 2;
+    part([cabinFront - 0.053 - glassLength / 2, roof - glassHeight * 0.64, windowSide],
+      [glassLength, glassHeight, 0.008], '#354b59');
+    if (body === 'van') {
+      part([cabinX - 0.17, cabinBase + 0.072, windowSide], [0.35, 0.038, 0.013], paint);
+    }
+    if (body === 'wagon') {
+      part([cabinX - 0.065, roof + 0.014, side * 0.166], [0.48, 0.026, 0.022], '#394956');
+    }
     for (const axle of [-1, 1]) {
-      part([axle * bodyLength * 0.31, 0.073, side * 0.228], [0.159, 0.146, 0.078], '#252f39');
+      part([axle * length * 0.31, 0.073, side * (width / 2 - 0.024)], [0.159, 0.146, 0.078], '#252f39');
     }
     const turnLight = indicating && side === 1;
     const frontPaint = turnLight ? TURN_SIGNAL_PAINT : lampPaint;
     const frontLit = turnLight || headlamps > 0.2;
-    part([bodyLength / 2 + 0.006, 0.166, side * 0.16], [0.016, 0.041, 0.085], frontPaint, 0, frontLit);
+    part([length / 2 + 0.006, 0.166, side * 0.16], [0.016, 0.041, 0.085], frontPaint, 0, frontLit);
     const brakePaint = car.braking ? '#ff725c' : '#9d5a58';
     const tailPaint = turnLight ? TURN_SIGNAL_PAINT : brakePaint;
     const tailLit = turnLight || car.braking || headlamps > 0.4;
-    part([-bodyLength / 2 - 0.006, 0.17, side * 0.17], [0.018, 0.042, 0.08], tailPaint, 0, tailLit);
+    part([-length / 2 - 0.006, 0.17, side * 0.17], [0.018, 0.042, 0.08], tailPaint, 0, tailLit);
   }
 }
 
@@ -95,9 +121,15 @@ function drawBus(part: AddPart, bus: Bus, headlamps: number, lampPaint: Color) {
 }
 
 export function drawVehicle(part: AddPart, vehicle: Vehicle, headlamps: number, lampPaint: Color, indicating = false) {
-  if (vehicle.kind === 'bus') {
-    drawBus(part, vehicle, headlamps, lampPaint);
-    return;
+  switch (vehicle.kind) {
+    case 'bus':
+      drawBus(part, vehicle, headlamps, lampPaint);
+      break;
+    case 'bicycle':
+      drawBicycle(part, vehicle);
+      break;
+    case 'car':
+      drawCar(part, vehicle, headlamps, lampPaint, indicating);
+      break;
   }
-  drawCar(part, vehicle, headlamps, lampPaint, indicating);
 }

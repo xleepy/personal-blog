@@ -217,10 +217,14 @@ test('manual UTC dates and the forecast calendar stay independent of the browser
   const sky = getSolarVisuals(instant, 50, 14, 3600);
   assert.equal(sky.calendarDate, '2027-03-01');
   assert.equal(sky.calendarMonth, 2);
+  assert.equal(sky.localDay, Date.parse('2027-03-01') / 86_400_000);
+  assert.equal(sky.localHour, 0.25);
   const date = '2027-02-28';
   const manual = getDebugTime(settings({ date, time: 'custom', hour: 23.25 }), sky, {});
   assert.equal(manual.date.toISOString(), instant.toISOString());
   assert.equal(manual.calendarMonth, 1);
+  assert.equal(manual.localDay, sky.localDay - 1);
+  assert.equal(manual.localHour, 23.25);
   assert.equal(getDebugTime(settings({ date }), sky, {}).calendarDate, date);
   const west = getSolarVisuals(new Date('2026-12-01T01:00:00Z'), 40, -74, -18000);
   assert.equal(west.calendarDate, '2026-11-30');

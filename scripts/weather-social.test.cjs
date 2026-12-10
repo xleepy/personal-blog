@@ -6,7 +6,7 @@ const { createStreetSimulation, advanceStreetSimulation } = loadCanvas('metropol
 const { relationship } = loadCanvas('metropolis/relationships');
 const { gestureFor, speaker } = loadCanvas('metropolis/gestures');
 const { findBus } = loadCanvas('metropolis/traffic');
-const { homeRoutes } = loadCanvas('metropolis/residents');
+const { homeRoutes, localResidentRoute } = loadCanvas('metropolis/residents');
 const { PARK_ROUTES } = loadCanvas('metropolis/residentRoutes');
 const day = { delta: 0.1, daylight: 1, solarHour: 12, grip: 1, parkActivity: 1, raining: false, weekend: true, reducedMotion: false };
 
@@ -32,8 +32,10 @@ test('relationships are mutual and personal traits persist across trips and weat
 test('the demo produces all encounters, keeps one partner per person and leaves crossings and doors clear', () => {
   let frame = createStreetSimulation(42, day);
   const seen = new Set();
+  const meetings = new Set();
   const last = new Map();
-  for (let i = 0; i < 1200; i++) {
+  let localMeeting = false;
+  for (let i = 0; i < 1800; i++) {
     const before = frame;
     frame = advanceStreetSimulation(frame, day);
     const busy = new Set();
@@ -41,6 +43,7 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
     assert.equal(new Set(seats).size, seats.length);
     for (const event of frame.social.active) {
       seen.add(event.place + '-' + event.kind);
+      meetings.add(event);
       const pair = [event.first, event.second].map((id) => frame.residents[id]);
       for (const person of pair) {
         const { id, activity, distance } = person;
@@ -56,6 +59,10 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
         }
         if (activity.kind === 'back') {
           assert.ok(distance > homeRoutes(id).back.clear);
+        }
+        if (activity.kind === 'local') {
+          assert.ok(localResidentRoute(id, activity.place).canStopToTalk(distance));
+          localMeeting = true;
         }
         if (event.place === 'stop') {
           assert.equal(activity.kind, 'stop');
@@ -75,7 +82,9 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
     }
   }
   assert.deepEqual(seen, new Set(['bench-talk', 'street-wave', 'street-talk', 'stop-talk']));
-  assert.equal(frame.social.recent.length, 6);
+  assert.ok(localMeeting);
+  assert.ok(meetings.size > 6);
+  assert.deepEqual(Array.from(frame.social.recent), Array.from(meetings).reverse().slice(0, 6));
 });
 
 test('a shared bench conversation alternates gestures, freezes on pause and ends when rain empties the bench', () => {

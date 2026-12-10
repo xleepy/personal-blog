@@ -76,3 +76,14 @@ export function streetFootprint(block: number) {
 export function doorway(home: (typeof HOMES)[number]) {
   return { x: home.doorX, z: streetFootprint(home.block).front };
 }
+
+export function storefrontSite(block: number) {
+  const site = streetFootprint(block);
+  const home = HOMES.find((candidate) => candidate.block === block);
+  const left = site.x - site.width / 2;
+  const right = site.x + site.width / 2;
+  const door = home?.doorX ?? left + 0.32;
+  const shopLeft = door < site.x ? door + 0.30 : left;
+  const shopRight = door < site.x ? right : door - 0.30;
+  return { ...site, left, right, door, shopCenter: (shopLeft + shopRight) / 2, shopSpan: shopRight - shopLeft };
+}

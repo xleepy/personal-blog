@@ -52,6 +52,39 @@ test('home routes reach the facade and occupied rooms remain visible behind balc
   assert.equal(HOME_ROUTES.length, HOMES.length);
 });
 
+test('local visits keep clear of the furniture and the cafe stop is under its awning', (t) => {
+  const { createMetropolisGeometry } = load('metropolis/geometry.ts');
+  const { LOCAL_ROUTES } = load('metropolis/residentRoutes.ts');
+  const { streetDepth, SIDEWALK_OUTSIDE } = load('metropolis/street.ts');
+  const city = createMetropolisGeometry();
+  const material = new THREE.MeshBasicMaterial();
+  const walls = new THREE.Mesh(city.body, material);
+  t.after(() => {
+    material.dispose();
+    for (const geometry of [city.body, city.lights, city.windows.geometry, city.snow]) {
+      geometry.dispose();
+    }
+  });
+
+  for (const routes of LOCAL_ROUTES) {
+    for (const path of Object.values(routes)) {
+      for (let distance = 0; distance <= path.length; distance += 0.1) {
+        const { x, z } = path.pose(distance);
+        assert.ok(z < streetDepth(x) - SIDEWALK_OUTSIDE);
+      }
+      const { x, z } = path.pose(path.stopAt);
+      for (const offset of [-0.10, 0, 0.10]) {
+        const ray = new THREE.Raycaster(new THREE.Vector3(x + offset, 0.54, z), new THREE.Vector3(0, -1, 0), 0, 0.45);
+        assert.equal(ray.intersectObject(walls).length, 0);
+      }
+    }
+  }
+  const { cafe } = LOCAL_ROUTES[0];
+  const spot = cafe.pose(cafe.stopAt);
+  const awning = new THREE.Raycaster(new THREE.Vector3(spot.x, 0.82, spot.z), new THREE.Vector3(0, -1, 0), 0, 0.15);
+  assert.ok(awning.intersectObject(walls).length > 0);
+});
+
 test('the second row has independent evening lights and snow above its apartments', (t) => {
   const { createMetropolisGeometry } = load('metropolis/geometry.ts');
   const { COURTYARD_BLOCKS } = load('metropolis/buildings.ts');
