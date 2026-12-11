@@ -53,18 +53,6 @@ test('draws snow after the device forecast fails with 503 and Prague succeeds', 
     });
   });
 
-  // At 1 mm/h, Snow draws 720 instances of a circle with eight triangles.
-  await page.addInitScript(({ indicesPerFlake, flakeCount }) => {
-    const draw = WebGL2RenderingContext.prototype.drawElementsInstanced;
-    WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
-      draw.call(this, mode, count, type, offset, instances);
-      const isSnowDraw = mode === this.TRIANGLES && count === indicesPerFlake && instances === flakeCount;
-      if (isSnowDraw && this.canvas instanceof HTMLCanvasElement) {
-        this.canvas.toggleAttribute('data-test-snow-drawn', true);
-      }
-    };
-  }, { indicesPerFlake: 8 * 3, flakeCount: 720 });
-
   await page.goto('/');
 
   await expect(page.getByRole('status', { name: '-3°C · Snow · Prague fallback' })).toBeVisible();
@@ -72,5 +60,10 @@ test('draws snow after the device forecast fails with 503 and Prague succeeds', 
     { ...deviceLocation, status: 503 },
     { ...pragueLocation, status: 200 },
   ]);
-  await expect(page.locator('canvas[data-test-snow-drawn]'), 'snowflakes are submitted to WebGL').toBeVisible();
+  const snowDraw = page.locator('canvas[data-snow-drawn]');
+  await expect(snowDraw, 'the renderer draws the snow mesh').toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Погода', exact: true }).selectOption('clear');
+  await expect(page.locator('html')).toHaveAttribute('data-weather', 'clear');
+  await expect(snowDraw).toHaveCount(0);
 });

@@ -18,7 +18,7 @@ Use `npm run dev` to start the weather preview. It runs Next.js with Webpack to 
 
 ## Browser tests
 
-Install Playwright's Chromium once with `npx playwright install chromium --no-shell`, then run `npm run test:e2e`. Playwright starts its own local preview and uses a mocked Open-Meteo forecast to check the Prague fallback and snow rendering.
+Install Playwright's Chromium once with `npx playwright install chromium --no-shell`, then run `npm run test:e2e`. Playwright starts its own local preview and uses a mocked Open-Meteo forecast to check the Prague fallback and confirm the snow mesh reaches the renderer. The rendering check requires Chromium to be able to create the app's WebGL2 context.
 
 Failed browser tests leave a `trace.zip` in the test's subdirectory under `test-results/`. Open the archive with `npx playwright show-trace <path-to-trace.zip>`.
 
