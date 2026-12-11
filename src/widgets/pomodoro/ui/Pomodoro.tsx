@@ -1,13 +1,14 @@
 "use client";
-import { useState } from "react";
-import { Timer } from "./Timer";
-import { Button } from "./Button";
-import { SkipForward } from "react-feather";
-// https://reactpractice.dev/exercise/build-a-pomodoro-app
 
+import { useState } from "react";
+import { SkipForward } from "react-feather";
+import { Button } from "./Button";
+import { Timer } from "./Timer";
+
+// https://reactpractice.dev/exercise/build-a-pomodoro-app
 const MAX_SESSIONS = 4;
 
-const SESSION = [
+const STAGES = [
   {
     label: "focus time",
     timeInMinutes: 25,
@@ -22,33 +23,32 @@ const SESSION = [
   },
 ];
 
-const Pomodoro = () => {
+export default function Pomodoro() {
   const [step, setStep] = useState(0);
-  const currentSessionIdx = Math.floor(step / SESSION.length);
-  const { label, timeInMinutes } = SESSION[step % SESSION.length];
 
-  const moveToNextSession = () => {
-    setStep((current) => (current + 1) % (MAX_SESSIONS * SESSION.length));
-  };
+  const sessionNumber = Math.floor(step / STAGES.length) + 1;
+  const { label, timeInMinutes } = STAGES[step % STAGES.length];
+
+  function advanceStage() {
+    setStep((current) => (current + 1) % (MAX_SESSIONS * STAGES.length));
+  }
 
   return (
     <section className="win98-panel flex flex-col items-center gap-y-2 p-4">
-      <h1 className="text-[var(--text-primary)]">{`Session ${
-        currentSessionIdx + 1
-      } of ${MAX_SESSIONS} (${label})`}</h1>
+      <h1 className="text-[var(--text-primary)]">
+        {`Session ${sessionNumber} of ${MAX_SESSIONS} (${label})`}
+      </h1>
       <Timer
         key={step}
         duration={timeInMinutes}
-        onComplete={moveToNextSession}
+        onComplete={advanceStage}
         label={label}
         actionsAfter={
-          <Button aria-label="Skip stage" onClick={moveToNextSession}>
+          <Button aria-label="Skip stage" onClick={advanceStage}>
             <SkipForward />
           </Button>
         }
       />
     </section>
   );
-};
-
-export default Pomodoro;
+}

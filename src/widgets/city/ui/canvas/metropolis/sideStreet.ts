@@ -39,16 +39,24 @@ function sidewalkCrossing(poseAt: (distance: number) => RoadPose, length: number
         maxOffset = Math.max(maxOffset, outward);
       }
     }
-    if (maxOffset < STREET_HALF_WIDTH - 0.015) {
+
+    const entirelyOnBoulevard = maxOffset < STREET_HALF_WIDTH - 0.015;
+    if (entirelyOnBoulevard) {
       yieldAt = distance;
     }
-    if (!boulevardClearAt && minOffset > STREET_HALF_WIDTH + 0.07) {
+
+    const firstBoulevardClearance = !boulevardClearAt && minOffset > STREET_HALF_WIDTH + 0.07;
+    if (firstBoulevardClearance) {
       boulevardClearAt = distance;
     }
-    if (crossingDistance === undefined && (z - streetDepth(x)) * direction >= SIDEWALK_OFFSET) {
+
+    const reachedSidewalkCentre = crossingDistance === undefined && (z - streetDepth(x)) * direction >= SIDEWALK_OFFSET;
+    if (reachedSidewalkCentre) {
       crossingDistance = distance;
     }
-    if (crossingDistance !== undefined && minOffset > SIDEWALK_OUTSIDE + 0.09) {
+
+    const beyondSidewalk = minOffset > SIDEWALK_OUTSIDE + 0.09;
+    if (crossingDistance !== undefined && beyondSidewalk) {
       return { x: JUNCTION_X, distance: crossingDistance, yieldAt, boulevardClearAt, clearAt: distance };
     }
   }

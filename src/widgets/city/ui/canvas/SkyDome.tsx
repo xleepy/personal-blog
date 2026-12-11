@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal, useFrame, useThree } from '@react-three/fiber';
 import {
-  BackSide, Color, HalfFloatType, MathUtils, Matrix3, Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
+  BackSide,
+  Color,
+  HalfFloatType,
+  MathUtils,
+  Matrix3,
+  Scene,
+  ShaderMaterial,
+  UnsignedByteType,
+  Vector2,
+  Vector3,
+  WebGLRenderTarget,
 } from 'three';
 import type { Atmosphere } from './atmosphere';
 import type { getSolarVisuals } from './solar';
@@ -139,33 +149,51 @@ const compositeShader = `
   }
 `;
 
-export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 0, windDirection = 270 }: {
+type SkyDomeProps = {
   sky: ReturnType<typeof getSolarVisuals>;
   visuals: Atmosphere;
   reducedMotion: boolean;
   cityTiltRef: RefObject<number>;
   windSpeed?: number;
   windDirection?: number;
-}) {
+};
+
+function shaderDaylight(sunHeight: number) {
+  return Math.max(0, Math.min(1, (sunHeight + 0.22) / 0.16));
+}
+
+export function SkyDome({
+  sky,
+  visuals,
+  reducedMotion,
+  cityTiltRef,
+  windSpeed = 0,
+  windDirection = 270,
+}: SkyDomeProps) {
   const { timeVisuals, moon, stars, view } = sky;
   const gl = useThree((state) => state.gl);
+
   const materialRef = useRef<ShaderMaterial>(null);
   const compositeRef = useRef<ShaderMaterial>(null);
   const cameraView = useRef({ ...view });
+
   const [noiseTexture] = useState(createCloudNoise);
   const [skyScene] = useState(() => new Scene());
   const [skyTarget] = useState(() => {
-    const supportsFloat = gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float');
+    const supportsFloat = gl.extensions.has('EXT_color_buffer_float')
+      || gl.extensions.has('EXT_color_buffer_half_float');
     return new WebGLRenderTarget(1, 1, {
       type: supportsFloat ? HalfFloatType : UnsignedByteType,
       depthBuffer: false,
       stencilBuffer: false,
     });
   });
+
   useEffect(() => () => {
     noiseTexture.dispose();
     skyTarget.dispose();
   }, [noiseTexture, skyTarget]);
+
   const targets = useMemo(() => ({
     top: new Color(timeVisuals.zenithColor),
     horizon: new Color(timeVisuals.horizonColor),
@@ -176,25 +204,38 @@ export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 
     moonLightDirection: new Vector3(...moon.lightDirection).normalize(),
     starFrame: new Matrix3().set(...stars),
   }), [timeVisuals, moon, stars]);
+
   const [uniforms] = useState(() => ({
-    topColor: { value: targets.top.clone() }, horizonColor: { value: targets.horizon.clone() },
-    sunColor: { value: targets.sun.clone() }, cloudColor: { value: targets.cloud.clone() },
+    topColor: { value: targets.top.clone() },
+    horizonColor: { value: targets.horizon.clone() },
+    sunColor: { value: targets.sun.clone() },
+    cloudColor: { value: targets.cloud.clone() },
+
     sunDirection: { value: targets.direction.clone() },
     moonDirection: { value: targets.moonDirection.clone() },
     moonLightDirection: { value: targets.moonLightDirection.clone() },
-    moonSinRadius: { value: moon.sinRadius }, moonFraction: { value: moon.fraction },
+    moonSinRadius: { value: moon.sinRadius },
+    moonFraction: { value: moon.fraction },
     starFrame: { value: targets.starFrame.clone() },
+
     cloudOffset: { value: new Vector2(3.2, 1.7) },
     cloudHorizonBand: { value: new Vector2() },
     cloudHorizonFade: { value: visuals.cloudHorizonFade },
-    cover: { value: visuals.cloudCover }, haze: { value: visuals.skyMute },
-    daylight: { value: Math.max(0, Math.min(1, (targets.direction.y + 0.22) / 0.16)) }, sunVisibility: { value: visuals.sunVisibility },
+    cover: { value: visuals.cloudCover },
+
+    haze: { value: visuals.skyMute },
+    daylight: { value: shaderDaylight(targets.direction.y) },
+    sunVisibility: { value: visuals.sunVisibility },
     celestialVisibility: { value: visuals.celestialVisibility },
     storm: { value: visuals.rainIntensity / 1.55 },
+
     cloudNoise: { value: noiseTexture },
-    lowCover: { value: visuals.lowCloudCover }, highCover: { value: visuals.highCloudCover },
-    cloudDepth: { value: visuals.cloudDepth }, flatness: { value: visuals.cloudFlatness },
-    raggedness: { value: visuals.cloudRaggedness }, waves: { value: visuals.cloudWaves },
+    lowCover: { value: visuals.lowCloudCover },
+    highCover: { value: visuals.highCloudCover },
+    cloudDepth: { value: visuals.cloudDepth },
+    flatness: { value: visuals.cloudFlatness },
+    raggedness: { value: visuals.cloudRaggedness },
+    waves: { value: visuals.cloudWaves },
     opticalDepth: { value: visuals.cloudOpticalDepth },
     marchSteps: { value: DESKTOP_MARCH_STEPS },
   }));
@@ -212,9 +253,12 @@ export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 
     if (!uniforms || !composite) {
       return;
     }
+
     const alpha = reducedMotion ? 1 : 1 - Math.exp(-Math.max(delta, 0) * 3);
+
     // Jump directly after a large clock or location change, including antipodal positions.
-    const sunAlpha = uniforms.sunDirection.value.dot(targets.direction) < 0.96 ? 1 : alpha;
+    const sunJumped = uniforms.sunDirection.value.dot(targets.direction) < 0.96;
+    const sunAlpha = sunJumped ? 1 : alpha;
     const turn = view.yaw - cameraView.current.yaw;
     cameraView.current.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
     cameraView.current.pitch += (view.pitch - cameraView.current.pitch) * sunAlpha;
@@ -225,13 +269,16 @@ export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 
     uniforms.sunColor.value.lerp(targets.sun, alpha);
     uniforms.cloudColor.value.lerp(targets.cloud, alpha);
     uniforms.sunDirection.value.lerp(targets.direction, sunAlpha).normalize();
+
     // Smooth clock ticks, and place the Moon immediately after a location or preview jump.
-    const moonAlpha = uniforms.moonDirection.value.dot(targets.moonDirection) > 0.999 ? alpha : 1;
+    const moonMovedSlightly = uniforms.moonDirection.value.dot(targets.moonDirection) > 0.999;
+    const moonAlpha = moonMovedSlightly ? alpha : 1;
     uniforms.moonDirection.value.lerp(targets.moonDirection, moonAlpha).normalize();
     uniforms.moonLightDirection.value.lerp(targets.moonLightDirection, moonAlpha).normalize();
     uniforms.moonSinRadius.value += (moon.sinRadius - uniforms.moonSinRadius.value) * moonAlpha;
     uniforms.moonFraction.value += (moon.fraction - uniforms.moonFraction.value) * moonAlpha;
     uniforms.starFrame.value.copy(targets.starFrame);
+
     const approach = (current: number, target: number) => current + (target - current) * alpha;
     uniforms.cover.value = approach(uniforms.cover.value, visuals.cloudCover);
     uniforms.lowCover.value = approach(uniforms.lowCover.value, visuals.lowCloudCover);
@@ -243,13 +290,15 @@ export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 
     uniforms.opticalDepth.value = approach(uniforms.opticalDepth.value, visuals.cloudOpticalDepth);
     uniforms.cloudHorizonFade.value = approach(uniforms.cloudHorizonFade.value, visuals.cloudHorizonFade);
     uniforms.marchSteps.value = state.size.width < 600 ? MOBILE_MARCH_STEPS : DESKTOP_MARCH_STEPS;
+
     uniforms.haze.value = approach(uniforms.haze.value, visuals.skyMute);
     uniforms.sunVisibility.value = approach(uniforms.sunVisibility.value, visuals.sunVisibility);
     // R3F copies scalar uniforms for each material.
     composite.sunVisibility.value = uniforms.sunVisibility.value;
     uniforms.celestialVisibility.value = approach(uniforms.celestialVisibility.value, visuals.celestialVisibility);
     uniforms.storm.value = approach(uniforms.storm.value, visuals.rainIntensity / 1.55);
-    uniforms.daylight.value = approach(uniforms.daylight.value, Math.max(0, Math.min(1, (targets.direction.y + 0.22) / 0.16)));
+    uniforms.daylight.value = approach(uniforms.daylight.value, shaderDaylight(targets.direction.y));
+
     // Preserve real-time drift down to 10 fps while capping jumps on tab resume.
     const step = reducedMotion ? 0 : Math.min(delta, 0.1);
     const speed = Math.max(0, Math.min(windSpeed, 100)) * CLOUD_DRIFT_PER_KMH;
@@ -266,12 +315,14 @@ export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 
       return;
     }
 
-    const scale = Math.min(1, Math.sqrt(SKY_PIXEL_BUDGET / (state.size.width * state.size.height)));
+    const viewportPixels = state.size.width * state.size.height;
+    const scale = Math.min(1, Math.sqrt(SKY_PIXEL_BUDGET / viewportPixels));
     const width = Math.max(1, Math.floor(state.size.width * scale));
     const height = Math.max(1, Math.floor(state.size.height * scale));
     if (skyTarget.width !== width || skyTarget.height !== height) {
       skyTarget.setSize(width, height);
     }
+
     const projectionY = state.camera.projectionMatrix.elements[5];
     const tilt = cityTiltRef.current;
     // Project rays along the city's ground plane into offscreen pixel coordinates.
@@ -279,6 +330,7 @@ export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 
       height * 0.5 * (1 + projectionY * Math.tan(tilt + HORIZON_FADE_START)),
       height * 0.5 * (1 + projectionY * Math.tan(tilt + HORIZON_FADE_END)),
     );
+
     gl.getDrawingBufferSize(composite.outputResolution.value);
     const previousTarget = gl.getRenderTarget();
     try {
@@ -305,7 +357,8 @@ export function SkyDome({ sky, visuals, reducedMotion, cityTiltRef, windSpeed = 
             fog={false}
             toneMapped={false}
           />
-        </mesh>, skyScene,
+        </mesh>,
+        skyScene,
       )}
       <mesh renderOrder={-100}>
         <sphereGeometry args={[500, 48, 24]} />

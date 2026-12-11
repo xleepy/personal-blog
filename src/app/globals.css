@@ -5,11 +5,13 @@
   --safe-area-right: env(safe-area-inset-right, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
+
   --taskbar-height: 44px;
   --taskbar-space: calc(var(--taskbar-height) + var(--safe-area-bottom));
   --desktop-width: calc(100vw - var(--safe-area-left) - var(--safe-area-right));
   --desktop-height: calc(100dvh - var(--safe-area-top) - var(--taskbar-space));
   --desktop-sky-color: #050b18;
+
   --win98-face: #c0c0c0;
   --win98-light: #ffffff;
   --win98-highlight: #dfdfdf;
@@ -17,6 +19,7 @@
   --win98-dark: #000000;
   --win98-blue: #000080;
   --win98-blue-light: #1084d0;
+
   --text-primary: #000000;
   --text-secondary: #111111;
   --text-muted: #4b4b4b;
@@ -150,6 +153,7 @@ a {
   --window-top: clamp(36px, 8dvh, 84px);
   --window-left-gutter: 132px;
   --window-right-gutter: 18px;
+
   position: relative;
   z-index: 10;
   height: var(--desktop-height);
@@ -505,13 +509,16 @@ a {
 
 .win98-explorer-window,
 .win98-page-window {
+  --available-window-width: calc(100% - var(--window-left-gutter) - var(--window-right-gutter));
+  --centered-window-left: calc(
+    (100% + var(--window-left-gutter) - var(--window-right-gutter) - var(--window-width)) / 2
+  );
+
   position: absolute;
   top: var(--window-top);
-  left: max(var(--window-left-gutter), calc(
-    (100% + var(--window-left-gutter) - var(--window-right-gutter) - var(--window-width)) / 2
-  ));
+  left: max(var(--window-left-gutter), var(--centered-window-left));
   display: flex;
-  width: min(var(--window-width), calc(100% - var(--window-left-gutter) - var(--window-right-gutter)));
+  width: min(var(--window-width), var(--available-window-width));
   max-height: calc(100% - var(--window-top) - 8px);
   flex-direction: column;
 }

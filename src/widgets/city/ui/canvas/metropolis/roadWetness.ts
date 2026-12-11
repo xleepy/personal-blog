@@ -13,11 +13,15 @@ export function advanceRoadWetness(prior: RoadWetness | null, weather: RoadWeath
   }
   const { source, rainRate } = weather;
   const target = Math.sqrt(rainRate / (rainRate + 1.5));
+
   // The first observation estimates an already exposed road. Reduced motion
   // shows that same static estimate because the city clock is paused.
-  if (!prior || source !== prior.source || reducedMotion) {
+  const needsImmediateEstimate = !prior || source !== prior.source || reducedMotion;
+  if (needsImmediateEstimate) {
     return { source, amount: target };
   }
+
+  // A manual pause keeps accumulated moisture until the next city tick.
   if (prior.amount === target || seconds === 0) {
     return prior;
   }

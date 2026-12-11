@@ -1,13 +1,13 @@
-import { ComponentProps } from "react";
+import type { ComponentProps } from "react";
 
-export const Button = ({
+export function Button({
   className = "",
-  ...rest
-}: ComponentProps<"button">) => {
+  ...buttonProps
+}: ComponentProps<"button">) {
   return (
     <button
-      {...rest}
+      {...buttonProps}
       className={`${className} win98-button p-2 text-[var(--text-primary)]`}
     />
   );
-};
+}

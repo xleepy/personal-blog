@@ -4,30 +4,26 @@ import { useEffect, useState } from "react";
 import Win98WindowShell from "./Win98WindowShell";
 
 const BOARD_SIZE = 8;
+const CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
 const MINE_COUNT = 10;
 const MINES = new Set([3, 9, 14, 22, 27, 37, 42, 49, 54, 61]);
 
 type GameStatus = "playing" | "won" | "lost";
 
-const FACES: Record<GameStatus, string> = { playing: "🙂", won: "😎", lost: "😵" };
-
-function cellValue(showMine: boolean, flagged: boolean, open: boolean, adjacentMines: number) {
-  if (showMine) {
-    return "✹";
-  }
-  if (flagged) {
-    return "⚑";
-  }
-  return open && adjacentMines > 0 ? adjacentMines : "";
-}
-
-type MinesweeperProps = {
-  onClose: () => void;
+const FACES: Record<GameStatus, string> = {
+  playing: "🙂",
+  won: "😎",
+  lost: "😵",
 };
+
+function isBoardCoordinate(coordinate: number) {
+  return coordinate >= 0 && coordinate < BOARD_SIZE;
+}
 
 const getNeighbors = (index: number) => {
   const row = Math.floor(index / BOARD_SIZE);
   const column = index % BOARD_SIZE;
+
   const neighbors: number[] = [];
 
   for (let rowOffset = -1; rowOffset <= 1; rowOffset += 1) {
@@ -35,14 +31,10 @@ const getNeighbors = (index: number) => {
       if (rowOffset === 0 && columnOffset === 0) {
         continue;
       }
+
       const nextRow = row + rowOffset;
       const nextColumn = column + columnOffset;
-      if (
-        nextRow >= 0 &&
-        nextRow < BOARD_SIZE &&
-        nextColumn >= 0 &&
-        nextColumn < BOARD_SIZE
-      ) {
+      if (isBoardCoordinate(nextRow) && isBoardCoordinate(nextColumn)) {
         neighbors.push(nextRow * BOARD_SIZE + nextColumn);
       }
     }
@@ -54,19 +46,45 @@ const getNeighbors = (index: number) => {
 const getAdjacentMineCount = (index: number) =>
   getNeighbors(index).filter((neighbor) => MINES.has(neighbor)).length;
 
-function cellDescription(open: boolean, flagged: boolean, visibleMine: boolean, count: number) {
-  if (visibleMine) {
+type CellState = {
+  isOpen: boolean;
+  isFlagged: boolean;
+  showMine: boolean;
+  adjacentMines: number;
+};
+
+function cellValue({ isOpen, isFlagged, showMine, adjacentMines }: CellState) {
+  if (showMine) {
+    return "✹";
+  }
+
+  if (isFlagged) {
+    return "⚑";
+  }
+
+  return isOpen && adjacentMines > 0 ? adjacentMines : "";
+}
+
+function cellDescription({ isOpen, isFlagged, showMine, adjacentMines }: CellState) {
+  if (showMine) {
     return "mine";
   }
-  if (!open) {
-    return flagged ? "flagged" : "covered";
+
+  if (!isOpen) {
+    return isFlagged ? "flagged" : "covered";
   }
-  return count ? `open, adjacent mines ${count}` : "open, empty";
+
+  return adjacentMines ? `open, adjacent mines ${adjacentMines}` : "open, empty";
 }
+
+type MinesweeperProps = {
+  onClose: () => void;
+};
 
 export default function Minesweeper({ onClose }: MinesweeperProps) {
   const [opened, setOpened] = useState<Set<number>>(() => new Set());
   const [flagged, setFlagged] = useState<Set<number>>(() => new Set());
+
   const [status, setStatus] = useState<GameStatus>("playing");
   const [seconds, setSeconds] = useState(0);
 
@@ -74,6 +92,7 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
     if (status !== "playing") {
       return;
     }
+
     const interval = window.setInterval(
       () => setSeconds((current) => Math.min(current + 1, 999)),
       1000,
@@ -89,7 +108,8 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
   };
 
   const openCell = (index: number) => {
-    if (status !== "playing" || flagged.has(index) || opened.has(index)) {
+    const canRevealCell = status === "playing" && !flagged.has(index) && !opened.has(index);
+    if (!canRevealCell) {
       return;
     }
 
@@ -104,13 +124,18 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
 
     while (queue.length > 0) {
       const current = queue.shift();
-      if (current === undefined || nextOpened.has(current) || MINES.has(current)) {
+      const canRevealQueuedCell = current !== undefined
+        && !nextOpened.has(current)
+        && !MINES.has(current);
+      if (!canRevealQueuedCell) {
         continue;
       }
+
       nextOpened.add(current);
       if (getAdjacentMineCount(current) > 0) {
         continue;
       }
+
       for (const neighbor of getNeighbors(current)) {
         if (!nextOpened.has(neighbor) && !flagged.has(neighbor)) {
           queue.push(neighbor);
@@ -119,27 +144,35 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
     }
 
     setOpened(nextOpened);
-    if (nextOpened.size === BOARD_SIZE * BOARD_SIZE - MINE_COUNT) {
+    if (nextOpened.size === CELL_COUNT - MINE_COUNT) {
       setStatus("won");
     }
   };
 
   const toggleFlag = (event: React.MouseEvent, index: number) => {
     event.preventDefault();
+
     if (status !== "playing" || opened.has(index)) {
       return;
     }
+
     setFlagged((current) => {
       const next = new Set(current);
       if (next.delete(index)) {
         return next;
       }
+
       if (next.size < MINE_COUNT) {
         next.add(index);
       }
+
       return next;
     });
   };
+
+  const hasLost = status === "lost";
+  const mineCounter = String(MINE_COUNT - flagged.size).padStart(3, "0");
+  const timeCounter = String(seconds).padStart(3, "0");
 
   return (
     <Win98WindowShell
@@ -152,10 +185,14 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
       minHeight={345}
       closeAction={{ onClick: onClose }}
     >
-      <div className="win98-menu-bar"><span><u>G</u>ame</span><span><u>H</u>elp</span></div>
+      <div className="win98-menu-bar">
+        <span><u>G</u>ame</span>
+        <span><u>H</u>elp</span>
+      </div>
+
       <div className="minesweeper-game">
         <div className="minesweeper-scoreboard">
-          <span className="minesweeper-counter">{String(MINE_COUNT - flagged.size).padStart(3, "0")}</span>
+          <span className="minesweeper-counter">{mineCounter}</span>
           <button
             type="button"
             className="minesweeper-face"
@@ -164,31 +201,41 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
           >
             {FACES[status]}
           </button>
-          <span className="minesweeper-counter">{String(seconds).padStart(3, "0")}</span>
+          <span className="minesweeper-counter">{timeCounter}</span>
         </div>
+
         <div className="minesweeper-board" aria-label="Minesweeper board">
-          {Array.from({ length: BOARD_SIZE * BOARD_SIZE }, (_, index) => {
+          {Array.from({ length: CELL_COUNT }, (_, index) => {
             const isOpen = opened.has(index);
-            const isMine = MINES.has(index);
+            const isFlagged = flagged.has(index);
+            const showMine = MINES.has(index) && (hasLost || isOpen);
             const adjacentMines = getAdjacentMineCount(index);
-            const showMine = isMine && (status === "lost" || isOpen);
-            const description = cellDescription(isOpen, flagged.has(index), showMine, adjacentMines);
-            const value = cellValue(showMine, flagged.has(index), isOpen, adjacentMines);
+            const cell = { isOpen, isFlagged, showMine, adjacentMines };
+
+            const openClass = isOpen ? "is-open" : "";
+            const explodedClass = showMine && isOpen ? "is-exploded" : "";
+            const visibleCount = isOpen ? adjacentMines : 0;
+            const className = `minesweeper-cell ${openClass} ${explodedClass} minesweeper-value-${visibleCount}`;
+
+            const row = Math.floor(index / BOARD_SIZE) + 1;
+            const column = (index % BOARD_SIZE) + 1;
+            const label = `Row ${row}, column ${column}, ${cellDescription(cell)}`;
 
             return (
               <button
                 key={index}
                 type="button"
-                className={`minesweeper-cell ${isOpen ? "is-open" : ""} ${showMine && isOpen ? "is-exploded" : ""} minesweeper-value-${isOpen ? adjacentMines : 0}`}
+                className={className}
                 onClick={() => openCell(index)}
                 onContextMenu={(event) => toggleFlag(event, index)}
-                aria-label={`Row ${Math.floor(index / BOARD_SIZE) + 1}, column ${(index % BOARD_SIZE) + 1}, ${description}`}
+                aria-label={label}
               >
-                {value}
+                {cellValue(cell)}
               </button>
             );
           })}
         </div>
+
         <p className="minesweeper-help">Left-click to reveal · Right-click to flag</p>
       </div>
     </Win98WindowShell>

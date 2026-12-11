@@ -7,6 +7,7 @@ const COLORS = [
   "#000000", "#808080", "#800000", "#808000", "#008000", "#008080", "#000080", "#800080",
   "#ffffff", "#c0c0c0", "#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff",
 ];
+const BRUSH_SIZES = [2, 4, 8, 14];
 
 type PaintProps = {
   onClose: () => void;
@@ -14,8 +15,9 @@ type PaintProps = {
 
 export default function Paint({ onClose }: PaintProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const drawingRef = useRef<number | null>(null);
+  const drawingPointerId = useRef<number | null>(null);
   const lastPointRef = useRef({ x: 0, y: 0 });
+
   const [color, setColor] = useState("#000000");
   const [brushSize, setBrushSize] = useState(4);
 
@@ -24,6 +26,7 @@ export default function Paint({ onClose }: PaintProps) {
     if (!canvas) {
       return { x: 0, y: 0 };
     }
+
     const bounds = canvas.getBoundingClientRect();
     return {
       x: ((event.clientX - bounds.left) / bounds.width) * canvas.width,
@@ -34,13 +37,17 @@ export default function Paint({ onClose }: PaintProps) {
   const startDrawing = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
-    if (!canvas || !context || drawingRef.current !== null || event.button !== 0) {
+    const canStartStroke = canvas && context && drawingPointerId.current === null && event.button === 0;
+    if (!canStartStroke) {
       return;
     }
+
     canvas.setPointerCapture(event.pointerId);
-    drawingRef.current = event.pointerId;
+    drawingPointerId.current = event.pointerId;
+
     const point = getPoint(event);
     lastPointRef.current = point;
+
     context.beginPath();
     context.arc(point.x, point.y, brushSize / 2, 0, Math.PI * 2);
     context.fillStyle = color;
@@ -49,34 +56,40 @@ export default function Paint({ onClose }: PaintProps) {
 
   const draw = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas || drawingRef.current !== event.pointerId) {
+    if (!canvas || drawingPointerId.current !== event.pointerId) {
       return;
     }
+
     const context = canvas.getContext("2d");
     if (!context) {
       return;
     }
+
     const point = getPoint(event);
+    const previousPoint = lastPointRef.current;
+
     context.beginPath();
-    context.moveTo(lastPointRef.current.x, lastPointRef.current.y);
+    context.moveTo(previousPoint.x, previousPoint.y);
     context.lineTo(point.x, point.y);
     context.strokeStyle = color;
     context.lineWidth = brushSize;
     context.lineCap = "round";
     context.lineJoin = "round";
     context.stroke();
+
     lastPointRef.current = point;
   };
 
   const stopDrawing = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (drawingRef.current === event.pointerId) {
-      drawingRef.current = null;
+    if (drawingPointerId.current === event.pointerId) {
+      drawingPointerId.current = null;
     }
   };
 
   const clearCanvas = () => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
+
     if (canvas && context) {
       context.clearRect(0, 0, canvas.width, canvas.height);
     }
@@ -93,23 +106,38 @@ export default function Paint({ onClose }: PaintProps) {
       minHeight={360}
       closeAction={{ onClick: onClose }}
     >
-      <div className="win98-menu-bar"><span><u>F</u>ile</span><span><u>E</u>dit</span><span><u>V</u>iew</span><span><u>I</u>mage</span><span><u>O</u>ptions</span><span><u>H</u>elp</span></div>
+      <div className="win98-menu-bar">
+        <span><u>F</u>ile</span>
+        <span><u>E</u>dit</span>
+        <span><u>V</u>iew</span>
+        <span><u>I</u>mage</span>
+        <span><u>O</u>ptions</span>
+        <span><u>H</u>elp</span>
+      </div>
+
       <div className="paint-workspace">
         <aside className="paint-tools" aria-label="Paint tools">
-          {[2, 4, 8, 14].map((size) => (
-            <button
-              key={size}
-              type="button"
-              className={`paint-tool ${brushSize === size ? "is-active" : ""}`}
-              onClick={() => setBrushSize(size)}
-              aria-label={`${size} pixel brush`}
-              aria-pressed={brushSize === size}
-            >
-              <span style={{ width: size, height: size }} />
-            </button>
-          ))}
+          {BRUSH_SIZES.map((size) => {
+            const isSelected = brushSize === size;
+            const activeClass = isSelected ? "is-active" : "";
+
+            return (
+              <button
+                key={size}
+                type="button"
+                className={`paint-tool ${activeClass}`}
+                onClick={() => setBrushSize(size)}
+                aria-label={`${size} pixel brush`}
+                aria-pressed={isSelected}
+              >
+                <span style={{ width: size, height: size }} />
+              </button>
+            );
+          })}
+
           <button type="button" className="paint-clear-button" onClick={clearCanvas}>Clear</button>
         </aside>
+
         <div className="paint-canvas-scroll">
           <canvas
             ref={canvasRef}
@@ -123,6 +151,7 @@ export default function Paint({ onClose }: PaintProps) {
           />
         </div>
       </div>
+
       <div className="paint-palette-bar">
         <div
           className="paint-current-color"
@@ -130,17 +159,22 @@ export default function Paint({ onClose }: PaintProps) {
           aria-label={`Current color ${color}`}
         />
         <div className="paint-palette" aria-label="Color palette">
-          {COLORS.map((paletteColor) => (
-            <button
-              key={paletteColor}
-              type="button"
-              style={{ backgroundColor: paletteColor }}
-              className={color === paletteColor ? "is-active" : ""}
-              onClick={() => setColor(paletteColor)}
-              aria-label={`Use color ${paletteColor}`}
-              aria-pressed={color === paletteColor}
-            />
-          ))}
+          {COLORS.map((paletteColor) => {
+            const isSelected = color === paletteColor;
+            const className = isSelected ? "is-active" : "";
+
+            return (
+              <button
+                key={paletteColor}
+                type="button"
+                style={{ backgroundColor: paletteColor }}
+                className={className}
+                onClick={() => setColor(paletteColor)}
+                aria-label={`Use color ${paletteColor}`}
+                aria-pressed={isSelected}
+              />
+            );
+          })}
         </div>
       </div>
     </Win98WindowShell>

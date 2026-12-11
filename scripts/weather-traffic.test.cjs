@@ -437,7 +437,10 @@ test('cars and the bus show brake lights during deceleration and release them af
       });
       for (const vehicle of frame.traffic.flatMap((lane) => lane.vehicles)) {
         const before = previous.find(({ id }) => id === vehicle.id);
-        if (before && vehicle.speed > 0 && before.speed - vehicle.speed > 0.01) {
+        const slowingWhileMoving = before !== undefined
+          && vehicle.speed > 0
+          && before.speed - vehicle.speed > 0.01;
+        if (slowingWhileMoving) {
           assert.ok(vehicle.braking);
           braking.add(vehicle.kind);
         }
@@ -448,7 +451,8 @@ test('cars and the bus show brake lights during deceleration and release them af
           assert.ok(vehicle.braking);
           stopped = true;
         }
-        if (stopped && vehicle.visit.phase === 'departed' && vehicle.speed > before.speed) {
+        const acceleratingAfterStop = stopped && vehicle.visit.phase === 'departed' && vehicle.speed > before.speed;
+        if (acceleratingAfterStop) {
           assert.equal(vehicle.braking, false);
           departed = true;
         }

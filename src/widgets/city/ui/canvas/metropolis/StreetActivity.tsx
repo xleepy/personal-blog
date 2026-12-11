@@ -88,30 +88,44 @@ type StreetProps = {
 
 export function StreetActivity(props: StreetProps) {
   const {
-    seed, steps, onSeconds, sunlightAt, weekend, windows, solarHour, localDay, localHour, tint, headlamps, grip, outfit,
-    raining, daylight, parkActivity, reducedMotion, speed, snow, roadWeather, drawSurfaces,
+    seed, steps, speed, reducedMotion, onSeconds,
+    sunlightAt, weekend, solarHour, localDay, localHour,
+    tint, headlamps, daylight, windows,
+    grip, outfit, raining, parkActivity, snow, roadWeather, drawSurfaces,
   } = props;
-  const pausedFrame = useRef<{ props: StreetProps; width?: number; height?: number } | null>(null);
-  const actors = useRef<InstancedMesh>(null);
-  const umbrellas = useRef<InstancedMesh>(null);
-  const shadows = useRef<InstancedMesh>(null);
-  const [shadowGeometry] = useState(createContactShadowGeometry);
-  const [geometry] = useState(createActorGeometry);
-  const [umbrellaGeometry] = useState(createUmbrellaGeometry);
-  const [paintParts] = useState(createPartPainter);
-  const [lampPaint] = useState(() => new Color());
-  const painted = useRef<{
-    mesh: InstancedMesh; umbrellas: InstancedMesh | null; shadows: InstancedMesh; seconds: number; opening: number;
-    tint: Color; headlamps: number; outfit: Outfit; reducedMotion: boolean;
-  } | null>(null);
+
   const consumedSteps = useRef(steps);
   const simulation = useRef<StreetSimulation | null>(null);
 
+  const actors = useRef<InstancedMesh>(null);
+  const umbrellas = useRef<InstancedMesh>(null);
+  const shadows = useRef<InstancedMesh>(null);
+
+  const [shadowGeometry] = useState(createContactShadowGeometry);
+  const [actorGeometry] = useState(createActorGeometry);
+  const [umbrellaGeometry] = useState(createUmbrellaGeometry);
+  const [paintParts] = useState(createPartPainter);
+  const [lampPaint] = useState(() => new Color());
+
+  const pausedFrame = useRef<{ props: StreetProps; width?: number; height?: number } | null>(null);
+  const painted = useRef<{
+    mesh: InstancedMesh;
+    umbrellas: InstancedMesh | null;
+    shadows: InstancedMesh;
+    seconds: number;
+    opening: number;
+    tint: Color;
+    headlamps: number;
+    outfit: Outfit;
+    reducedMotion: boolean;
+  } | null>(null);
+
   useEffect(() => () => {
-    geometry.dispose();
+    actorGeometry.dispose();
     umbrellaGeometry.dispose();
     shadowGeometry.dispose();
-  }, [geometry, umbrellaGeometry, shadowGeometry]);
+  }, [actorGeometry, umbrellaGeometry, shadowGeometry]);
+
   useEffect(() => {
     shadows.current?.instanceMatrix.setUsage(DynamicDrawUsage);
     actors.current?.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -121,45 +135,85 @@ export function StreetActivity(props: StreetProps) {
   useFrame((state, delta) => {
     const mesh = actors.current;
     const shadowMesh = shadows.current;
+    const width = state?.size.width;
+    const height = state?.size.height;
     const paused = speed === 0 || reducedMotion;
+
     // A committed prop change (including a manual step) gets a fresh draw.
     const previous = pausedFrame.current;
-    const sameViewport = previous?.width === state?.size.width && previous?.height === state?.size.height;
-    if (!mesh || !shadowMesh || (paused && previous?.props === props && sameViewport)) {
+    const sameViewport = previous?.width === width && previous?.height === height;
+    const samePausedFrame = paused && previous?.props === props && sameViewport;
+    if (!mesh || !shadowMesh || samePausedFrame) {
       return;
     }
-    pausedFrame.current = paused ? { props, width: state?.size.width, height: state?.size.height } : null;
-    let frame = simulation.current ?? createStreetSimulation(seed ?? Math.floor(Math.random() * 1_000_000), {
-      daylight, parkActivity, raining, localHour, weekend,
-    });
-    const conditions = { grip, daylight, parkActivity, solarHour, localDay, localHour, weekend, sunlightAt, snow, roadWeather, raining };
+    pausedFrame.current = paused ? { props, width, height } : null;
+
+    let frame = simulation.current ?? createStreetSimulation(
+      seed ?? Math.floor(Math.random() * 1_000_000),
+      { daylight, parkActivity, raining, localHour, weekend },
+    );
+    const conditions = {
+      grip,
+      daylight,
+      parkActivity,
+      solarHour,
+      localDay,
+      localHour,
+      weekend,
+      sunlightAt,
+      snow,
+      roadWeather,
+      raining,
+    };
     frame = advanceStreetSimulation(frame, { ...conditions, delta, speed, reducedMotion });
     while (consumedSteps.current < steps) {
       frame = advanceStreetSimulation(frame, { ...conditions, delta: 0.1, speed: 1, reducedMotion: false });
       consumedSteps.current++;
     }
     simulation.current = frame;
+
     const elapsed = frame.trafficSeconds - INITIAL_TRAFFIC_SECONDS;
-    const interval = sunlightAt ? 0.1 : 1;
-    const sampled = Math.floor((elapsed + 1e-9) / interval) * interval;
-    const display = Number((paused ? elapsed : sampled).toFixed(3));
-    onSeconds?.(elapsed, { seconds: display, frame, mesh, camera: state.camera });
+    const clockInterval = sunlightAt ? 0.1 : 1;
+    const sampledTime = Math.floor((elapsed + 1e-9) / clockInterval) * clockInterval;
+    const displaySeconds = Number((paused ? elapsed : sampledTime).toFixed(3));
+    onSeconds?.(elapsed, { seconds: displaySeconds, frame, mesh, camera: state.camera });
     drawSurfaces(frame);
+
     const occupied = occupiedApartments(frame.residents, frame.trafficSeconds, localHour, weekend);
     const preparing = preparingApartments(frame.residents, frame.trafficSeconds);
-    windows.update({ hour: solarHour, seconds: frame.trafficSeconds, occupied, preparing, weekend, darkness: 1 - daylight, tint });
+    windows.update({
+      hour: solarHour,
+      seconds: frame.trafficSeconds,
+      occupied,
+      preparing,
+      weekend,
+      darkness: 1 - daylight,
+      tint,
+    });
 
     const umbrellaMesh = umbrellas.current;
     const last = painted.current;
-    if (last && last.mesh === mesh && last.shadows === shadowMesh && last.umbrellas === umbrellaMesh && last.seconds === frame.trafficSeconds
-      && last.opening === frame.umbrellaOpen && last.tint.equals(tint) && last.headlamps === headlamps
-      && last.outfit === outfit && last.reducedMotion === reducedMotion) {
+    const sameMeshes = last !== null
+      && last.mesh === mesh
+      && last.shadows === shadowMesh
+      && last.umbrellas === umbrellaMesh;
+    const sameAnimationState = sameMeshes
+      && last.seconds === frame.trafficSeconds
+      && last.opening === frame.umbrellaOpen;
+    const canReuseActorPaint = sameAnimationState
+      && last.tint.equals(tint)
+      && last.headlamps === headlamps
+      && last.outfit === outfit
+      && last.reducedMotion === reducedMotion;
+    if (canReuseActorPaint) {
       return;
     }
+
     const { place, commit } = paintParts(mesh, tint);
     const contacts = paintParts(shadowMesh, tint);
     const canopies = umbrellaMesh ? paintParts(umbrellaMesh, tint) : undefined;
     lampPaint.copy(HEADLAMP_OFF).lerp(HEADLAMP_ON, headlamps);
+
     const blink = Math.floor(frame.trafficSeconds * 3) % 2 === 0;
     for (const lane of frame.traffic) {
       const { vehicles } = lane;
@@ -180,40 +234,59 @@ export function StreetActivity(props: StreetProps) {
       }
     }
 
-    const pedestrian = (
-      actor: Actor, pose: { phase: number; stride: number; sit?: number }, index: number, canopy = 1,
+    const paintPedestrian = (
+      actor: Actor,
+      pose: { phase: number; stride: number; sit?: number },
+      index: number,
+      canopy = 1,
       gesture?: ReturnType<typeof gestureFor>,
     ) => {
       const delay = (index % 5) * 0.15;
       const opening = canopy * MathUtils.smoothstep(frame.umbrellaOpen, delay, delay + 0.4);
       const facing = gesture ? { ...actor, heading: gesture.heading } : actor;
-      const umbrella = index % 3 !== 1 && opening > 0 && canopies
+      const carriesUmbrella = index % 3 !== 1;
+      const showUmbrella = carriesUmbrella && opening > 0;
+      const umbrella = showUmbrella && canopies
         ? { paint: canopies.place(facing), opening }
         : undefined;
+
       walkerShadow(contacts.place(facing), pose.sit);
       drawWalker(place(facing), {
         gesture,
-        sit: pose.sit, phase: pose.phase, stride: reducedMotion ? 0 : pose.stride, index, outfit, umbrella,
+        sit: pose.sit,
+        phase: pose.phase,
+        stride: reducedMotion ? 0 : pose.stride,
+        index,
+        outfit,
+        umbrella,
       });
     };
+
     for (const { index, walker, pose, sidewalkOffset } of frame.sidewalkWalkers) {
       const z = streetDepth(pose.x) + sidewalkOffset;
       const heading = streetHeading(pose.x, walker.direction);
-      pedestrian({ x: pose.x, z, heading, height: boulevardWalkingHeight(pose.x) }, pose, index);
+      paintPedestrian({ x: pose.x, z, heading, height: boulevardWalkingHeight(pose.x) }, pose, index);
     }
+
     for (const index of frame.parkWalkers) {
       const pose = parkWalkerPose(PARK_WALKERS[index], frame.walkingSeconds);
-      pedestrian({ x: pose.x, z: pose.z, heading: pose.heading, height: PARK_WALKWAY_Y }, pose, WALKERS.length + index);
+      paintPedestrian(
+        { x: pose.x, z: pose.z, heading: pose.heading, height: PARK_WALKWAY_Y },
+        pose,
+        WALKERS.length + index,
+      );
     }
+
     const sideStreetIndex = WALKERS.length + PARK_WALKERS.length;
     for (const index of frame.sideStreetWalkers) {
       const pose = sideStreetWalkerPose(SIDE_STREET_WALKS[index], frame.walkingSeconds);
-      pedestrian(pose, pose, sideStreetIndex + index);
+      paintPedestrian(pose, pose, sideStreetIndex + index);
     }
+
     for (const walker of frame.walkingResidents) {
       const { id, pose } = walker;
       const gesture = gestureFor(walker, frame.walkingResidents, frame.social.active, frame.trafficSeconds, reducedMotion);
-      pedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + id, pose.umbrella, gesture);
+      paintPedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + id, pose.umbrella, gesture);
     }
 
     const { offset, paint } = SIGNAL_BULB[frame.signal];
@@ -225,12 +298,20 @@ export function StreetActivity(props: StreetProps) {
       part([0, 0.65, 0], [0.088, 0.164, 0.095], '#334653');
       part([0, 0.65 + offset, 0], [0.10, 0.043, 0.10], paint, 0, true);
     }
+
     commit();
     canopies?.commit();
     contacts.commit();
     painted.current = {
-      mesh, umbrellas: umbrellaMesh, shadows: shadowMesh, seconds: frame.trafficSeconds, opening: frame.umbrellaOpen,
-      tint, headlamps, outfit, reducedMotion,
+      mesh,
+      umbrellas: umbrellaMesh,
+      shadows: shadowMesh,
+      seconds: frame.trafficSeconds,
+      opening: frame.umbrellaOpen,
+      tint,
+      headlamps,
+      outfit,
+      reducedMotion,
     };
   });
 
@@ -239,7 +320,7 @@ export function StreetActivity(props: StreetProps) {
       <instancedMesh
         ref={actors}
         name="street-actors"
-        args={[geometry, undefined, MAX_PARTS]}
+        args={[actorGeometry, undefined, MAX_PARTS]}
         count={0}
         frustumCulled={false}
       >

@@ -1,82 +1,90 @@
 "use client";
-import { useEffect, useEffectEvent, useState } from "react";
-import { Button } from "./Button";
+
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { RefreshCw } from "react-feather";
 import { formatTime, remainingTime } from "../model/countdown";
+import { Button } from "./Button";
 
 export type TimerProps = {
   duration: number;
   label: string;
-  actionsBefore?: React.ReactNode;
-  actionsAfter?: React.ReactNode;
+  actionsBefore?: ReactNode;
+  actionsAfter?: ReactNode;
   onComplete?: () => void;
 };
 
-export const Timer = ({
+export function Timer({
   duration,
   actionsAfter,
   actionsBefore,
   label,
   onComplete,
-}: TimerProps) => {
+}: TimerProps) {
   const durationMs = duration * 60_000;
-  const [time, setTime] = useState(durationMs);
+  const [remainingMs, setRemainingMs] = useState(durationMs);
   const [deadline, setDeadline] = useState<number | null>(null);
+
   const isRunning = deadline !== null;
 
   function finishTimer() {
     restartTimer();
     onComplete?.();
   }
-  const complete = useEffectEvent(finishTimer);
+  const completeFromEffect = useEffectEvent(finishTimer);
 
   useEffect(() => {
     if (deadline === null) {
       return;
     }
-    const update = () => {
+    const updateCountdown = () => {
       const remaining = remainingTime(deadline, Date.now());
       if (remaining > 0) {
-        setTime(remaining);
+        setRemainingMs(remaining);
         return;
       }
-      stop();
-      complete();
+
+      stopWatching();
+      completeFromEffect();
     };
-    const interval = window.setInterval(update, 250);
-    document.addEventListener("visibilitychange", update);
-    function stop() {
+
+    const interval = window.setInterval(updateCountdown, 250);
+    document.addEventListener("visibilitychange", updateCountdown);
+
+    function stopWatching() {
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", update);
+      document.removeEventListener("visibilitychange", updateCountdown);
     }
-    return stop;
+
+    return stopWatching;
   }, [deadline]);
 
   function startTimer() {
-    setDeadline(Date.now() + time);
+    setDeadline(Date.now() + remainingMs);
   }
 
   function pauseTimer() {
     if (deadline === null) {
       return;
     }
+
     const remaining = remainingTime(deadline, Date.now());
     if (remaining === 0) {
       finishTimer();
       return;
     }
+
     setDeadline(null);
-    setTime(remaining);
+    setRemainingMs(remaining);
   }
 
   function restartTimer() {
     setDeadline(null);
-    setTime(durationMs);
+    setRemainingMs(durationMs);
   }
 
   return (
     <section className="win98-panel flex max-w-md flex-1 flex-col items-center gap-y-2 p-4">
-      <h2 className="text-[var(--text-primary)]">{formatTime(time)}</h2>
+      <h2 className="text-[var(--text-primary)]">{formatTime(remainingMs)}</h2>
 
       <div className="flex gap-x-2">
         {isRunning && (
@@ -93,4 +101,4 @@ export const Timer = ({
       </div>
     </section>
   );
-};
+}

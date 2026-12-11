@@ -36,7 +36,8 @@ test('residents reach the stop on foot, cross safely and board in arrival order 
           assert.ok(['out', 'local'].includes(current.activity.kind));
           origins.add(Math.round(pose.x / 2));
         }
-        if (current.activity.kind === 'stop' && old.activity.kind !== 'stop' && tick > 0) {
+        const startedStopApproach = current.activity.kind === 'stop' && old.activity.kind !== 'stop' && tick > 0;
+        if (startedStopApproach) {
           assert.ok(['park', 'out'].includes(old.activity.kind));
           decisions.add(old.activity.kind);
         }
@@ -51,7 +52,9 @@ test('residents reach the stop on foot, cross safely and board in arrival order 
           const z = streetDepth(x) + walker.sidewalkOffset;
           assert.ok(Math.hypot(pose.x - x, pose.z - z) > 0.22, 'passing pedestrians have room');
         }
-        if (Math.abs(pose.x - CROSSING_X) < 0.55 && Math.abs(pose.z - streetDepth(pose.x)) < 1.05) {
+        const isOnCrossing = Math.abs(pose.x - CROSSING_X) < 0.55
+          && Math.abs(pose.z - streetDepth(pose.x)) < 1.05;
+        if (isOnCrossing) {
           assert.equal(frame.signal, 'red');
         }
       }
@@ -101,7 +104,9 @@ test('residents reach the stop on foot, cross safely and board in arrival order 
           }
         }
         for (const { id, pose } of previous.walkingResidents) {
-          if (previous.residents[id].activity.kind !== 'boarding' || frame.residents[id].activity.kind !== 'away') {
+          const boardedThisFrame = previous.residents[id].activity.kind === 'boarding'
+            && frame.residents[id].activity.kind === 'away';
+          if (!boardedThisFrame) {
             continue;
           }
           assert.equal(id, expected.shift());

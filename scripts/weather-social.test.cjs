@@ -83,7 +83,10 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
           assert.equal(person.stride, 0);
           assert.notEqual(findBus(frame.traffic).visit.phase, 'stopped');
         }
-        if (event.place === 'street' && event.kind === 'talk' && event.start < frame.trafficSeconds) {
+        const isOngoingStreetTalk = event.place === 'street'
+          && event.kind === 'talk'
+          && event.start < frame.trafficSeconds;
+        if (isOngoingStreetTalk) {
           assert.equal(distance, before.residents[id].distance);
         }
       }

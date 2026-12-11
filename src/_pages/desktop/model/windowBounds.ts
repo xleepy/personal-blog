@@ -8,14 +8,21 @@ function clamp(value: number, min: number, max: number) {
 export function fitWindow(rect: WindowRect, desktop: Size): WindowRect {
   const width = Math.min(rect.width, desktop.width);
   const height = Math.min(rect.height, desktop.height);
+
   return {
-    width, height,
+    width,
+    height,
     left: clamp(rect.left, 0, desktop.width - width),
     top: clamp(rect.top, 0, desktop.height - height),
   };
 }
 
-export function resizeWindow(rect: WindowRect, delta: { x: number; y: number }, desktop: Size, minimum: Size) {
+export function resizeWindow(
+  rect: WindowRect,
+  delta: { x: number; y: number },
+  desktop: Size,
+  minimum: Size,
+) {
   return {
     left: rect.left,
     top: rect.top,

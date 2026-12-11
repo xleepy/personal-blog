@@ -1,15 +1,13 @@
-import { PropsWithChildren } from "react";
-import { Code as BrightCode, BrightProps } from "bright";
+import type { PropsWithChildren } from "react";
+import { Code as BrightCode, type BrightProps } from "bright";
 import theme from "./theme";
 
 export type CodeProps = Partial<BrightProps> & PropsWithChildren;
 
-const Code = ({ children, ...rest }: CodeProps) => {
+export default function Code({ children, ...codeProps }: CodeProps) {
   return (
-    <BrightCode {...rest} theme={theme}>
+    <BrightCode {...codeProps} theme={theme}>
       {children}
     </BrightCode>
   );
-};
-
-export default Code;
+}

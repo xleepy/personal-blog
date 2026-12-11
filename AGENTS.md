@@ -24,17 +24,27 @@ Read the [architecture guide](docs/architecture.md) for the Feature-Sliced Desig
 
 ## Working in the project
 
-- Start with the affected route, shared component or data boundary. Reuse existing interfaces when they cover the change and preserve their callers' behavior.
 - Use `@/` for imports rooted in `src/`. Default-export named page and layout functions. Use Next.js named exports for route metadata and static parameters.
 - Keep render logic pure and validate the fields you consume at file and network boundaries. Use the existing loading and error states when extending a feature.
-- Give decisions and their inputs descriptive names. Extract a function when several conditions contribute to a calculation. Avoid nested ternaries and conditional expressions embedded in arithmetic.
-- Avoid long `else if` chains. Use early returns for unavailable options, invalid inputs and completed cases to keep the main path flat. Move a decision into a named function when its branches obscure the main flow. Use a lookup when a fixed key determines the result. Preserve the order of checks when precedence matters.
+- Name inputs for their domain role and compound conditions for the decision they express. Use a local boolean for a decision used in one place. Extract a named function when callers share a rule or when its branches obscure the main flow. Keep straightforward guards inline.
+- Preserve check precedence, short-circuit evaluation and side-effect order. Re-evaluate a condition after an `await` when its inputs can change.
+- Avoid long `else if` chains. Use early returns for unavailable options, invalid inputs and completed cases to keep the main path flat. Use a lookup when a fixed key determines the result. Avoid nested ternaries and conditional expressions embedded in arithmetic.
 - Write every `if`, `else if` and `else` body as a braced block on separate lines, including early returns, `continue` and single assignments. Outside JSX, reserve ternaries for a single choice between two short values.
 - Use `&&` for conditional JSX and `||` for fallbacks when every falsy value should use the default. Keep ternaries out of JSX, including inline prop expressions.
 - Check JSX props when writing and reviewing code. The ESLint rule `blog/jsx-props` puts each prop on its own line when an opening tag spans multiple lines, ends past column 100, or has four or more props. Put the closing `>` or `/>` on its own line too.
+- For a repository-wide readability pass, inventory tracked code and review application code, tests, scripts, styles, shaders and configuration. Change generated code through its source schema or generator when needed.
+- Explain why the main readability changes help and report which checks passed.
 - If tasks are already running in parallel across the same repository, use one worktree and branch per task to isolate edits and build outputs. Check the task's base and preserve edits in the original working tree.
 - Use `npm run dev` for the local preview. It selects Webpack and caps the Node.js old generation. Stop the preview before changing the bundler or project root. During build diagnostics, run one compiler at a time and monitor the whole process tree, system memory pressure, swap and free disk space. Stop the run if memory pressure or swap rises rapidly.
 - Ask for clarification when project direction, architecture or feature scope depends on a material choice that the repository and task do not resolve.
+
+### Reuse and update existing code
+
+- Before implementing or refactoring, trace the affected behavior from its normal entry point. Inspect the module that owns it, its callers and tests. Search by behavior as well as by identifier.
+- Reuse the existing function, component or API when its contract fits. Adapt it in its owning module when a small change can serve the affected callers. Use a small adapter when the difference is in data shape.
+- When the existing implementation can be simplified to serve both current and new use cases, update it at the source. Migrate the affected callers in the same change. Remove superseded code after checking its remaining usages.
+- Consolidate implementations that enforce the same rule. Keep separate implementations when their rules differ or sharing would require unrelated flags, tighter coupling or imports across slice boundaries.
+- Preserve the behavior existing callers rely on, including defaults, errors and side-effect order. Verify the affected entry points and briefly explain why the chosen reuse, adaptation or rewrite improves the code.
 
 ## Weather and scene reviews
 

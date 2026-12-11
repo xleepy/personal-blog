@@ -6,7 +6,14 @@ import type { StreetReading } from './canvas/metropolis/StreetActivity';
 import type { WeatherData } from '@/entities/weather';
 import { WEATHER_VISUALS } from './canvas/constants';
 import type { CityView } from './canvas/Metropolis';
-import { cycleInstant, DEFAULT_DEBUG_SETTINGS, isWeatherDebugActive, type TimePresets, type WeatherDebugSettings } from './canvas/debug';
+import {
+  cycleInstant,
+  DEFAULT_DEBUG_SETTINGS,
+  isNamedTimePreset,
+  isWeatherDebugActive,
+  type TimePresets,
+  type WeatherDebugSettings,
+} from './canvas/debug';
 import styles from './WeatherDebugPanel.module.css';
 
 type Props = {
@@ -23,8 +30,13 @@ type Props = {
 };
 
 const periods = {
-  night: 'Ночь', sunrise: 'Рассвет', morning: 'Утро', midday: 'Полдень',
-  afternoon: 'День', sunset: 'Закат', dusk: 'Сумерки',
+  night: 'Ночь',
+  sunrise: 'Рассвет',
+  morning: 'Утро',
+  midday: 'Полдень',
+  afternoon: 'День',
+  sunset: 'Закат',
+  dusk: 'Сумерки',
 } as const;
 
 type Measurement = 'cloudCover' | 'precipitation' | 'windSpeed' | 'windDirection';
@@ -51,6 +63,9 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
   onChange: (city: CityView) => void;
   reducedMotion: boolean;
 }) {
+  const focus = city.target ? 'resident' : city.focus;
+  const speed = reducedMotion ? 0 : city.speed;
+
   return (
     <fieldset className={styles.measurements}>
       <legend>Город</legend>
@@ -70,7 +85,7 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
         <label className={styles.selectField}>
           Фокус
           <select
-            value={city.target ? 'resident' : city.focus}
+            value={focus}
             disabled={city.zoom === 1}
             onChange={(event) => onChange({
               ...city,
@@ -88,7 +103,7 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
         <label className={styles.selectField}>
           Скорость города
           <select
-            value={reducedMotion ? 0 : city.speed}
+            value={speed}
             disabled={reducedMotion}
             onChange={(event) => onChange({ ...city, speed: Number(event.target.value) })}
           >
@@ -101,8 +116,15 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
         className={styles.measurements}
         onSubmit={(event) => {
           event.preventDefault();
+
           const seed = Number(new FormData(event.currentTarget).get('seed'));
-          onChange({ ...city, target: undefined, seed, restart: city.restart + 1, steps: 0 });
+          onChange({
+            ...city,
+            target: undefined,
+            seed,
+            restart: city.restart + 1,
+            steps: 0,
+          });
         }}
       >
         <label className={styles.cityZoom}>
@@ -124,7 +146,7 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
         <button
           type="button"
           className="win98-button"
-          disabled={!reducedMotion && city.speed !== 0}
+          disabled={speed !== 0}
           onClick={() => onChange({ ...city, steps: city.steps + 1 })}
         >
           Шаг +0,1 с
@@ -146,6 +168,7 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
 function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props, 'settings' | 'onChange' | 'weather' | 'snowPercent'>) {
   const temperature = weather?.temperature;
   const percent = settings.snowCover === null ? snowPercent : Math.round(settings.snowCover * 100);
+
   return (
     <fieldset className={styles.measurements}>
       <legend>Температура и снег</legend>
@@ -201,37 +224,69 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
   );
 }
 
-export default function WeatherDebugPanel({ settings, onChange, weather, reducedMotion, date, presets, instant, snowPercent, displayStreet, getElapsed }: Props) {
+export default function WeatherDebugPanel({
+  settings,
+  onChange,
+  weather,
+  reducedMotion,
+  date,
+  presets,
+  instant,
+  snowPercent,
+  displayStreet,
+  getElapsed,
+}: Props) {
   const [seconds, setSeconds] = useState(0);
-  const { city } = settings;
+
+  const { city, cloudCover, cycle, time } = settings;
   const previewWeather = isWeatherDebugActive(settings);
-  const liveDate = settings.time === 'live' && settings.date === null;
-  const dateLabel = liveDate ? 'Местная дата прогноза' : 'Дата предпросмотра по UTC';
   const previewCity = city.zoom !== 1 || city.speed !== 1;
-  const missingPeriod = settings.time !== 'live' && settings.time !== 'custom' && !presets[settings.time];
-  const { cloudCover } = settings;
+  const cityPaused = reducedMotion || city.speed === 0;
+  const speedLabel = cityPaused ? 'Пауза' : `Скорость ${city.speed}×`;
+
+  const liveDate = time === 'live' && settings.date === null;
+  const dateLabel = liveDate ? 'Местная дата прогноза' : 'Дата предпросмотра по UTC';
+  const dateFieldLabel = cycle ? 'Дата старта' : 'Дата';
+  const timeFieldLabel = cycle ? 'Время старта' : 'Время суток';
+  const missingPeriod = isNamedTimePreset(time) && !presets[time];
+
   const coverPreset = cloudCoverPresets.find(({ value }) => value === cloudCover);
   const selectedCover = cloudCover === null ? 'auto' : coverPreset?.value ?? 'custom';
-  const wetWeather = weather !== null && WEATHER_VISUALS[weather.condition].precipitation !== 'none';
+  const canEditPrecipitation = weather !== null && WEATHER_VISUALS[weather.condition].precipitation !== 'none';
+
+  function handleCityChange(nextCity: CityView) {
+    const shouldResetCycleStart = cycle !== null && nextCity.restart !== city.restart;
+    if (shouldResetCycleStart) {
+      onChange({ ...settings, city: nextCity, cycle: { ...cycle, startSecond: 0 } });
+      return;
+    }
+
+    onChange({ ...settings, city: nextCity });
+  }
+
+  function setCycleMinutes(minutes: number) {
+    if (!minutes) {
+      onChange({ ...settings, cycle: null });
+      return;
+    }
+
+    const startSecond = getElapsed();
+    const start = cycle ? cycleInstant(cycle, startSecond) : instant;
+    onChange({ ...settings, cycle: { minutes, origin: start.getTime(), startSecond } });
+  }
 
   return (
     <details className={`win98-window ${styles.panel}`} open>
       <summary className={styles.title}>
         Город и погода {previewWeather && <span>· Предпросмотр </span>}
-        {previewCity && <span>· Зум {city.zoom}× · {reducedMotion || city.speed === 0 ? 'Пауза' : `Скорость ${city.speed}×`}</span>}
+        {previewCity && <span>· Зум {city.zoom}× · {speedLabel}</span>}
       </summary>
       <div className={styles.content}>
         <CityControls
           city={city}
           reducedMotion={reducedMotion}
           seconds={seconds}
-          onChange={(city) => {
-            if (settings.cycle && city.restart !== settings.city.restart) {
-              onChange({ ...settings, city, cycle: { ...settings.cycle, startSecond: 0 } });
-              return;
-            }
-            onChange({ ...settings, city });
-          }}
+          onChange={handleCityChange}
         />
         <SocialMonitor
           displayStreet={displayStreet}
@@ -240,9 +295,17 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
           onChange={(city) => onChange({ ...settings, city })}
           onDemo={() => onChange({
             ...DEFAULT_DEBUG_SETTINGS,
-            date: '2026-06-20', time: 'midday', weather: 'clear', temperature: 22,
+            date: '2026-06-20',
+            time: 'midday',
+            weather: 'clear',
+            temperature: 22,
             weatherReset: settings.weatherReset + 1,
-            city: { ...DEFAULT_DEBUG_SETTINGS.city, focus: 'park', zoom: 2.5, restart: city.restart + 1 },
+            city: {
+              ...DEFAULT_DEBUG_SETTINGS.city,
+              focus: 'park',
+              zoom: 2.5,
+              restart: city.restart + 1,
+            },
           })}
         />
         <label className={styles.selectField}>
@@ -273,7 +336,7 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
           snowPercent={snowPercent}
         />
         <div className={styles.measurementHeader}>
-          <label htmlFor="debug-date">{settings.cycle ? 'Дата старта' : 'Дата'}</label>
+          <label htmlFor="debug-date">{dateFieldLabel}</label>
           <label>
             <input
               type="checkbox"
@@ -299,9 +362,9 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
           }}
         />
         <label className={styles.selectField}>
-          {settings.cycle ? 'Время старта' : 'Время суток'}
+          {timeFieldLabel}
           <select
-            value={settings.time}
+            value={time}
             onChange={(event) => onChange({
               ...settings,
               time: event.target.value as WeatherDebugSettings['time'],
@@ -320,7 +383,7 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
             <option value="custom">Своё время</option>
           </select>
         </label>
-        {settings.time === 'custom' && (
+        {time === 'custom' && (
           <label className={styles.rangeField}>
             <span>Время UTC</span>
             <input
@@ -336,17 +399,8 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
         <label className={styles.selectField}>
           Смена суток
           <select
-            value={settings.cycle?.minutes ?? 0}
-            onChange={(event) => {
-              const minutes = Number(event.target.value);
-              if (!minutes) {
-                onChange({ ...settings, cycle: null });
-                return;
-              }
-              const startSecond = getElapsed();
-              const start = settings.cycle ? cycleInstant(settings.cycle, startSecond) : instant;
-              onChange({ ...settings, cycle: { minutes, origin: start.getTime(), startSecond } });
-            }}
+            value={cycle?.minutes ?? 0}
+            onChange={(event) => setCycleMinutes(Number(event.target.value))}
           >
             <option value={0}>По выбранному времени</option>
             {[1, 5, 15, 60].map((minutes) => (
@@ -354,7 +408,7 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
             ))}
           </select>
         </label>
-        {settings.cycle && <p className={styles.note}>Пауза города останавливает часы. Выбор даты или времени отключает смену суток.</p>}
+        {cycle && <p className={styles.note}>Пауза города останавливает часы. Выбор даты или времени отключает смену суток.</p>}
         <p className={styles.note}>{instant.toISOString().slice(0, 16).replace('T', ' ')} UTC · {dateLabel}</p>
         {missingPeriod && <p className={styles.note}>В этот день выбранного периода нет. Используется текущее время UTC.</p>}
         <fieldset className={styles.measurements} disabled={settings.weather === 'unavailable'}>
@@ -397,18 +451,22 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
           </label>
           {measurements.map(({ key, label, unit, max, step, fallback }) => {
             const value = settings[key];
-            const precipitationDisabled = key === 'precipitation' && !wetWeather;
+            const precipitationDisabled = key === 'precipitation' && !canEditPrecipitation;
+            const isAutomatic = value === null;
+            const sliderDisabled = isAutomatic || precipitationDisabled;
             const currentMeasurement = Math.min(max, Math.max(0, weather?.[key] ?? fallback));
+            const measurementLabel = isAutomatic ? 'авто' : `${value} ${unit}`;
+
             return (
               <div className={styles.measurement} key={key}>
                 <div className={styles.measurementHeader}>
-                  <label htmlFor={`debug-${key}`}>{label}: {value === null ? 'авто' : `${value} ${unit}`}</label>
+                  <label htmlFor={`debug-${key}`}>{label}: {measurementLabel}</label>
                   <label>
                     <input
                       type="checkbox"
                       aria-label={`${label}: автоматически`}
                       disabled={precipitationDisabled}
-                      checked={value === null}
+                      checked={isAutomatic}
                       onChange={(event) => onChange({
                         ...settings,
                         [key]: event.target.checked ? null : currentMeasurement,
@@ -423,7 +481,7 @@ export default function WeatherDebugPanel({ settings, onChange, weather, reduced
                   max={max}
                   step={step}
                   value={value ?? currentMeasurement}
-                  disabled={value === null || precipitationDisabled}
+                  disabled={sliderDisabled}
                   onChange={(event) => onChange({ ...settings, [key]: Number(event.target.value) })}
                 />
                 {precipitationDisabled && <p className={styles.note}>Выберите морось, дождь, снег или грозу.</p>}

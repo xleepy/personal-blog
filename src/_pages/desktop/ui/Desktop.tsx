@@ -25,13 +25,15 @@ type DesktopState = {
 
 export default function Desktop({ posts, children }: { posts: RecentPost[]; children: ReactNode }) {
   const pathname = usePathname().replace(/\/$/, "") || "/";
-  const pageTitle = desktopPageShortcuts.find(({ href }) => href === pathname)?.title
+  const shortcutTitle = desktopPageShortcuts.find(({ href }) => href === pathname)?.title;
+  const pageTitle = shortcutTitle
     ?? posts.find((post) => `/${post.path}` === pathname)?.title;
 
   const [desktop, setDesktop] = useState<DesktopState>(() => ({
     pathname,
     windows: pageTitle ? [{ id: "page", minimized: false }] : [],
   }));
+
   let { windows } = desktop;
 
   // Navigating to a document opens it in front while leaving desktop apps in place.
@@ -42,24 +44,29 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
   }
 
   const activeWindowId = windows.findLast(({ minimized }) => !minimized)?.id;
-
-  const previousActive = useRef(activeWindowId);
+  const previousActiveId = useRef(activeWindowId);
   useEffect(() => {
-    const previous = previousActive.current;
-    previousActive.current = activeWindowId;
-    if (previous === activeWindowId) {
+    const previousId = previousActiveId.current;
+    previousActiveId.current = activeWindowId;
+
+    if (previousId === activeWindowId) {
       return;
     }
-    const previousWindow = document.getElementById(`${previous}-window`);
-    if (previous && (!previousWindow || previousWindow.hidden)) {
-      const task = document.querySelector<HTMLElement>(`.win98-taskbar [aria-controls="${previous}-window"]`);
-      const start = document.querySelector<HTMLElement>(".win98-start-button");
-      (task ?? start)?.focus();
+
+    const previousWindow = document.getElementById(`${previousId}-window`);
+    const shouldReturnFocusToTaskbar = previousId && (!previousWindow || previousWindow.hidden);
+    if (shouldReturnFocusToTaskbar) {
+      const taskButton = document.querySelector<HTMLElement>(
+        `.win98-taskbar [aria-controls="${previousId}-window"]`,
+      );
+      const startButton = document.querySelector<HTMLElement>(".win98-start-button");
+      (taskButton ?? startButton)?.focus();
       return;
     }
-    const active = document.getElementById(`${activeWindowId}-window`);
-    if (active && !active.contains(document.activeElement)) {
-      active.focus({ preventScroll: true });
+
+    const activeWindow = document.getElementById(`${activeWindowId}-window`);
+    if (activeWindow && !activeWindow.contains(document.activeElement)) {
+      activeWindow.focus({ preventScroll: true });
     }
   }, [activeWindowId, pathname]);
 
@@ -67,6 +74,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
     if (activeWindowId === id) {
       return;
     }
+
     setDesktop((current) => ({
       ...current,
       windows: [...current.windows.filter((entry) => entry.id !== id), { id, minimized: false }],
@@ -93,11 +101,17 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
     }
   };
 
-  const explorer = windows.find(({ id }) => id === "recent-posts");
+  const explorerWindow = windows.find(({ id }) => id === "recent-posts");
+  const isExplorerVisible = Boolean(explorerWindow && !explorerWindow.minimized);
+  const hasMinesweeperWindow = windows.some(({ id }) => id === "minesweeper");
+  const hasPaintWindow = windows.some(({ id }) => id === "paint");
+
   const tasks = taskbarOrder.flatMap((id) => {
-    if (!windows.some((entry) => entry.id === id)) {
+    const isOpen = windows.some((window) => window.id === id);
+    if (!isOpen) {
       return [];
     }
+
     const title = id === "page" ? pageTitle : desktopAppTitles[id];
     return title ? [{ id, title }] : [];
   });
@@ -110,25 +124,35 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
             type="button"
             className="win98-desktop-shortcut"
             onClick={() => activateWindow("recent-posts")}
-            aria-expanded={Boolean(explorer && !explorer.minimized)}
+            aria-expanded={isExplorerVisible}
           >
-            <span aria-hidden="true" className="win98-folder-icon"><span /></span>
+            <span aria-hidden="true" className="win98-folder-icon">
+              <span />
+            </span>
             <span className="win98-shortcut-label">Recent Posts</span>
           </button>
-          {desktopPageShortcuts.map(({ href, icon, title }) => (
-            <Link
-              key={href}
-              href={href}
-              className="win98-desktop-shortcut"
-              aria-current={pathname === href ? "page" : undefined}
-              onNavigate={() => restorePage(href)}
-            >
-              <span aria-hidden="true" className={`win98-${icon}-icon`}><span /></span>
-              <span className="win98-shortcut-label">{title}</span>
-            </Link>
-          ))}
+
+          {desktopPageShortcuts.map(({ href, icon, title }) => {
+            const ariaCurrent = pathname === href ? "page" : undefined;
+
+            return (
+              <Link
+                key={href}
+                href={href}
+                className="win98-desktop-shortcut"
+                aria-current={ariaCurrent}
+                onNavigate={() => restorePage(href)}
+              >
+                <span aria-hidden="true" className={`win98-${icon}-icon`}>
+                  <span />
+                </span>
+                <span className="win98-shortcut-label">{title}</span>
+              </Link>
+            );
+          })}
         </div>
-        {explorer && (
+
+        {explorerWindow && (
           <RecentPostsExplorer
             posts={posts}
             onClose={() => closeWindow("recent-posts")}
@@ -136,10 +160,10 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
           />
         )}
         {children}
-        {windows.some(({ id }) => id === "minesweeper") && (
+        {hasMinesweeperWindow && (
           <Minesweeper onClose={() => closeWindow("minesweeper")} />
         )}
-        {windows.some(({ id }) => id === "paint") && (
+        {hasPaintWindow && (
           <Paint onClose={() => closeWindow("paint")} />
         )}
       </main>

@@ -56,7 +56,12 @@ function nextPassenger(people: readonly Resident[], openedAt: number) {
   let earliest = Infinity;
   for (const person of people) {
     const { activity } = person;
-    if (activity.kind === 'away' && activity.until <= openedAt && activity.until < earliest) {
+    if (activity.kind !== 'away') {
+      continue;
+    }
+
+    const readyWhenDoorsOpened = activity.until <= openedAt;
+    if (readyWhenDoorsOpened && activity.until < earliest) {
       returning = person;
       earliest = activity.until;
     }
@@ -69,7 +74,8 @@ export function serveStop(people: Resident[], visit: BusVisit, conditions: Condi
   if (visit.phase !== 'stopped' || conditions.time >= visit.departAt) {
     return visit;
   }
-  if (people.some(({ activity }) => activity.kind === 'boarding' || activity.kind === 'alighting')) {
+  const doorInUse = people.some(({ activity }) => activity.kind === 'boarding' || activity.kind === 'alighting');
+  if (doorInUse) {
     return visit;
   }
 
@@ -86,13 +92,19 @@ export function serveStop(people: Resident[], visit: BusVisit, conditions: Condi
   }
 
   const first = queueOrder(people)[0];
-  if (!first || first.activity.kind !== 'stop' || first.activity.joinedAt === null
-    || first.distance < STOP_ROUTE.queueDistance(0)) {
+  if (!first || first.activity.kind !== 'stop') {
     return visit;
   }
+
+  const { joinedAt } = first.activity;
+  const stillJoiningQueue = joinedAt === null || first.distance < STOP_ROUTE.queueDistance(0);
+  if (stillJoiningQueue) {
+    return visit;
+  }
+
   const passenger = { ...first, distance: 0, stride: 0 };
   const index = people.indexOf(first);
-  if (!willBoard(first, first.activity.joinedAt, conditions)) {
+  if (!willBoard(first, joinedAt, conditions)) {
     people[index] = { ...passenger, activity: { kind: 'leaving', place: 0 } };
     const clearAt = Math.max(visit.departAt, conditions.time + 1.3);
     return { ...visit, departAt: Math.min(latest, clearAt) };

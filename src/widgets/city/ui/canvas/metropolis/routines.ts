@@ -2,7 +2,12 @@ import { RESIDENT_COUNT } from './buildings';
 import { preference } from './choices';
 
 export function commuting(hour: number, weekend: boolean) {
-  return !weekend && ((hour >= 7 && hour < 10) || (hour >= 16 && hour < 19));
+  if (weekend) {
+    return false;
+  }
+
+  const morningRush = hour >= 7 && hour < 10;
+  return morningRush || (hour >= 16 && hour < 19);
 }
 
 export function residentRoutine(seed: number, id: number) {

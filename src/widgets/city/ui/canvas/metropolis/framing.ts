@@ -6,6 +6,7 @@ import { BUS_STOP, QUEUE_CAPACITY, curbPose, queuePosition } from './transit';
 
 const CITY_DISTANCE = 16;
 const DOWNTOWN_WIDTH = 29;
+
 const frontBenchDepth = Math.max(...PARK_BENCHES.map(benchDepth));
 const queueCentre = (queuePosition(QUEUE_CAPACITY - 1) + BUS_STOP.x) / 2;
 const bench = PARK_BENCHES[1];
@@ -38,18 +39,20 @@ type CityFraming = {
 
 function positionCity(district: Group, view: CityFraming) {
   const { aspect, projectionX, height, taskbarHeight, zoom, focus } = view;
-  const landscape = MathUtils.smoothstep(aspect, 0.62, 1.45);
-  const citySpan = MathUtils.lerp(0.86, 0.60, landscape);
-  const cityOffset = MathUtils.lerp(0.08, 0.21, landscape);
+  const landscapeFactor = MathUtils.smoothstep(aspect, 0.62, 1.45);
+  const citySpan = MathUtils.lerp(0.86, 0.60, landscapeFactor);
+  const cityOffset = MathUtils.lerp(0.08, 0.21, landscapeFactor);
   const halfWidth = CITY_DISTANCE / projectionX;
   const scale = Math.min(0.69, 2 * halfWidth * citySpan / DOWNTOWN_WIDTH);
 
   const groundY = -1.03 - scale * 0.35;
   const bottomLimit = 2 * (taskbarHeight + 8) / height - 1;
   const tilt = overviewTilt(scale, groundY, projectionX * aspect, bottomLimit);
+
   district.rotation.set(tilt, 0, 0);
   district.position.set(halfWidth * cityOffset, groundY, -CITY_DISTANCE).applyQuaternion(district.quaternion);
   district.scale.setScalar(scale);
+
   if (zoom === 1) {
     return 0;
   }
@@ -57,20 +60,22 @@ function positionCity(district: Group, view: CityFraming) {
   // Move towards the selected spot in camera space. Pivot around it as the
   // view tilts down so nearby trees don't hide the people at street level.
   const target = view.target ?? targets[focus];
-  const close = MathUtils.smoothstep(zoom, 1, 2.5);
+  const zoomBlend = MathUtils.smoothstep(zoom, 1, 2.5);
   district.translateX(target.x * scale);
   district.translateY(target.y * scale);
   district.translateZ(target.z * scale);
+
   const position = district.position;
-  const panelOffset = 0.14 * landscape * position.z / projectionX;
-  position.x = MathUtils.lerp(position.x, panelOffset, close);
-  position.y = MathUtils.lerp(position.y, 0, close);
+  const panelOffset = 0.14 * landscapeFactor * position.z / projectionX;
+  position.x = MathUtils.lerp(position.x, panelOffset, zoomBlend);
+  position.y = MathUtils.lerp(position.y, 0, zoomBlend);
   position.divideScalar(zoom);
-  district.rotation.x = MathUtils.lerp(tilt, MathUtils.degToRad(28), close);
+  district.rotation.x = MathUtils.lerp(tilt, MathUtils.degToRad(28), zoomBlend);
+
   district.translateX(-target.x * scale);
   district.translateY(-target.y * scale);
   district.translateZ(-target.z * scale);
-  return close;
+  return zoomBlend;
 }
 
 export function frameCity({ scenery, street }: { scenery: Group; street: Group }, view: CityFraming) {

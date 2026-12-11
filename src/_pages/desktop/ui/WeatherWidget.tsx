@@ -1,4 +1,5 @@
 'use client';
+
 import {
   Cloud,
   CloudDrizzle,
@@ -11,26 +12,15 @@ import {
 } from 'react-feather';
 import { useWeather, type WeatherCondition } from '@/entities/weather';
 
-const ICON_MAP: Record<WeatherCondition, FeatherIcon> = {
-  clear: Sun,
-  'partly-cloudy': Cloud,
-  overcast: Cloud,
-  fog: Wind,
-  drizzle: CloudDrizzle,
-  rain: CloudRain,
-  snow: CloudSnow,
-  thunderstorm: CloudLightning,
-};
-
-const LABEL_MAP: Record<WeatherCondition, string> = {
-  clear: 'Clear',
-  'partly-cloudy': 'Partly cloudy',
-  overcast: 'Overcast',
-  fog: 'Fog',
-  drizzle: 'Drizzle',
-  rain: 'Rain',
-  snow: 'Snow',
-  thunderstorm: 'Thunderstorm',
+const WEATHER_DISPLAY: Record<WeatherCondition, { icon: FeatherIcon; label: string }> = {
+  clear: { icon: Sun, label: 'Clear' },
+  'partly-cloudy': { icon: Cloud, label: 'Partly cloudy' },
+  overcast: { icon: Cloud, label: 'Overcast' },
+  fog: { icon: Wind, label: 'Fog' },
+  drizzle: { icon: CloudDrizzle, label: 'Drizzle' },
+  rain: { icon: CloudRain, label: 'Rain' },
+  snow: { icon: CloudSnow, label: 'Snow' },
+  thunderstorm: { icon: CloudLightning, label: 'Thunderstorm' },
 };
 
 function weatherLabel({ weather, status, source }: ReturnType<typeof useWeather>) {
@@ -38,7 +28,7 @@ function weatherLabel({ weather, status, source }: ReturnType<typeof useWeather>
     return status === 'unavailable' ? 'Weather unavailable' : 'Loading weather…';
   }
 
-  const parts = [LABEL_MAP[weather.condition]];
+  const parts = [WEATHER_DISPLAY[weather.condition].label];
   if (status === 'stale') {
     parts.push('Stale');
   }
@@ -48,24 +38,28 @@ function weatherLabel({ weather, status, source }: ReturnType<typeof useWeather>
   if (source === 'prague') {
     parts.push('Prague fallback');
   }
+
   return parts.join(' · ');
 }
 
 export default function WeatherWidget() {
   const forecast = useWeather();
   const { weather, status } = forecast;
-  const Icon = weather ? ICON_MAP[weather.condition] : Cloud;
+
+  const Icon = weather ? WEATHER_DISPLAY[weather.condition].icon : Cloud;
   const label = weatherLabel(forecast);
-  const temperature = weather ? Math.round(weather.temperature) : null;
+
+  const temperature = weather ? `${Math.round(weather.temperature)}°C` : '';
   const staleMark = status === 'stale' ? '*' : '';
-  const reading = temperature === null ? '—°' : `${temperature}°C${staleMark}`;
+  const reading = temperature ? `${temperature}${staleMark}` : '—°';
+  const accessibleLabel = temperature ? `${temperature} · ${label}` : label;
 
   return (
     <div
       className="win98-weather-tray"
       role="status"
       title={label}
-      aria-label={`${temperature !== null ? `${temperature}°C · ` : ''}${label}`}
+      aria-label={accessibleLabel}
     >
       <Icon aria-hidden="true" size={18} />
       <span className="font-bold">{reading}</span>

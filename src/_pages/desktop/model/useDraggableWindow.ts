@@ -23,74 +23,106 @@ export function useDraggableWindow({
   initialHeight,
 }: DraggableWindowOptions = {}) {
   const windowRef = useRef<HTMLElement>(null);
-  const gesture = useRef<Gesture | null>(null);
+  const gestureRef = useRef<Gesture | null>(null);
+
   const [action, setAction] = useState<Gesture["action"]>();
-  const [preferred, setPreferred] = useState<WindowRect>();
-  const [desktop, setDesktop] = useState<DOMRect>();
-  const positioned = !!preferred;
+  const [preferredRect, setPreferredRect] = useState<WindowRect>();
+  const [desktopBounds, setDesktopBounds] = useState<DOMRect>();
+
+  const hasPreferredPosition = Boolean(preferredRect);
 
   useEffect(() => {
-    const area = windowRef.current?.parentElement;
-    if (!positioned || !area) {
+    const desktopArea = windowRef.current?.parentElement;
+    if (!hasPreferredPosition || !desktopArea) {
       return;
     }
-    const observer = new ResizeObserver(() => setDesktop(area.getBoundingClientRect()));
-    observer.observe(area);
+
+    const observer = new ResizeObserver(() => setDesktopBounds(desktopArea.getBoundingClientRect()));
+    observer.observe(desktopArea);
+
     return () => observer.disconnect();
-  }, [positioned]);
+  }, [hasPreferredPosition]);
 
   function begin(event: PointerEvent<HTMLElement>, action: Gesture["action"]) {
-    const element = windowRef.current;
-    const area = element?.parentElement;
-    if (!element || !area || gesture.current || event.button !== 0) {
+    const windowElement = windowRef.current;
+    const desktopArea = windowElement?.parentElement;
+    if (!windowElement || !desktopArea) {
       return;
     }
-    if ((event.target as Element).closest(".win98-titlebar-actions")) {
+
+    const canStartGesture = !gestureRef.current
+      && event.button === 0
+      && !(event.target as Element).closest(".win98-titlebar-actions");
+    if (!canStartGesture) {
       return;
     }
 
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    const bounds = area.getBoundingClientRect();
-    const { left, top, width, height } = element.getBoundingClientRect();
-    const rect = fitWindow({ left: left - bounds.left, top: top - bounds.top, width, height }, bounds);
-    gesture.current = { action, pointerId: event.pointerId, x: event.clientX, y: event.clientY, rect };
-    setDesktop(bounds);
+
+    const bounds = desktopArea.getBoundingClientRect();
+    const { left, top, width, height } = windowElement.getBoundingClientRect();
+    const relativeRect = {
+      left: left - bounds.left,
+      top: top - bounds.top,
+      width,
+      height,
+    };
+    const startingRect = fitWindow(relativeRect, bounds);
+
+    gestureRef.current = {
+      action,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      rect: startingRect,
+    };
+    setDesktopBounds(bounds);
     setAction(action);
   }
 
   function move(event: PointerEvent<HTMLElement>) {
-    const drag = gesture.current;
-    if (!desktop || !drag || drag.pointerId !== event.pointerId) {
+    const gesture = gestureRef.current;
+    const canUpdateGesture = desktopBounds && gesture && gesture.pointerId === event.pointerId;
+    if (!canUpdateGesture) {
       return;
     }
-    const x = event.clientX - drag.x;
-    const y = event.clientY - drag.y;
-    const rect = fitWindow(drag.rect, desktop);
-    if (drag.action === "resize") {
-      setPreferred(resizeWindow(rect, { x, y }, desktop, { width: minWidth, height: minHeight }));
+
+    const delta = { x: event.clientX - gesture.x, y: event.clientY - gesture.y };
+    const startingRect = fitWindow(gesture.rect, desktopBounds);
+
+    if (gesture.action === "resize") {
+      const minimumSize = { width: minWidth, height: minHeight };
+      setPreferredRect(resizeWindow(startingRect, delta, desktopBounds, minimumSize));
       return;
     }
-    setPreferred(fitWindow({ ...rect, left: rect.left + x, top: rect.top + y }, desktop));
+
+    const movedRect = {
+      ...startingRect,
+      left: startingRect.left + delta.x,
+      top: startingRect.top + delta.y,
+    };
+    setPreferredRect(fitWindow(movedRect, desktopBounds));
   }
 
   function finish(event: PointerEvent<HTMLElement>) {
-    if (gesture.current?.pointerId === event.pointerId) {
-      gesture.current = null;
+    if (gestureRef.current?.pointerId === event.pointerId) {
+      gestureRef.current = null;
       setAction(undefined);
     }
   }
 
-  const pointerEvents = { onPointerMove: move, onLostPointerCapture: finish };
   let windowStyle: CSSProperties = { height: initialHeight };
-  if (preferred && desktop) {
+  if (preferredRect && desktopBounds) {
     windowStyle = {
-      ...fitWindow(preferred, desktop),
+      ...fitWindow(preferredRect, desktopBounds),
       position: "absolute",
       transform: "none",
       maxHeight: "100%",
     };
   }
+
+  const pointerEvents = { onPointerMove: move, onLostPointerCapture: finish };
 
   return {
     windowRef,

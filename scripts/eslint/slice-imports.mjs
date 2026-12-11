@@ -20,25 +20,38 @@ export const sliceImports = {
 
     function check({ source }) {
       const id = source?.value;
-      if (!id || !(id.startsWith("@/") || id.startsWith("."))) {
+      if (!id) {
         return;
       }
-      const target = id.startsWith("@/")
+
+      const usesSourceAlias = id.startsWith("@/");
+      if (!usesSourceAlias && !id.startsWith(".")) {
+        return;
+      }
+
+      const target = usesSourceAlias
         ? path.resolve(root, id.slice(2))
         : path.resolve(path.dirname(context.filename), id);
       const [to, name, ...rest] = path.relative(root, target).split(path.sep);
       if (!layers.includes(to)) {
         return;
       }
-      const segmented = to === "app" || to === "shared";
-      if (layer === to && (segmented || slice === name)) {
+      const targetHasSlices = to !== "app" && to !== "shared";
+      const staysInsideLayerBoundary = layer === to && (!targetHasSlices || slice === name);
+      if (staysInsideLayerBoundary) {
         return;
       }
       if (layers.indexOf(to) <= layers.indexOf(layer)) {
         context.report({ node: source, messageId: "direction" });
         return;
       }
-      if (!segmented && (!name || (rest.length && rest.join("/") !== "server"))) {
+
+      if (!targetHasSlices) {
+        return;
+      }
+
+      const usesPublicEntry = Boolean(name) && (rest.length === 0 || rest.join("/") === "server");
+      if (!usesPublicEntry) {
         context.report({ node: source, messageId: "entry" });
       }
     }

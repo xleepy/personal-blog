@@ -39,7 +39,13 @@ function roomSchedule({ building, floor, column, columns }: WindowFace) {
       }
       const visit = (seconds + household) / 34;
       const current = Math.floor(visit);
-      return roomIndex === current % roomCount || (visit - current < 0.1 && roomIndex === (current + roomCount - 1) % roomCount);
+      const inCurrentRoom = roomIndex === current % roomCount;
+      if (inCurrentRoom) {
+        return true;
+      }
+
+      const justChangedRooms = visit - current < 0.1;
+      return justChangedRooms && roomIndex === (current + roomCount - 1) % roomCount;
     }
     const working = !weekend && hour >= wakes && hour < shiftEnd;
     const active = office ? working : awake;
@@ -82,8 +88,13 @@ export class WindowLayer {
       geometry,
       update({ hour, seconds, occupied, preparing = 0, weekend = false, darkness, tint }: Lighting) {
         const second = Math.floor(seconds);
-        if (second === lastSecond && hour === lastHour && occupied === lastOccupied
-          && preparing === lastPreparing && weekend === lastWeekend && darkness === lastDarkness && tint.equals(lastTint)) {
+        const roomScheduleUnchanged = second === lastSecond
+          && hour === lastHour
+          && occupied === lastOccupied
+          && preparing === lastPreparing
+          && weekend === lastWeekend;
+        const lightingUnchanged = roomScheduleUnchanged && darkness === lastDarkness && tint.equals(lastTint);
+        if (lightingUnchanged) {
           return;
         }
         lastSecond = second;

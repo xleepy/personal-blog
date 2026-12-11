@@ -22,10 +22,29 @@ export type WeatherDebugSettings = {
 };
 
 export const DEFAULT_DEBUG_SETTINGS: WeatherDebugSettings = {
-  city: { zoom: 1, focus: 'stop', speed: 1, seed: 42, restart: 0, steps: 0 }, cycle: null,
-  weather: 'live', time: 'live', hour: 11, date: null, clouds: 'auto',
-  temperature: null, snowCover: null, weatherReset: 0,
-  cloudCover: null, precipitation: null, windSpeed: null, windDirection: null,
+  city: {
+    zoom: 1,
+    focus: 'stop',
+    speed: 1,
+    seed: 42,
+    restart: 0,
+    steps: 0,
+  },
+  cycle: null,
+
+  weather: 'live',
+  time: 'live',
+  hour: 11,
+  date: null,
+
+  clouds: 'auto',
+  temperature: null,
+  snowCover: null,
+  weatherReset: 0,
+  cloudCover: null,
+  precipitation: null,
+  windSpeed: null,
+  windDirection: null,
 };
 
 const PRESETS: Record<WeatherCondition, { code: number; cover: number; rain: number; wind: number }> = {
@@ -40,13 +59,23 @@ const PRESETS: Record<WeatherCondition, { code: number; cover: number; rain: num
 };
 
 function hasWeatherOverride(settings: WeatherDebugSettings) {
-  return settings.weather !== 'live' || settings.clouds !== 'auto' || settings.temperature !== null
-    || settings.cloudCover !== null || settings.precipitation !== null
-    || settings.windSpeed !== null || settings.windDirection !== null;
+  const overridesPreset = settings.weather !== 'live' || settings.clouds !== 'auto';
+  if (overridesPreset) {
+    return true;
+  }
+
+  return settings.temperature !== null
+    || settings.cloudCover !== null
+    || settings.precipitation !== null
+    || settings.windSpeed !== null
+    || settings.windDirection !== null;
 }
 
 export function isWeatherDebugActive(settings: WeatherDebugSettings) {
-  return settings.cycle !== null || settings.time !== 'live' || settings.date !== null || settings.snowCover !== null || hasWeatherOverride(settings);
+  const hasClockOverride = settings.cycle !== null
+    || settings.time !== 'live'
+    || settings.date !== null;
+  return hasClockOverride || settings.snowCover !== null || hasWeatherOverride(settings);
 }
 
 function previewCloudCover(profile: CloudProfile) {
@@ -63,12 +92,18 @@ function previewForecast(live: WeatherData | null, weather: 'live' | WeatherCond
   }
   const condition = weather === 'live' ? 'clear' : weather;
   const preset = PRESETS[condition];
+
   return {
-    condition, weatherCode: preset.code,
-    temperature: live?.temperature ?? 0, humidity: condition === 'fog' ? 100 : 65,
-    cloudCover: preset.cover, precipitation: preset.rain,
-    windSpeed: preset.wind, windDirection: 270,
-    latitude: live?.latitude ?? 50.0755, longitude: live?.longitude ?? 14.4378,
+    condition,
+    weatherCode: preset.code,
+    temperature: live?.temperature ?? 0,
+    humidity: condition === 'fog' ? 100 : 65,
+    cloudCover: preset.cover,
+    precipitation: preset.rain,
+    windSpeed: preset.wind,
+    windDirection: 270,
+    latitude: live?.latitude ?? 50.0755,
+    longitude: live?.longitude ?? 14.4378,
   };
 }
 
@@ -81,9 +116,11 @@ export function getDebugWeather(live: WeatherData | null, settings: WeatherDebug
   }
 
   const base = previewForecast(live, settings.weather);
-  const defaultCover = settings.clouds === 'auto' ? base.cloudCover
+  const defaultCover = settings.clouds === 'auto'
+    ? base.cloudCover
     : Math.max(base.cloudCover ?? 0, previewCloudCover(settings.clouds));
   const replacesLayers = settings.cloudCover !== null;
+
   return {
     ...base,
     temperature: settings.temperature ?? base.temperature,
@@ -101,12 +138,17 @@ export function getDebugWeather(live: WeatherData | null, settings: WeatherDebug
 
 export type TimePresets = Partial<Record<TimeOfDay, Date>>;
 
+export function isNamedTimePreset(time: WeatherDebugSettings['time']): time is TimeOfDay {
+  return time !== 'live' && time !== 'custom';
+}
+
 // Use the same solar boundaries as the renderer. Some dates at high latitudes
 // have no sunrise, sunset or night, so only offer periods that actually occur.
 export function getTimePresets(date: string, latitude: number, longitude: number): TimePresets {
   const midnight = Date.parse(`${date}T00:00:00Z`);
   const presets: TimePresets = {};
-  const best: Partial<Record<TimeOfDay, number>> = {};
+  const bestDistance: Partial<Record<TimeOfDay, number>> = {};
+
   for (let minute = 0; minute < 1440; minute += 5) {
     const instant = new Date(midnight + minute * 60_000);
     const sun = getSolarPosition(instant, latitude, longitude);
@@ -120,12 +162,13 @@ export function getTimePresets(date: string, latitude: number, longitude: number
       sunset: Math.abs(sun.elevation - 1),
       dusk: Math.abs(sun.elevation + 6),
     }[period];
-    if (distance >= (best[period] ?? Infinity)) {
+    if (distance >= (bestDistance[period] ?? Infinity)) {
       continue;
     }
-    best[period] = distance;
+    bestDistance[period] = distance;
     presets[period] = instant;
   }
+
   return presets;
 }
 
@@ -133,12 +176,14 @@ export function getDebugTime(settings: WeatherDebugSettings, live: ReturnType<ty
   if (settings.time === 'live' && settings.date === null) {
     return live;
   }
-  if (settings.time !== 'live' && settings.time !== 'custom') {
+
+  if (isNamedTimePreset(settings.time)) {
     const preset = presets[settings.time];
     if (preset) {
       return getSolarVisuals(preset, live.latitude, live.longitude);
     }
   }
+
   const date = settings.date ?? live.calendarDate;
   const midnight = Date.parse(`${date}T00:00:00Z`);
   const currentTime = live.date.getTime() % 86_400_000;

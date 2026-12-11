@@ -34,9 +34,11 @@ export function Rain({
 }) {
   const meshRef = useRef<Mesh<InstancedBufferGeometry, ShaderMaterial>>(null);
   const [seeds] = useState(createDropSeeds);
-  const strength = Math.log1p(1.75 * MathUtils.clamp(rate, 0, MAX_VISIBLE_RATE)) / Math.log1p(1.75 * MAX_VISIBLE_RATE);
+
+  const visibleRate = MathUtils.clamp(rate, 0, MAX_VISIBLE_RATE);
+  const targetStrength = Math.log1p(1.75 * visibleRate) / Math.log1p(1.75 * MAX_VISIBLE_RATE);
   const [initialUniforms] = useState(() => ({
-    rainStrength: { value: strength },
+    rainStrength: { value: targetStrength },
     density: { value: 0 },
     fallPhase: { value: 0 },
     drawingBufferHeight: { value: 1 },
@@ -50,13 +52,19 @@ export function Rain({
     if (!mesh) {
       return;
     }
+
     // R3F copies uniform entries when applying the material props.
     const uniforms = mesh.material.uniforms as typeof initialUniforms;
     const step = getPrecipitationStep(delta, reducedMotion);
-    const currentStrength = reducedMotion ? strength : MathUtils.damp(uniforms.rainStrength.value, strength, 4, step);
+    const currentStrength = reducedMotion
+      ? targetStrength
+      : MathUtils.damp(uniforms.rainStrength.value, targetStrength, 4, step);
+
     // At this point the final faded drops would be subpixel. Stop drawing clear frames.
-    const rainStrength = strength === 0 && currentStrength < 0.002 ? 0 : currentStrength;
+    const dropsHaveFaded = targetStrength === 0 && currentStrength < 0.002;
+    const rainStrength = dropsHaveFaded ? 0 : currentStrength;
     const density = MAX_DROPS * rainStrength ** 0.82;
+
     uniforms.rainStrength.value = rainStrength;
     uniforms.density.value = density;
     mesh.geometry.instanceCount = Math.ceil(density);
@@ -67,13 +75,16 @@ export function Rain({
 
     placePrecipitation(mesh, camera, zoom);
     uniforms.drawingBufferHeight.value = Math.max(1, gl.domElement.height);
+
     const wind = projectWind(windSpeed, windDirection, camera.rotation.y, 0.17);
     uniforms.windVelocity.value.set(wind.x, wind.z);
     const offset = uniforms.windOffset.value;
     offset.x = MathUtils.euclideanModulo(offset.x + wind.x * step / RAIN_VOLUME.width, 1);
     offset.y = MathUtils.euclideanModulo(offset.y + wind.z * step / RAIN_VOLUME.depth, 1);
+
     // Using the height as the period makes the shader's integer traversal rates scene units/s.
-    uniforms.fallPhase.value = MathUtils.euclideanModulo(uniforms.fallPhase.value + step / RAIN_VOLUME.height, 1);
+    const fallAdvance = step / RAIN_VOLUME.height;
+    uniforms.fallPhase.value = MathUtils.euclideanModulo(uniforms.fallPhase.value + fallAdvance, 1);
   });
 
   return (

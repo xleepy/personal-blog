@@ -17,7 +17,9 @@ export const puddleFragment = /* glsl */ `
     // and an independent phase. Forecast intensity chooses which impacts occur.
     float time = puddleClock + fract(seed * 1.37);
     float age = fract(time);
-    if (age < puddleImpactAge.x || age > puddleImpactAge.y) {
+    float youngestImpactAge = puddleImpactAge.x;
+    float oldestImpactAge = puddleImpactAge.y;
+    if (age < youngestImpactAge || age > oldestImpactAge) {
       return 0.0;
     }
     vec2 key = vec2(seed, mod(floor(time), ${PUDDLE_CLOCK_PERIOD}.0));

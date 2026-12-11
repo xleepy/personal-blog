@@ -25,6 +25,8 @@ const formatDate = (date: string) =>
   }).format(new Date(date));
 
 export default function RecentPostsExplorer({ posts, onClose, onOpenPost }: RecentPostsExplorerProps) {
+  const objectLabel = posts.length === 1 ? "object" : "objects";
+
   return (
     <Win98WindowShell
       windowId="recent-posts"
@@ -76,29 +78,33 @@ export default function RecentPostsExplorer({ posts, onClose, onOpenPost }: Rece
               </tr>
             </thead>
             <tbody>
-              {posts.map((post) => (
-                <tr key={post.path}>
-                  <td>
-                    <Link
-                      href={`/${post.path}`}
-                      className="win98-file-link"
-                      onNavigate={() => onOpenPost(`/${post.path}`)}
-                    >
-                      <span aria-hidden="true" className="win98-document-icon" />
-                      <span>{post.title}</span>
-                    </Link>
-                  </td>
-                  <td>{formatDate(post.modifiedAt)}</td>
-                  <td>Blog Post</td>
-                </tr>
-              ))}
+              {posts.map(({ path, title, modifiedAt }) => {
+                const href = `/${path}`;
+
+                return (
+                  <tr key={path}>
+                    <td>
+                      <Link
+                        href={href}
+                        className="win98-file-link"
+                        onNavigate={() => onOpenPost(href)}
+                      >
+                        <span aria-hidden="true" className="win98-document-icon" />
+                        <span>{title}</span>
+                      </Link>
+                    </td>
+                    <td>{formatDate(modifiedAt)}</td>
+                    <td>Blog Post</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </div>
 
       <div className="win98-status-bar">
-        <span>{posts.length} object{posts.length === 1 ? "" : "s"}</span>
+        <span>{posts.length} {objectLabel}</span>
         <span>My Computer</span>
       </div>
     </Win98WindowShell>

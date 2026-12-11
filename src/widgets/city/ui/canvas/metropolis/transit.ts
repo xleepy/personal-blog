@@ -9,9 +9,11 @@ export const BUS_DOOR = { along: 0.72, width: 0.34, sill: 0.13, header: 0.75, re
 export const BUS_STOP = { direction: 1, x: 4.05, signOffset: 2.64 } as const;
 const parkedX = BUS_STOP.x - BUS_STOP.direction * BUS_DOOR.along;
 export const BUS_STOP_DISTANCE = STREET_END + BUS_STOP.direction * parkedX;
+
 const parkedBus = boulevardVehiclePose(parkedX, BUS_STOP.direction);
 const cos = Math.cos(parkedBus.heading);
 const sin = Math.sin(parkedBus.heading);
+
 const curbAcross = 0.56;
 const insideAcross = -0.07;
 const doorHeading = parkedBus.heading + Math.PI / 2;
@@ -26,7 +28,6 @@ function doorPoint(across: number) {
 export const busCurb = doorPoint(curbAcross);
 const queueOffset = busCurb.z - streetDepth(busCurb.x);
 export const QUEUE_ENTRY_X = BUS_STOP.x - 5.05;
-const TURN_SECONDS = 0.22;
 export const QUEUE_CAPACITY = 5;
 
 type Walk = { length: number; pace: number; duration: number };
@@ -52,14 +53,19 @@ function sampleCurbWalk(walk: CurbWalk, elapsed: number) {
   return { ...curbPose(walk.from + distance), stride, phase };
 }
 
-const doorwayWalk = planWalk(curbAcross - insideAcross, 0.88);
 export function queuePosition(place: number) {
   return BUS_STOP.x - 0.72 - place * 0.58;
 }
 
-const first = queuePosition(0);
-const approach = { from: first, ...planWalk(busCurb.x - first, 0.92) };
-const reachesDoorAt = approach.duration + TURN_SECONDS;
+const TURN_SECONDS = 0.22;
+const doorwayWalk = planWalk(curbAcross - insideAcross, 0.88);
+const firstQueuePosition = queuePosition(0);
+const curbApproach = {
+  from: firstQueuePosition,
+  ...planWalk(busCurb.x - firstQueuePosition, 0.92),
+};
+const reachesDoorAt = curbApproach.duration + TURN_SECONDS;
+
 export const BOARD_SECONDS = reachesDoorAt + doorwayWalk.duration;
 export const EXIT_SECONDS = doorwayWalk.duration;
 export const MAX_DWELL_SECONDS = 18;
@@ -81,14 +87,20 @@ export function busStopPassingOffset(x: number) {
 }
 
 export function boardingPose(elapsed: number) {
-  if (elapsed < approach.duration) {
-    return sampleCurbWalk(approach, elapsed);
+  if (elapsed < curbApproach.duration) {
+    return sampleCurbWalk(curbApproach, elapsed);
   }
+
   const doorwayElapsed = elapsed - reachesDoorAt;
   if (doorwayElapsed < 0) {
     const pose = curbPose(busCurb.x);
     const turn = MathUtils.smoothstep(doorwayElapsed, -TURN_SECONDS, 0);
-    return { ...pose, heading: MathUtils.lerp(pose.heading, doorHeading, turn), stride: 0, phase: 0 };
+    return {
+      ...pose,
+      heading: MathUtils.lerp(pose.heading, doorHeading, turn),
+      stride: 0,
+      phase: 0,
+    };
   }
 
   return doorwayPose(doorwayElapsed, false);
@@ -102,11 +114,15 @@ function doorwayPose(elapsed: number, exiting: boolean) {
   const { distance, stride, phase } = sampleWalk(doorwayWalk, elapsed);
   const exitPhase = walkingPhase(doorwayWalk.length - distance);
   const heading = exiting ? doorHeading - Math.PI : doorHeading;
+
   const across = curbAcross - distance;
   // The leading foot reaches the edge before the center of the passenger.
   const step = 1 - MathUtils.smoothstep(across, BUS_WIDTH / 2 + 0.09, curbAcross);
   return {
-    ...doorPoint(across), heading, stride, phase: exiting ? exitPhase : phase,
+    ...doorPoint(across),
+    heading,
+    stride,
+    phase: exiting ? exitPhase : phase,
     height: MathUtils.lerp(SIDEWALK_Y, parkedBus.height + BUS_DOOR.sill, step),
   };
 }

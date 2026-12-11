@@ -2,6 +2,7 @@ import Win98Window from "./Win98Window";
 
 export async function PostWindow({ slug, title }: { slug: string; title: string }) {
   const { default: Post } = await import(`@/markdown/posts/${slug}.mdx`);
+
   return (
     <Win98Window
       title={`${title} - WordPad`}

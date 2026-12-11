@@ -17,13 +17,14 @@ export type SidewalkWalker = {
 };
 
 function reachesCrossing(walker: Walker, position: number, crossingX: number, deadline: number) {
-  const from = (position - crossingX) * walker.direction;
-  if (Math.abs(from) <= CROSSING_RADIUS) {
+  const distancePastCrossing = (position - crossingX) * walker.direction;
+  if (Math.abs(distancePastCrossing) <= CROSSING_RADIUS) {
     return true;
   }
-  if (from > 0) {
+  if (distancePastCrossing > 0) {
     return false;
   }
+
   return (walkerPose(walker, deadline).x - crossingX) * walker.direction >= -CROSSING_RADIUS;
 }
 
@@ -34,10 +35,17 @@ function approachRate(person: SidewalkWalker, neighbours: readonly SidewalkWalke
       continue;
     }
     const gap = (other.pose.x - pose.x) * walker.direction;
-    if (gap > 0.38 && gap < 1 && walker.pace > other.pose.stride * other.walker.pace) {
-      return Math.max(0.8, other.pose.stride * other.walker.pace / walker.pace);
+    const closeAhead = gap > 0.38 && gap < 1;
+    if (!closeAhead) {
+      continue;
+    }
+
+    const neighbourSpeed = other.pose.stride * other.walker.pace;
+    if (walker.pace > neighbourSpeed) {
+      return Math.max(0.8, neighbourSpeed / walker.pace);
     }
   }
+
   return 1;
 }
 
@@ -56,13 +64,25 @@ function spaceWalkers(walkers: SidewalkWalker[]) {
           continue;
         }
         const room = 0.32 * (1 - MathUtils.smoothstep(gap, 0.26, 1.15));
-        person.sidewalkOffset = direction * Math.max(direction * person.sidewalkOffset, direction * other.sidewalkOffset + room);
+        person.sidewalkOffset = direction * Math.max(
+          direction * person.sidewalkOffset,
+          direction * other.sidewalkOffset + room,
+        );
       }
     }
   }
 }
 
-export function getSidewalkActivity({ previousWalkers, crossings, time, delta, initial, walkingRate, daylight, parkActivity }: {
+export function getSidewalkActivity({
+  previousWalkers,
+  crossings,
+  time,
+  delta,
+  initial,
+  walkingRate,
+  daylight,
+  parkActivity,
+}: {
   previousWalkers: readonly SidewalkWalker[];
   crossings: ReadonlyMap<Direction, SidewalkCrossing>;
   time: number;
@@ -72,37 +92,51 @@ export function getSidewalkActivity({ previousWalkers, crossings, time, delta, i
   daylight: number;
   parkActivity: number;
 }) {
-  const count = Math.round(WALKERS.length * MathUtils.lerp(0.65, 1, daylight) * MathUtils.lerp(0.90, 1, parkActivity));
+  const daylightAttendance = MathUtils.lerp(0.65, 1, daylight);
+  const weatherAttendance = MathUtils.lerp(0.90, 1, parkActivity);
+  const targetCount = Math.round(WALKERS.length * daylightAttendance * weatherAttendance);
+
   const walkers: SidewalkWalker[] = [];
   const crossingBusy: Record<Direction, boolean> = { 1: false, [-1]: false };
 
   for (const [index, walker] of WALKERS.entries()) {
     const previous = previousWalkers.find((person) => person.index === index);
-    if (!previous && index >= count) {
+    const aboveAttendanceTarget = index >= targetCount;
+    if (!previous && aboveAttendanceTarget) {
       continue;
     }
+
     const rate = previous ? approachRate(previous, previousWalkers) : 1;
     const entryTime = initial ? time : -walker.offset;
     let clock = previous ? previous.time + delta * walkingRate * rate : entryTime;
     let pose = walkerPose(walker, clock);
     pose.stride *= rate;
-    if (index >= count && Math.abs(pose.x) > STREET_END - 1) {
+    if (aboveAttendanceTarget && Math.abs(pose.x) > STREET_END - 1) {
       continue;
     }
-    if (!previous && !initial && previousWalkers.some((other) =>
-      other.walker.sidewalk === walker.sidewalk && Math.abs(other.pose.x - pose.x) < 1)) {
+
+    const entryCrowded = !previous && !initial && previousWalkers.some((other) => (
+      other.walker.sidewalk === walker.sidewalk && Math.abs(other.pose.x - pose.x) < 1
+    ));
+    if (entryCrowded) {
       continue;
     }
 
     const crossing = crossings.get(walker.sidewalk);
-    const needsCrossing = crossing && reachesCrossing(walker, pose.x, crossing.x, clock + crossing.crossingSeconds * walkingRate);
+    const needsCrossing = crossing && reachesCrossing(
+      walker,
+      pose.x,
+      crossing.x,
+      clock + crossing.crossingSeconds * walkingRate,
+    );
     const carHasPriority = needsCrossing && crossing.turnCommitted;
     if (carHasPriority && !previous) {
       continue;
     }
     if (carHasPriority && previous) {
-      const approaching = (previous.pose.x - crossing.x) * walker.direction < -CROSSING_RADIUS;
-      if (approaching && Math.abs(pose.x - crossing.x) <= CROSSING_RADIUS) {
+      const wasBeforeCrossing = (previous.pose.x - crossing.x) * walker.direction < -CROSSING_RADIUS;
+      const entersCrossing = wasBeforeCrossing && Math.abs(pose.x - crossing.x) <= CROSSING_RADIUS;
+      if (entersCrossing) {
         clock = previous.time;
         pose = { ...previous.pose, stride: 0 };
       }
@@ -110,11 +144,15 @@ export function getSidewalkActivity({ previousWalkers, crossings, time, delta, i
     if (needsCrossing) {
       crossingBusy[walker.sidewalk] = true;
     }
+
     const walksBesideQueue = walker.sidewalk === BUS_STOP.direction && walker.direction !== BUS_STOP.direction;
     const passingRoom = walksBesideQueue ? BUS_STOP.direction * busStopPassingOffset(pose.x) : 0;
-    const sidewalkOffset = walker.sidewalk * SIDEWALK_OFFSET + walker.direction * WALKING_LANE_OFFSET + passingRoom;
+    const sidewalkCentre = walker.sidewalk * SIDEWALK_OFFSET;
+    const laneOffset = walker.direction * WALKING_LANE_OFFSET;
+    const sidewalkOffset = sidewalkCentre + laneOffset + passingRoom;
     walkers.push({ index, walker, time: clock, pose, sidewalkOffset });
   }
+
   spaceWalkers(walkers);
   return { walkers, crossingBusy };
 }

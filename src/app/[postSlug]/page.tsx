@@ -11,9 +11,12 @@ export async function generateStaticParams() {
 
 async function getPost(params: Props["params"]) {
   const { postSlug } = await params;
-  if (!(await getPostSlugs()).includes(postSlug)) {
+  const postSlugs = await getPostSlugs();
+
+  if (!postSlugs.includes(postSlug)) {
     notFound();
   }
+
   return { slug: postSlug, title: await getPostTitle(postSlug) };
 }
 

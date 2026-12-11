@@ -5,10 +5,20 @@ import type { CloudProfile } from './types';
 
 export type AtmosphericWeather = WeatherData & { manualCloudCover?: boolean };
 
-const COVER = { clear: 0.04, 'partly-cloudy': 0.42, overcast: 0.98, fog: 1, drizzle: 0.95, rain: 0.98, snow: 0.96, thunderstorm: 1 };
+const COVER = {
+  clear: 0.04,
+  'partly-cloudy': 0.42,
+  overcast: 0.98,
+  fog: 1,
+  drizzle: 0.95,
+  rain: 0.98,
+  snow: 0.96,
+  thunderstorm: 1,
+};
 const LAYERED_CONDITIONS = new Set<WeatherCondition>(['overcast', 'fog', 'drizzle', 'rain', 'snow']);
 const SHOWER_CODES = [80, 81, 82, 85, 86];
 const FALLBACK_RAIN_RATE: Partial<Record<WeatherCondition, number>> = { drizzle: 0.2, rain: 2, thunderstorm: 6 };
+
 const DEFAULT_CLOUD_SHAPE = {
   cloudFlatness: 0,
   cloudRaggedness: 0,
@@ -39,14 +49,17 @@ function selectCloudProfile({ lowCloudCover, highCloudCover, condition, convecti
   if (highOnly) {
     return 'cirrus';
   }
+
   const layeredWeather = condition !== undefined && LAYERED_CONDITIONS.has(condition);
   if (!convective && layeredWeather) {
     return 'stratus';
   }
+
   const distinctLayers = highCloudCover > 0.25 && lowCloudCover > 0.08;
   if (distinctLayers) {
     return 'mixed';
   }
+
   if (!convective && lowCloudCover > 0.6) {
     return 'stratocumulus';
   }
@@ -76,34 +89,52 @@ function getCloudLayers(weather: AtmosphericWeather | null, { cloudCover, cloudO
   const mid = cloudFraction(weather?.cloudCoverMid);
   const high = cloudFraction(weather?.cloudCoverHigh);
   const hasCompleteLayers = low !== undefined && mid !== undefined && high !== undefined;
+
   // Incomplete layers cannot establish a clear lower sky. Use total cover in that case.
   const observedLowCover = hasCompleteLayers ? Math.max(low, mid) : cloudCover;
   // Retain a substantial lower cloud body when showers and layer estimates disagree.
   const needsConvectiveBody = convective && !weather?.manualCloudCover && observedLowCover < 0.15;
   const lowCloudCover = needsConvectiveBody ? Math.max(cloudCover, 0.55) : observedLowCover;
   const highCloudCover = high ?? cloudCover * 0.2;
-  const cloudProfile = selectCloudProfile({ lowCloudCover, highCloudCover, condition: weather?.condition, convective });
+  const cloudProfile = selectCloudProfile({
+    lowCloudCover,
+    highCloudCover,
+    condition: weather?.condition,
+    convective,
+  });
   return { cloudProfile, lowCloudCover, highCloudCover };
 }
 
 export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride: CloudProfile | 'auto' = 'auto') {
   const preset = weather ? WEATHER_VISUALS[weather.condition] : DEFAULT_WEATHER_VISUALS;
+
   // An unavailable observation uses a quiet neutral sky, without invented precipitation.
   const reportedCover = weather?.cloudCover;
   const fallbackCover = weather ? COVER[weather.condition] : 0.25;
   const cover = reportedCover === undefined ? fallbackCover : reportedCover / 100;
   const cloudCover = Math.max(0, Math.min(1, cover));
-  const isFog = weather?.condition === 'fog';
+
   const reportedShowers = weather?.weatherCode !== undefined && SHOWER_CODES.includes(weather.weatherCode);
   const convective = weather?.condition === 'thunderstorm' || reportedShowers;
-  const { cloudProfile, lowCloudCover, highCloudCover } = getCloudLayers(weather, { cloudCover, cloudOverride, convective });
+  const { cloudProfile, lowCloudCover, highCloudCover } = getCloudLayers(weather, {
+    cloudCover,
+    cloudOverride,
+    convective,
+  });
+
   const precipitation = weather?.precipitation;
-  const wetWeatherIntensity = precipitation === undefined ? preset.rainIntensity : Math.min(1.55, Math.sqrt(precipitation) * 0.8);
+  const wetWeatherIntensity = precipitation === undefined
+    ? preset.rainIntensity
+    : Math.min(1.55, Math.sqrt(precipitation) * 0.8);
   const rainIntensity = preset.precipitation === 'none' ? 0 : wetWeatherIntensity;
-  const rainRate = weather && preset.precipitation === 'rain'
-    ? precipitation ?? FALLBACK_RAIN_RATE[weather.condition] ?? 0 : 0;
+  const forecastHasRain = weather !== null && preset.precipitation === 'rain';
+  const rainRate = forecastHasRain
+    ? precipitation ?? FALLBACK_RAIN_RATE[weather.condition] ?? 0
+    : 0;
   const downpour = MathUtils.smoothstep(rainRate, 2, 12);
   const precipitationHaze = rainIntensity * 0.1 + downpour * 0.03;
+
+  const isFog = weather?.condition === 'fog';
   const overcast = Math.max(0, (lowCloudCover - 0.5) * 2);
   const thin = cloudProfile === 'stratus-translucidus';
   const hazeFactor = thin ? 0.12 : 0.54;
@@ -112,6 +143,7 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
   const cloudHorizonFade = weather?.condition === 'partly-cloudy'
     ? 0.8 * (1 - MathUtils.smoothstep(lowCloudCover, 0.75, 0.98))
     : 0;
+
   return {
     ...preset,
     cloudCover,

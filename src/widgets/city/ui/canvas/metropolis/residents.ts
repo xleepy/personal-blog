@@ -3,7 +3,16 @@ import { APARTMENTS_PER_HOME, RESIDENT_COUNT } from './buildings';
 import { PARK_BENCHES } from './parkRoutes';
 import { relationship } from './relationships';
 import { preference } from './choices';
-import { CROSSING_PACE, EXIT_ROUTES, HOME_ROUTES, LOCAL_ROUTES, PARK_ROUTES, RETURN_ROUTE, STOP_ROUTE, type LocalPlace } from './residentRoutes';
+import {
+  CROSSING_PACE,
+  EXIT_ROUTES,
+  HOME_ROUTES,
+  LOCAL_ROUTES,
+  PARK_ROUTES,
+  RETURN_ROUTE,
+  STOP_ROUTE,
+  type LocalPlace,
+} from './residentRoutes';
 import { advanceWalkSegment, redSecondsLeft, streetDepth, walkerPose } from './street';
 import { walkingPhase } from './walkingGait';
 import type { SidewalkWalker } from './sidewalkActivity';
@@ -55,28 +64,49 @@ function start(person: Resident, activity: Activity, distance = 0): Resident {
   return { ...person, activity, distance, stride: 0 };
 }
 
-export function createResidents(seed: number, time: number, daylight: number, parkActivity: number, hour: number, weekend: boolean): Resident[] {
+export function createResidents(
+  seed: number,
+  time: number,
+  daylight: number,
+  parkActivity: number,
+  hour: number,
+  weekend: boolean,
+): Resident[] {
   // Start partway through a day, including people already outside before the first bus.
   const waiting = Math.floor(preference(seed, 0, 0, 'initialQueue') * (2 + 2 * daylight));
   // Vary the first bench by city, filling its two seats before the next bench.
   const firstBench = (Math.floor(PARK_BENCHES.length / 2) + seed) % PARK_BENCHES.length;
   const strolling = Math.round(PARK_BENCHES.length * daylight * parkActivity);
   const departureSpread = 27 / (0.25 + 0.75 * daylight) / parkActivity;
-  let position = 0;
+
+  let awakeCount = 0;
   return Array.from({ length: RESIDENT_COUNT }, (_, index) => {
     const id = (index + RESIDENT_COUNT - seed % RESIDENT_COUNT) % RESIDENT_COUNT;
     const routine = residentRoutine(seed, id);
     const person: Resident = {
-      id, routine, purpose: 'errands', trip: 0, distance: 0, phase: 0, stride: 0,
-      activity: { kind: 'home', since: -Infinity, until: time + preference(seed, id, 0, 'departure') * departureSpread },
+      id,
+      routine,
+      purpose: 'errands',
+      trip: 0,
+      distance: 0,
+      phase: 0,
+      stride: 0,
+      activity: {
+        kind: 'home',
+        since: -Infinity,
+        until: time + preference(seed, id, 0, 'departure') * departureSpread,
+      },
     };
     if (!awakeAt(routine, hour, weekend)) {
       return start(person, { kind: 'home', since: -Infinity, until: time, asleep: true });
     }
-    const slot = position++;
+
+    const slot = awakeCount;
+    awakeCount += 1;
     if (slot < waiting) {
       return start(person, { kind: 'stop', joinedAt: time }, STOP_ROUTE.queueDistance(slot));
     }
+
     const walker = slot - waiting;
     if (walker < strolling) {
       const bench = (firstBench + PARK_BENCHES.length - Math.floor(walker / 2)) % PARK_BENCHES.length;
@@ -142,7 +172,12 @@ export function occupiedApartments(people: readonly Resident[], time: number, ho
 export function preparingApartments(people: readonly Resident[], time: number) {
   let preparing = 0;
   for (const { id, activity } of people) {
-    if (activity.kind === 'home' && (time - activity.since < 6 || activity.until - time < 6)) {
+    if (activity.kind !== 'home') {
+      continue;
+    }
+
+    const atDoorway = time - activity.since < 6 || activity.until - time < 6;
+    if (atDoorway) {
       preparing |= 1 << id;
     }
   }
@@ -185,7 +220,8 @@ function availableSeats(person: Resident, people: readonly Resident[], seed: num
       continue;
     }
     const bond = relationship(seed, person.id, companion.id);
-    if (bond === 'friends' || (bond !== 'strangers' && person.routine.sociability > 0.35)) {
+    const prefersCompany = bond === 'friends' || (bond !== 'strangers' && person.routine.sociability > 0.35);
+    if (prefersCompany) {
       preferred.push(seat);
     }
   }
@@ -201,6 +237,7 @@ function chooseDestination(person: Resident, people: readonly Resident[], condit
   const rideWeight = busWeight(person, people, conditions);
   const baseHomeWeight = visitedPark ? 0.65 : 0.06;
   const homeWeight = baseHomeWeight + (1 - daylight) * 0.45;
+
   const choice = visitedPark ? 'afterPark' : 'destination';
   const draw = preference(seed, id, trip, choice) * (walkWeight + rideWeight + homeWeight);
   if (draw < walkWeight) {
@@ -224,12 +261,18 @@ function walk(person: Resident, limit: number, speed: number, delta: number): Re
 }
 
 // Check where the passing walkers will be as the resident crosses each sidewalk lane.
-function sidewalkClear(path: { pose(distance: number): { x: number; z: number } }, from: number, to: number,
-  pace: number, conditions: Conditions) {
+function sidewalkClear(
+  path: { pose(distance: number): { x: number; z: number } },
+  from: number,
+  to: number,
+  pace: number,
+  conditions: Conditions,
+) {
   const start = path.pose(from);
   const end = path.pose(to);
   const offset = start.z - streetDepth(start.x);
   const span = end.z - streetDepth(end.x) - offset;
+
   for (const walker of conditions.sidewalkWalkers) {
     const fraction = (walker.sidewalkOffset - offset) / span;
     if (fraction < 0 || fraction > 1) {
@@ -249,6 +292,7 @@ function crossingLimit(person: Resident, direction: 'out' | 'back', people: read
   if (person.distance > path.gate) {
     return path.length;
   }
+
   const remaining = path.gate - person.distance;
   let limit = path.length;
   // Only yield along a shared approach or within one stride of the merge.
@@ -257,11 +301,14 @@ function crossingLimit(person: Resident, direction: 'out' | 'back', people: read
       continue;
     }
     const otherPath = homeRoutes(other.id)[direction];
-    if (direction === 'out' && path !== otherPath && remaining > 0.58) {
+    const separateApproach = direction === 'out' && path !== otherPath && remaining > 0.58;
+    if (separateApproach) {
       continue;
     }
+
     const ahead = otherPath.gate - other.distance;
-    const hasPriority = ahead < remaining || (ahead === remaining && other.id < person.id);
+    const sameDistance = ahead === remaining;
+    const hasPriority = ahead < remaining || (sameDistance && other.id < person.id);
     if (hasPriority) {
       limit = Math.min(limit, path.gate - ahead - 0.55);
     }
@@ -271,8 +318,8 @@ function crossingLimit(person: Resident, direction: 'out' | 'back', people: read
   }
 
   const crossingTime = (path.clear - path.gate) / CROSSING_PACE;
-  const enoughTime = redSecondsLeft(conditions.time) >= crossingTime + 0.35;
-  if (!enoughTime || !boulevardCrossingClear(conditions.traffic)) {
+  const canCrossBeforeGreen = redSecondsLeft(conditions.time) >= crossingTime + 0.35;
+  if (!canCrossBeforeGreen || !boulevardCrossingClear(conditions.traffic)) {
     return path.gate;
   }
   if (!sidewalkClear(path, path.gate, path.clear, CROSSING_PACE, conditions)) {
@@ -309,26 +356,36 @@ function approachFork(length: number, people: readonly Resident[]) {
   return waiting ? length - 0.65 : length;
 }
 
-function visitPark(person: Resident, activity: Extract<Activity, { kind: 'park' }>,
-  people: readonly Resident[], conditions: Conditions): Resident {
+function visitPark(
+  person: Resident,
+  activity: Extract<Activity, { kind: 'park' }>,
+  people: readonly Resident[],
+  conditions: Conditions,
+): Resident {
   const { time, delta, seed, parkActivity } = conditions;
   const pace = walkingPace(person, conditions);
   const path = PARK_ROUTES[activity.seat];
-  if (activity.restUntil !== null && time < activity.restUntil && parkActivity > 0.6) {
+  const goodWeatherForRest = parkActivity > 0.6;
+  const restInProgress = activity.restUntil !== null && time < activity.restUntil;
+  if (restInProgress && goodWeatherForRest) {
     return person;
   }
+
   const returning = person.distance >= path.seat;
   const limit = returning ? approachFork(path.length, people) : path.seat;
   const nearSeat = Math.abs(person.distance - path.seat) < 0.56;
   const seatPace = nearSeat ? pace * 0.42 : pace;
   const next = walk(person, limit, seatPace, delta);
-  if (person.distance <= path.approach && next.distance >= path.approach && parkActivity <= 0.6) {
+
+  const reachedApproach = person.distance <= path.approach && next.distance >= path.approach;
+  if (reachedApproach && parkActivity <= 0.6) {
     return { ...next, distance: path.leave };
   }
   if (next.distance >= path.length) {
     return chooseDestination(next, people, conditions);
   }
-  if (!returning && next.distance >= path.seat && parkActivity > 0.6) {
+  const reachedSeat = !returning && next.distance >= path.seat;
+  if (reachedSeat && goodWeatherForRest) {
     const restUntil = time + (5 + preference(seed, person.id, person.trip, 'rest') * 16) * parkActivity;
     return start(next, { ...activity, restUntil }, path.seat);
   }
@@ -343,23 +400,34 @@ function visitLocalPlace(person: Resident, activity: Extract<Activity, { kind: '
   if (activity.restUntil !== null && time < activity.restUntil) {
     return person;
   }
+
   const path = localResidentRoute(person.id, activity.place);
   const approaching = person.distance < path.stopAt;
   const from = approaching ? 0 : path.stopAt;
   const limit = approaching ? path.stopAt : path.length;
   const length = limit - from;
+
   const pace = walkingPace(person, conditions);
   const gap = Math.abs(person.distance - path.stopAt);
   const cafePace = MathUtils.lerp(0.52, 1, MathUtils.smoothstep(gap, 0.23, 0.65));
   const paceScale = activity.place === 'cafe' ? cafePace : 1;
-  const leg = advanceWalkSegment({ distance: person.distance - from, length, pace: pace * paceScale, delta });
+  const leg = advanceWalkSegment({
+    distance: person.distance - from,
+    length,
+    pace: pace * paceScale,
+    delta,
+  });
   const finished = leg.distance >= length;
   const distance = finished ? limit : from + leg.distance;
+
   // By the chair the visitor turns and steps back, so drive the feet along the body's facing axis.
   const before = path.pose(person.distance);
   const after = path.pose(distance);
-  const stepDistance = (after.x - before.x) * Math.cos(after.heading) - (after.z - before.z) * Math.sin(after.heading);
+  const stepX = after.x - before.x;
+  const stepZ = after.z - before.z;
+  const stepDistance = stepX * Math.cos(after.heading) - stepZ * Math.sin(after.heading);
   const next = moveAlongRoute(person, distance, leg.speed / pace, stepDistance);
+
   if (!finished) {
     if (activity.restUntil !== null) {
       return { ...next, activity: { ...activity, restUntil: null } };
@@ -375,7 +443,12 @@ function visitLocalPlace(person: Resident, activity: Extract<Activity, { kind: '
   return start(next, { ...activity, restUntil }, path.stopAt);
 }
 
-function approachStop(person: Resident, arrival: number | null, people: readonly Resident[], conditions: Conditions): Resident {
+function approachStop(
+  person: Resident,
+  arrival: number | null,
+  people: readonly Resident[],
+  conditions: Conditions,
+): Resident {
   const { time, delta, bus } = conditions;
   const pace = walkingPace(person, conditions);
   const queue = queueOrder(people);
@@ -383,6 +456,7 @@ function approachStop(person: Resident, arrival: number | null, people: readonly
   const target = STOP_ROUTE.queueDistance(place);
   const ahead = queue[place - 1];
   let limit = ahead ? Math.min(target, ahead.distance - 0.48) : target;
+
   // Advance behind the departing passenger as soon as the old slot clears.
   for (const other of people) {
     if (other.activity.kind !== 'boarding' && other.activity.kind !== 'leaving') {
@@ -397,16 +471,20 @@ function approachStop(person: Resident, arrival: number | null, people: readonly
       limit = Math.min(limit, person.distance + gap - 0.34);
     }
   }
+
   const eta = secondsToStop(bus);
   const walkSeconds = (target - person.distance) / pace;
   const canCatchBus = eta < 12 && walkSeconds + 2 >= eta && walkSeconds < eta + 8;
   const hurrying = bus.visit.phase === 'stopped' || canCatchBus;
   const speed = hurrying ? pace * 1.2 : pace;
+
   const entry = STOP_ROUTE.sidewalkEntry;
-  if (person.distance <= entry && person.distance + speed * delta > entry
-    && !sidewalkClear(STOP_ROUTE, entry, STOP_ROUTE.curb, speed, conditions)) {
+  const enteringSidewalk = person.distance <= entry && person.distance + speed * delta > entry;
+  const sidewalkBlocked = enteringSidewalk && !sidewalkClear(STOP_ROUTE, entry, STOP_ROUTE.curb, speed, conditions);
+  if (sidewalkBlocked) {
     limit = Math.min(limit, entry);
   }
+
   const next = walk(person, limit, speed, delta);
   const aheadWaiting = !ahead || (ahead.activity.kind === 'stop' && ahead.activity.joinedAt !== null);
   if (!aheadWaiting || next.distance < target) {
@@ -456,8 +534,12 @@ function doorwayBusy(id: number, people: readonly Resident[]) {
   });
 }
 
-function planDeparture(person: Resident, activity: Extract<Activity, { kind: 'home' }>,
-  people: readonly Resident[], conditions: Conditions) {
+function planDeparture(
+  person: Resident,
+  activity: Extract<Activity, { kind: 'home' }>,
+  people: readonly Resident[],
+  conditions: Conditions,
+) {
   const { seed, time, solarHour, localHour = solarHour, localDay, weekend, parkActivity } = conditions;
   const { id, trip, routine } = person;
   if (!awakeAt(routine, localHour, weekend)) {
@@ -477,7 +559,8 @@ function planDeparture(person: Resident, activity: Extract<Activity, { kind: 'ho
     return person;
   }
   const shift = workShiftDay(routine, localHour, weekend, localDay);
-  if (shift !== null && (person.lastWorkDay === undefined || shift > person.lastWorkDay)) {
+  const newShift = shift !== null && (person.lastWorkDay === undefined || shift > person.lastWorkDay);
+  if (newShift) {
     return start({ ...person, purpose: 'work', lastWorkDay: shift }, { kind: 'out' });
   }
   const place = chooseLocalPlace(person, people, conditions);
@@ -539,7 +622,12 @@ function advancePerson(person: Resident, people: readonly Resident[], conditions
   }
 }
 
-export function advanceResidents(previous: readonly Resident[], conditions: Conditions, visit: BusVisit, chatting: readonly number[] = []) {
+export function advanceResidents(
+  previous: readonly Resident[],
+  conditions: Conditions,
+  visit: BusVisit,
+  chatting: readonly number[] = [],
+) {
   const people = [...previous];
   for (const [index, person] of people.entries()) {
     if (chatting.includes(person.id)) {
@@ -548,5 +636,6 @@ export function advanceResidents(previous: readonly Resident[], conditions: Cond
     }
     people[index] = advancePerson(person, people, conditions);
   }
+
   return { people, visit: serveStop(people, visit, conditions) };
 }

@@ -349,7 +349,11 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
             for (const y of [0, 0.6]) {
               const screen = project(street, x, y, z);
               const aboveTaskbar = (1 - screen.y) * height / 2 < height - 44;
-              assert.ok(aboveTaskbar && Math.abs(screen.x) < 1 && Math.abs(screen.y) < 1 && Math.abs(screen.z) < 1,
+              const insideViewportAboveTaskbar = aboveTaskbar
+                && Math.abs(screen.x) < 1
+                && Math.abs(screen.y) < 1
+                && Math.abs(screen.z) < 1;
+              assert.ok(insideViewportAboveTaskbar,
                 `${focus} at ${width}×${height}, zoom ${zoom}: ${screen.toArray()}`);
             }
           }

@@ -13,26 +13,53 @@ import styles from './WeatherDebugPanel.module.css';
 const places = { bench: 'на скамейке', street: 'на прогулке', stop: 'на остановке' };
 const bonds = { friends: 'друзья', neighbors: 'соседи', acquaintances: 'знакомые', strangers: 'незнакомы' };
 const activities = {
-  home: 'дома', away: 'в отъезде', out: 'идёт из дома', back: 'возвращается домой',
-  local: 'по делам', park: 'в парке', stop: 'идёт на остановку', leaving: 'уходит из очереди', returning: 'идёт от автобуса',
-  boarding: 'садится в автобус', alighting: 'выходит из автобуса',
+  home: 'дома',
+  away: 'в отъезде',
+  out: 'идёт из дома',
+  back: 'возвращается домой',
+  local: 'по делам',
+  park: 'в парке',
+  stop: 'идёт на остановку',
+  leaving: 'уходит из очереди',
+  returning: 'идёт от автобуса',
+  boarding: 'садится в автобус',
+  alighting: 'выходит из автобуса',
 };
 
 function observeStreet({ seconds, frame, mesh, camera }: StreetReading) {
   const positions = new Map<number, { x: number; y: number; z: number; left: number; top: number }>();
+
   camera.updateMatrixWorld();
   mesh.updateWorldMatrix(true, false);
+
   for (const { id, pose } of frame.walkingResidents) {
-    const point = new Vector3(pose.x, pose.height + 0.56, pose.z).applyMatrix4(mesh.matrixWorld).project(camera);
+    const point = new Vector3(pose.x, pose.height + 0.56, pose.z)
+      .applyMatrix4(mesh.matrixWorld)
+      .project(camera);
     positions.set(id, {
-      x: pose.x, y: pose.height + 0.3, z: pose.z,
-      left: (1 + point.x) * 50, top: (1 - point.y) * 50,
+      x: pose.x,
+      y: pose.height + 0.3,
+      z: pose.z,
+      left: (1 + point.x) * 50,
+      top: (1 - point.y) * 50,
     });
   }
+
   return { seconds, frame, positions };
 }
 
 type Snapshot = ReturnType<typeof observeStreet>;
+
+function showsSameSummary(previous: StreetReading | null, next: StreetReading) {
+  if (!previous || previous.seconds !== next.seconds) {
+    return false;
+  }
+
+  const previousSocial = previous.frame.social;
+  const nextSocial = next.frame.social;
+  const sameRecentEncounters = previousSocial.recent === nextSocial.recent;
+  return sameRecentEncounters && previousSocial.active.length === nextSocial.active.length;
+}
 
 function describe(event: Interaction) {
   const action = event.kind === 'wave' ? 'Приветствие' : 'Разговор';
@@ -75,10 +102,8 @@ function Markers({ snapshot, selected }: { snapshot: Snapshot; selected: number 
     <div aria-hidden="true" className={styles.markers}>
       {Array.from(positions, ([id, { left, top }]) => {
         const event = frame.social.active.find((item) => partnerOf(item, id) !== undefined);
-        if (event && id !== event.first) {
-          return null;
-        }
-        if (!event && selected !== id) {
+        const showMarker = event ? id === event.first : id === selected;
+        if (!showMarker) {
           return null;
         }
         const other = event && positions.get(event.second);
@@ -107,30 +132,39 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
 }) {
   const pauseAt = useRef<HTMLSelectElement>(null);
   const panel = useRef<HTMLDetailsElement>(null);
-  const last = useRef<StreetReading | null>(null);
+  const lastReading = useRef<StreetReading | null>(null);
+
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [selected, setSelected] = useState(0);
   const [markers, setMarkers] = useState(false);
+
   useImperativeHandle(displayStreet, () => (reading) => {
-    const previous = last.current;
-    last.current = reading;
+    const previous = lastReading.current;
+    lastReading.current = reading;
     onSeconds(reading.seconds);
-    if (!panel.current?.open && !markers && previous?.seconds === reading.seconds
-      && previous.frame.social.recent === reading.frame.social.recent
-      && previous.frame.social.active.length === reading.frame.social.active.length) {
+
+    const overlayHidden = !panel.current?.open && !markers;
+    if (overlayHidden && showsSameSummary(previous, reading)) {
       return;
     }
     setSnapshot(observeStreet(reading));
   }, [markers, onSeconds]);
+
   useEffect(() => {
     const selector = pauseAt.current;
     if (!snapshot || !selector?.value || !city.speed) {
       return;
     }
+
     // Allow the participants to turn before freezing the scene.
     const event = snapshot.frame.social.active.find((item) => {
       const kind = item.kind === 'wave' ? 'wave' : item.place;
-      return kind === selector.value && snapshot.frame.trafficSeconds - item.start >= 0.35;
+      if (kind !== selector.value) {
+        return false;
+      }
+
+      const eventAge = snapshot.frame.trafficSeconds - item.start;
+      return eventAge >= 0.35;
     });
     if (!event) {
       return;
@@ -145,13 +179,19 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
   if (!snapshot) {
     return <p className={styles.note}>Ожидаем первый кадр города…</p>;
   }
+
   const { frame, positions } = snapshot;
   const { active, recent } = frame.social;
   const person = frame.residents[selected];
   const { routine } = person;
   const meeting = active.find((event) => partnerOf(event, selected) !== undefined);
   const status = meeting ? describe(meeting) : describeActivity(person);
-  const contacts = frame.residents.filter(({ id }) => id !== selected && relationship(frame.seed, selected, id) !== 'strangers');
+  const contacts = frame.residents.filter(
+    ({ id }) => id !== selected && relationship(frame.seed, selected, id) !== 'strangers',
+  );
+  const sociability = Math.round(routine.sociability * 100);
+  const friendliness = Math.round(routine.friendliness * 100);
+  const patience = Math.round(routine.patience * 100);
 
   function inspect(id: number, other = id) {
     if (!snapshot) {
@@ -170,8 +210,8 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
       ref={panel}
       className={styles.social}
       onToggle={() => {
-        if (panel.current?.open && last.current) {
-          setSnapshot(observeStreet(last.current));
+        if (panel.current?.open && lastReading.current) {
+          setSnapshot(observeStreet(lastReading.current));
         }
       }}
     >
@@ -235,7 +275,7 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
           </select>
         </label>
         <span>№{selected + 1} · {status}</span>
-        <span>Общительность {Math.round(routine.sociability * 100)}% · Дружелюбие {Math.round(routine.friendliness * 100)}% · Терпение {Math.round(routine.patience * 100)}%</span>
+        <span>Общительность {sociability}% · Дружелюбие {friendliness}% · Терпение {patience}%</span>
         <span>{contacts.map(({ id }) => '№' + (id + 1) + ' — ' + bonds[relationship(frame.seed, selected, id)]).join(', ')}</span>
         <button
           type="button"

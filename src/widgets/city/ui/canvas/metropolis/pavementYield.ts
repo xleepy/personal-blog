@@ -21,9 +21,12 @@ export type PavementYield = {
 
 const STEP_SECONDS = 0.70;
 const MAX_WAIT_SECONDS = 3.25;
+
 const MAX_RETREAT = 0.52;
 const BODY_RADIUS = 0.11;
 const PASSING_ROOM = 0.34;
+const RETREAT_SAMPLES = [0.25, 0.5, 0.75, 1];
+
 const frontages = STREET_BLOCKS.map((_, index) => storefrontSite(index));
 
 function frontageOffset({ x, z }: Position) {
@@ -36,8 +39,12 @@ function onFrontage(pose: Position) {
 }
 
 function walkingAlongFrontage(person: Resident, walker: WalkingResident) {
-  return person.activity.kind === 'local' && person.activity.restUntil === null
-    && onFrontage(walker.pose) && Math.abs(Math.cos(walker.pose.heading)) > 0.76 && person.stride > 0;
+  if (person.activity.kind !== 'local' || person.activity.restUntil !== null) {
+    return false;
+  }
+
+  const alignedWithFrontage = onFrontage(walker.pose) && Math.abs(Math.cos(walker.pose.heading)) > 0.76;
+  return alignedWithFrontage && person.stride > 0;
 }
 
 function canYield(person: Resident, heading: number, direction: Direction) {
@@ -71,41 +78,56 @@ function clearOfFrontage({ x, z }: Position) {
     if (shop === 'cafe' && streetDepth(shopCenter) - front > 2.8) {
       const { left: leftChair, right: rightChair } = cafeFurniture({ shopCenter, front });
       const nearFurniture = leftChair.x - 0.093 - BODY_RADIUS <= x && x <= rightChair.x + 0.093 + BODY_RADIUS;
-      return z >= front + (nearFurniture ? 0.38 + BODY_RADIUS : BODY_RADIUS);
+      const clearance = nearFurniture ? 0.38 + BODY_RADIUS : BODY_RADIUS;
+      return z >= front + clearance;
     }
+
     const nearDisplay = shop === 'market' && Math.abs(x - shopCenter) < shopSpan * 0.42 + BODY_RADIUS;
-    return z >= front + (nearDisplay ? 0.25 + BODY_RADIUS : BODY_RADIUS);
+    const clearance = nearDisplay ? 0.25 + BODY_RADIUS : BODY_RADIUS;
+    return z >= front + clearance;
   });
 }
 
 function throughOpenSpace(start: Position, end: Position, walking: readonly WalkingResident[], waiterId: number) {
-  return [0.25, 0.5, 0.75, 1].every((amount) => {
+  return RETREAT_SAMPLES.every((amount) => {
     const x = MathUtils.lerp(start.x, end.x, amount);
     const z = MathUtils.lerp(start.z, end.z, amount);
     return walking.every(({ id, pose }) => id === waiterId || Math.hypot(pose.x - x, pose.z - z) >= 0.30);
   });
 }
 
-function retreatPosition(waiter: WalkingResident, passer: WalkingResident, person: Resident, walking: readonly WalkingResident[]) {
-  if (person.activity.kind !== 'local') {
+function retreatPosition(
+  waiter: WalkingResident,
+  passer: WalkingResident,
+  passerResident: Resident,
+  walking: readonly WalkingResident[],
+) {
+  if (passerResident.activity.kind !== 'local') {
     return;
   }
-  const route = localResidentRoute(person.id, person.activity.place);
-  const nextStop = person.distance < route.stopAt ? route.stopAt : route.length;
-  const reach = Math.min(nextStop - person.distance, 2.55);
-  const approach = Array.from({ length: 13 }, (_, index) => route.pose(person.distance + reach * index / 12));
-  const desired = frontageOffset(passer.pose) - PASSING_ROOM;
+
+  const { id, distance } = passerResident;
+  const route = localResidentRoute(id, passerResident.activity.place);
+  const nextStop = distance < route.stopAt ? route.stopAt : route.length;
+  const reach = Math.min(nextStop - distance, 2.55);
+  const approach = Array.from({ length: 13 }, (_, index) => route.pose(distance + reach * index / 12));
+  const retreatOffset = frontageOffset(passer.pose) - PASSING_ROOM;
+
   // A diagonal step also works when the straight retreat would reach a display or chair.
   for (const shift of [0, -0.18, 0.18, -0.28, 0.28]) {
     const x = waiter.pose.x + shift;
-    const end = { x, z: streetDepth(x) + desired };
+    const end = { x, z: streetDepth(x) + retreatOffset };
     const shortStep = Math.hypot(end.x - waiter.pose.x, end.z - waiter.pose.z) <= MAX_RETREAT;
     const clearsApproach = approach.every((position) => Math.hypot(position.x - end.x, position.z - end.z) >= 0.30);
-    if (!shortStep || !clearsApproach || !throughOpenSpace(waiter.pose, end, walking, waiter.id)) {
+    const clearRetreat = shortStep && clearsApproach && throughOpenSpace(waiter.pose, end, walking, waiter.id);
+    if (!clearRetreat) {
       continue;
     }
-    const withinPavement = [0.25, 0.5, 0.75, 1].every((amount) => {
-      const position = { x: MathUtils.lerp(waiter.pose.x, end.x, amount), z: MathUtils.lerp(waiter.pose.z, end.z, amount) };
+    const withinPavement = RETREAT_SAMPLES.every((amount) => {
+      const position = {
+        x: MathUtils.lerp(waiter.pose.x, end.x, amount),
+        z: MathUtils.lerp(waiter.pose.z, end.z, amount),
+      };
       return clearOfFrontage(position);
     });
     if (withinPavement) {
@@ -129,6 +151,7 @@ export function advancePavementYields({ previous, people, walking, chatting, tim
     if (plan.releasedAt !== null) {
       return time < plan.releasedAt + STEP_SECONDS ? [plan] : [];
     }
+
     const passer = walking.find(({ id }) => id === plan.passer);
     const offset = yieldStep(plan, time);
     const fallback = { x: waiter.pose.x - offset.x, z: waiter.pose.z - offset.z };
@@ -140,6 +163,7 @@ export function advancePavementYields({ previous, people, walking, chatting, tim
     if (!finished) {
       return [plan];
     }
+
     // A follower may wait for this resident to rejoin the crossing queue. After the wait,
     // ordinary spacing handles that follower, and the original passer still has priority.
     const blockers = waitedLongEnough ? walking.filter(({ id }) => id === plan.passer) : walking;
@@ -148,34 +172,53 @@ export function advancePavementYields({ previous, people, walking, chatting, tim
   });
 
   for (const passer of walking) {
-    const person = people.find(({ id }) => id === passer.id);
-    if (!person || !walkingAlongFrontage(person, passer) || chatting.includes(passer.id)
-      || plans.some((plan) => plan.waiter === passer.id)) {
+    const passerResident = people.find(({ id }) => id === passer.id);
+    if (!passerResident || !walkingAlongFrontage(passerResident, passer)) {
       continue;
     }
+
+    const occupied = chatting.includes(passer.id) || plans.some((plan) => plan.waiter === passer.id);
+    if (occupied) {
+      continue;
+    }
+
     const direction = Math.cos(passer.pose.heading) > 0 ? 1 : -1;
     for (const waiter of walking) {
       const gap = direction * (waiter.pose.x - passer.pose.x);
-      if (gap < 0.48 || gap > 1.12 || !onFrontage(waiter.pose) || chatting.includes(waiter.id)
-        || Math.abs(frontageOffset(waiter.pose) - frontageOffset(passer.pose)) >= 0.26
-        || plans.some((plan) => plan.waiter === waiter.id || plan.passer === waiter.id)) {
+      const outsidePassingRange = gap < 0.48 || gap > 1.12;
+      if (outsidePassingRange || !onFrontage(waiter.pose) || chatting.includes(waiter.id)) {
         continue;
       }
-      const other = people.find(({ id }) => id === waiter.id);
-      if (!other || !canYield(other, waiter.pose.heading, direction)) {
+
+      const lateralGap = Math.abs(frontageOffset(waiter.pose) - frontageOffset(passer.pose));
+      const roomToPass = lateralGap >= 0.26;
+      if (roomToPass || plans.some((plan) => plan.waiter === waiter.id || plan.passer === waiter.id)) {
         continue;
       }
-      const base = residentPose(other);
-      const end = retreatPosition(waiter, passer, person, walking);
-      if (base && end) {
-        plans.push({
-          waiter: waiter.id, passer: passer.id, direction, startedAt: time, releasedAt: null,
-          from: { x: waiter.pose.x - base.x, z: waiter.pose.z - base.z },
-          to: { x: end.x - base.x, z: end.z - base.z },
-        });
+
+      const waiterResident = people.find(({ id }) => id === waiter.id);
+      if (!waiterResident || !canYield(waiterResident, waiter.pose.heading, direction)) {
+        continue;
       }
+
+      const base = residentPose(waiterResident);
+      const end = retreatPosition(waiter, passer, passerResident, walking);
+      if (!base || !end) {
+        continue;
+      }
+
+      plans.push({
+        waiter: waiter.id,
+        passer: passer.id,
+        direction,
+        startedAt: time,
+        releasedAt: null,
+        from: { x: waiter.pose.x - base.x, z: waiter.pose.z - base.z },
+        to: { x: end.x - base.x, z: end.z - base.z },
+      });
     }
   }
+
   return plans;
 }
 
@@ -183,10 +226,11 @@ function yieldStep(plan: PavementYield, time: number) {
   const stepTime = Math.min(time, plan.releasedAt ?? time) - plan.startedAt;
   const away = MathUtils.smoothstep(stepTime, 0, STEP_SECONDS);
   const returning = plan.releasedAt === null ? 0 : MathUtils.smoothstep(time - plan.releasedAt, 0, STEP_SECONDS);
+  const remaining = 1 - returning;
   return {
-    x: MathUtils.lerp(plan.from.x, plan.to.x, away) * (1 - returning),
-    z: MathUtils.lerp(plan.from.z, plan.to.z, away) * (1 - returning),
-    turnProgress: away * (1 - returning),
+    x: MathUtils.lerp(plan.from.x, plan.to.x, away) * remaining,
+    z: MathUtils.lerp(plan.from.z, plan.to.z, away) * remaining,
+    turnProgress: away * remaining,
   };
 }
 
@@ -197,6 +241,7 @@ function yieldHeading(person: Resident, pose: Pose, plan: PavementYield, step: R
     const roadHeading = Math.atan2(pose.z + plan.to.z - crossing.z, crossing.x - pose.x - plan.to.x);
     return pose.heading + shortestTurn(pose.heading, roadHeading) * step.turnProgress;
   }
+
   const stepHeading = Math.atan2(plan.from.z - plan.to.z, plan.to.x - plan.from.x);
   // Take the closest orientation that allows a forward or backward step.
   const turn = MathUtils.euclideanModulo(stepHeading - pose.heading + Math.PI / 2, Math.PI) - Math.PI / 2;

@@ -183,10 +183,15 @@ test('the tallest stepped office has visible panoramic glazing and keeps its wor
     const lower = new THREE.Vector3().fromBufferAttribute(position, i);
     const upper = new THREE.Vector3().fromBufferAttribute(position, i + 2);
     const center = lower.clone().lerp(upper, 0.5);
-    if (Math.abs(center.x - x) > width / 2 || center.z < z || center.z > z + width) {
+    const outsideTowerFootprint = Math.abs(center.x - x) > width / 2
+      || center.z < z
+      || center.z > z + width;
+    if (outsideTowerFootprint) {
       continue;
     }
-    if (upper.x - lower.x < width * 0.09 || upper.y - lower.y < 0.2) {
+
+    const tooSmallForPanoramicPane = upper.x - lower.x < width * 0.09 || upper.y - lower.y < 0.2;
+    if (tooSmallForPanoramicPane) {
       continue;
     }
     const eye = new THREE.Vector3(center.x, center.y, z + width);

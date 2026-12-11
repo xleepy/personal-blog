@@ -41,7 +41,8 @@ test('a resident steps back, waits for a café visitor, then continues to the cr
     if (waiter && Math.abs(waiter.pose.z - streetDepth(waiter.pose.x)) < 1.05) {
       assert.equal(frame.signal, 'red');
     }
-    if (sawReturn && !plan && person.distance > initialDistance + 0.25) {
+    const resumedCrossingApproach = sawReturn && !plan && person.distance > initialDistance + 0.25;
+    if (resumedCrossingApproach) {
       resumed = true;
       break;
     }
@@ -83,7 +84,10 @@ test('residents face the crossing while yielding and rejoin it when the café vi
         const turn = pose.heading - previousHeadings.get(id);
         assert.ok(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) < 0.18, 'the resident turns gradually');
         assert.ok(Math.hypot(pose.x - visitor.pose.x, pose.z - visitor.pose.z) >= 0.29);
-        if (plan.releasedAt === null && pose.stride === 0 && frame.trafficSeconds - plan.startedAt > 0.7) {
+        const hasWaitedInPlace = plan.releasedAt === null
+          && pose.stride === 0
+          && frame.trafficSeconds - plan.startedAt > 0.7;
+        if (hasWaitedInPlace) {
           assert.ok(-Math.sin(pose.heading) > 0.5, 'the resident looks toward the road while waiting');
           waiting.add(id);
         }

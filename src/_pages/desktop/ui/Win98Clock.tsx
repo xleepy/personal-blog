@@ -12,8 +12,10 @@ export default function Win98Clock() {
   const [time, setTime] = useState("");
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => setTime(getTime()), 0);
-    const interval = window.setInterval(() => setTime(getTime()), 30_000);
+    const updateTime = () => setTime(getTime());
+    const timeout = window.setTimeout(updateTime, 0);
+    const interval = window.setInterval(updateTime, 30_000);
+
     return () => {
       window.clearTimeout(timeout);
       window.clearInterval(interval);

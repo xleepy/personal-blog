@@ -24,7 +24,8 @@ export function getSnowConditions({ source, winter, temperature, precipitation, 
   const snowfall = precipitation === 'snow' ? intensity : 0;
   const rain = precipitation === 'rain' ? intensity : 0;
   const freezing = temperature <= 0;
-  const initial = winter && freezing && rain === 0 ? 1 : 0;
+  const startsSnowCovered = winter && freezing && rain === 0;
+  const initial = startsSnowCovered ? 1 : 0;
 
   // Compress hours into city seconds. Wet snow sticks less as it warms up.
   // Dry frost preserves existing cover without creating new snow.

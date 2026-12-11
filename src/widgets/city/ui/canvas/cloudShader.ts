@@ -81,7 +81,8 @@ export const CLOUD_SHADER = `
     float sheet = 0.0, puffs = 0.0;
     float joinedDeck = smoothstep(0.82, 1.0, lowCover);
     float cellularDeck = smoothstep(0.15, 0.4, flatness) * (1.0 - smoothstep(0.8, 0.99, flatness));
-    if (flatness > 0.001 || joinedDeck > 0.001) {
+    bool needsCloudSheet = flatness > 0.001 || joinedDeck > 0.001;
+    if (needsCloudSheet) {
       // A single horizontal footprint controls all heights of the same deck.
       // Independent noise slices would fill its gaps and exaggerate cloud cover.
       float field = cloudFbm(vec3(q.xz * mix(1.0, 2.1, cellularDeck), 9.3));

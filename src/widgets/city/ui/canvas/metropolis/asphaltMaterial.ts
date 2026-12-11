@@ -39,10 +39,12 @@ const asphaltFragment = /* glsl */ `
 export function createAsphaltShader(lampColor: Color) {
   const wetness = { value: 0 };
   const lamps = { value: 0 };
+
   const puddleClock = { value: 0 };
   const puddleRain = { value: 0 };
   const puddleDaylight = { value: 0 };
   const puddleImpactAge = { value: new Vector2() };
+
   const compile: MeshBasicMaterial['onBeforeCompile'] = (shader) => {
     shader.uniforms.asphaltWetness = wetness;
     shader.uniforms.asphaltLamps = lamps;
@@ -51,6 +53,7 @@ export function createAsphaltShader(lampColor: Color) {
     shader.uniforms.puddleRain = puddleRain;
     shader.uniforms.puddleDaylight = puddleDaylight;
     shader.uniforms.puddleImpactAge = puddleImpactAge;
+
     shader.vertexShader = /* glsl */ `
       attribute vec4 lampReflection;
       attribute vec4 puddlePatch;
@@ -64,19 +67,26 @@ export function createAsphaltShader(lampColor: Color) {
         vPuddlePatch = puddlePatch;
       `)}
     `;
+
     // Shade the opaque road before the standard output conversion and city fog.
     shader.fragmentShader = puddleFragment + asphaltFragment + shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
       outgoingLight = shadeAsphalt(outgoingLight);
       #include <opaque_fragment>
     `);
   };
+
   return {
     compile,
     update({ amount, lampIntensity, daylight, seconds, rain }: {
-      amount: number; lampIntensity: number; daylight: number; seconds: number; rain: PuddleRain | null;
+      amount: number;
+      lampIntensity: number;
+      daylight: number;
+      seconds: number;
+      rain: PuddleRain | null;
     }) {
       wetness.value = amount;
       lamps.value = lampIntensity;
+
       puddleDaylight.value = daylight;
       puddleClock.value = seconds % PUDDLE_CLOCK_PERIOD;
       puddleRain.value = rain?.density ?? 0;

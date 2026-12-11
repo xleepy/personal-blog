@@ -15,19 +15,21 @@ import { StreetActivity, type StreetObserver, type StreetSurfaces } from './metr
 import { createWinterPark } from './metropolis/winterPark';
 import type { getSolarVisuals } from './solar';
 
-export type CityView = { target?: { x: number; y: number; z: number }; zoom: number; focus: CityFocus; speed: number; seed: number; restart: number; steps: number };
+export type CityView = {
+  target?: { x: number; y: number; z: number };
+  zoom: number;
+  focus: CityFocus;
+  speed: number;
+  seed: number;
+  restart: number;
+  steps: number;
+};
 
-function cityTint(elevation: number, haze: number) {
-  const daylight = MathUtils.smoothstep(elevation, -12, 10);
-  const dusk = (1 - MathUtils.smoothstep(Math.abs(elevation + 1), 1, 13)) * (1 - haze);
-  const tint = new Color('#7188ac').lerp(new Color('#faf7f0'), daylight);
-  tint.lerp(new Color('#f7bb9c'), dusk * 0.40);
-  tint.multiplyScalar(1 - haze * 0.15);
-  return tint;
-}
-
-export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTiltRef, surfaceSource, snowOverride, onSnowPercent, onSeconds, sunlightAt }: {
-  sky: Pick<ReturnType<typeof getSolarVisuals>, 'elevation' | 'solarHour' | 'calendarMonth' | 'daylight' | 'weekend' | 'latitude' | 'localDay' | 'localHour'>;
+type MetropolisProps = {
+  sky: Pick<
+    ReturnType<typeof getSolarVisuals>,
+    'elevation' | 'solarHour' | 'calendarMonth' | 'daylight' | 'weekend' | 'latitude' | 'localDay' | 'localHour'
+  >;
   visuals: Atmosphere;
   weather: WeatherData | null;
   reducedMotion: boolean;
@@ -38,22 +40,49 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
   onSeconds?: StreetObserver;
   sunlightAt?: SunlightAt;
   onSnowPercent?: (percent: number) => void;
-}) {
+};
+
+function cityTint(elevation: number, haze: number) {
+  const daylight = MathUtils.smoothstep(elevation, -12, 10);
+  const dusk = (1 - MathUtils.smoothstep(Math.abs(elevation + 1), 1, 13)) * (1 - haze);
+  const tint = new Color('#7188ac').lerp(new Color('#faf7f0'), daylight);
+  tint.lerp(new Color('#f7bb9c'), dusk * 0.40);
+  tint.multiplyScalar(1 - haze * 0.15);
+  return tint;
+}
+
+export function Metropolis({
+  sky,
+  visuals,
+  weather,
+  reducedMotion,
+  view,
+  cityTiltRef,
+  surfaceSource,
+  snowOverride,
+  onSnowPercent,
+  onSeconds,
+  sunlightAt,
+}: MetropolisProps) {
   const composition = useRef<Group>(null);
   const scenery = useRef<Group>(null);
   const street = useRef<Group>(null);
   const taskbarHeight = useRef(0);
+
   const snowLayer = useRef<Mesh<BufferGeometry, MeshBasicMaterial>>(null);
   const snowman = useRef<Mesh>(null);
-  const lastPercent = useRef<number | null>(null);
+  const lastSnowPercent = useRef<number | null>(null);
+
   const [geometry] = useState(createMetropolisGeometry);
   const [asphalt] = useState(() => createAsphaltShader(STREET_LAMP_LIGHT));
   const [snowMask] = useState(createSnowMask);
   const [winterPark] = useState(createWinterPark);
+
   const { elevation, calendarMonth, latitude } = sky;
-  const lamps = 1 - sky.daylight;
+  const darkness = 1 - sky.daylight;
   const tint = useMemo(() => cityTint(elevation, visuals.skyMute), [elevation, visuals.skyMute]);
-  const lights = useMemo(() => new Color().setScalar(lamps * 0.88), [lamps]);
+  const lights = useMemo(() => new Color().setScalar(darkness * 0.88), [darkness]);
+
   const { grip, outfit, minimumHeadlamps, winter, holidaySeason, parkActivity } = getCityAppearance({
     month: calendarMonth,
     latitude: weather?.latitude ?? latitude,
@@ -61,29 +90,42 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
     condition: weather?.condition,
     precipitation: visuals.precipitation,
   });
-  const headlamps = Math.max(lamps, minimumHeadlamps);
-  const showLights = lamps > 0.04;
+  const headlamps = Math.max(darkness, minimumHeadlamps);
+  const showLights = darkness > 0.04;
   const showHolidayLights = holidaySeason && showLights;
+
   const snow = getSnowConditions({
-    source: surfaceSource, winter, temperature: weather?.temperature, precipitation: visuals.precipitation,
-    intensity: visuals.rainIntensity, override: snowOverride,
+    source: surfaceSource,
+    winter,
+    temperature: weather?.temperature,
+    precipitation: visuals.precipitation,
+    intensity: visuals.rainIntensity,
+    override: snowOverride,
   });
+  const raining = visuals.precipitation === 'rain' && visuals.rainIntensity > 0;
+  const simulationSeed = onSeconds ? view.seed : undefined;
 
   function drawSurfaces({ snowCover, roadWetness, puddleRain, trafficSeconds }: StreetSurfaces) {
     asphalt.update({
-      amount: roadWetness?.amount ?? 0, lampIntensity: showLights ? lights.r : 0,
-      daylight: sky.daylight, rain: puddleRain, seconds: trafficSeconds,
+      amount: roadWetness?.amount ?? 0,
+      lampIntensity: showLights ? lights.r : 0,
+      daylight: sky.daylight,
+      rain: puddleRain,
+      seconds: trafficSeconds,
     });
+
     if (!snowLayer.current || !snowman.current) {
       return;
     }
+
     const cover = snowCover ?? 0;
     snowLayer.current.visible = cover > 0;
     snowLayer.current.material.alphaTest = Math.max(0.001, 1 - cover);
     snowman.current.visible = holidaySeason && cover >= 0.5;
+
     const percent = Math.round(cover * 100);
-    if (onSnowPercent && percent !== lastPercent.current) {
-      lastPercent.current = percent;
+    if (onSnowPercent && percent !== lastSnowPercent.current) {
+      lastSnowPercent.current = percent;
       onSnowPercent(percent);
     }
   }
@@ -110,11 +152,17 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
     if (!composition.current || !scenery.current || !street.current) {
       return;
     }
+
     composition.current.position.copy(camera.position);
     composition.current.quaternion.copy(camera.quaternion);
     frameCity({ scenery: scenery.current, street: street.current }, {
-      aspect: size.width / size.height, projectionX: camera.projectionMatrix.elements[0],
-      height: size.height, taskbarHeight: taskbarHeight.current, zoom: view.zoom, focus: view.focus, target: view.target,
+      aspect: size.width / size.height,
+      projectionX: camera.projectionMatrix.elements[0],
+      height: size.height,
+      taskbarHeight: taskbarHeight.current,
+      zoom: view.zoom,
+      focus: view.focus,
+      target: view.target,
     });
     cityTiltRef.current = street.current.rotation.x;
   }, -0.5);
@@ -161,7 +209,7 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
       <group ref={street}>
         <StreetActivity
           key={view.restart}
-          seed={onSeconds ? view.seed : undefined}
+          seed={simulationSeed}
           steps={view.steps}
           onSeconds={onSeconds}
           sunlightAt={sunlightAt}
@@ -174,7 +222,7 @@ export function Metropolis({ sky, visuals, weather, reducedMotion, view, cityTil
           headlamps={headlamps}
           grip={grip}
           outfit={outfit}
-          raining={visuals.precipitation === 'rain' && visuals.rainIntensity > 0}
+          raining={raining}
           daylight={sky.daylight}
           parkActivity={parkActivity}
           reducedMotion={reducedMotion}

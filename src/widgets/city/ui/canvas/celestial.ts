@@ -23,9 +23,13 @@ export type SkyView = { yaw: number; pitch: number };
 
 export function getSkyView(sun: [number, number, number], latitude: number): SkyView {
   const [west, up, north] = sun;
-  const elevation = Math.atan2(up, Math.hypot(west, north));
+  const horizontalLength = Math.hypot(west, north);
+  const elevation = Math.atan2(up, horizontalLength);
+
   const nightYaw = latitude < 0 ? Math.PI : 0;
-  const sunYaw = Math.hypot(west, north) > 1e-6 ? Math.atan2(-west, -north) : nightYaw;
+  const hasSolarHeading = horizontalLength > 1e-6;
+  const sunYaw = hasSolarHeading ? Math.atan2(-west, -north) : nightYaw;
+
   // Preserve the east-to-west composition even in a narrow portrait frame.
   const headingOffset = west * 8 * RAD;
   const turn = sunYaw + headingOffset - nightYaw;

@@ -42,8 +42,10 @@ export const DesktopWindowsContext = createContext<DesktopWindows | null>(null);
 
 export function useDesktopWindows() {
   const desktop = useContext(DesktopWindowsContext);
+
   if (!desktop) {
     throw new Error("Windows must be rendered inside the desktop.");
   }
+
   return desktop;
 }

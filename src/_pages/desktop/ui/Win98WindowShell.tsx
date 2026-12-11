@@ -31,11 +31,15 @@ export default function Win98WindowShell({
   className = "",
 }: Win98WindowShellProps) {
   const { windows, activeWindowId, activateWindow, minimizeWindow } = useDesktopWindows();
-  const stackIndex = windows.findIndex(({ id }) => id === windowId);
   const { windowRef, windowStyle, titlebarProps, resizeHandleProps } =
     useDraggableWindow({ minWidth, minHeight, initialHeight });
 
+  const stackIndex = windows.findIndex(({ id }) => id === windowId);
+  const isActive = activeWindowId === windowId;
+  const isMinimized = windows[stackIndex]?.minimized;
+
   const focusWindow = () => activateWindow(windowId);
+  const closesWithLink = "href" in closeAction;
   const closeButtonProps = {
     className: "win98-caption-button",
     "aria-label": `Close ${label}`,
@@ -49,8 +53,8 @@ export default function Win98WindowShell({
       style={{ ...windowStyle, zIndex: stackIndex + 1 }}
       className={`win98-window ${className}`}
       aria-label={label}
-      data-active={activeWindowId === windowId}
-      hidden={windows[stackIndex]?.minimized}
+      data-active={isActive}
+      hidden={isMinimized}
       onPointerDownCapture={focusWindow}
       onFocusCapture={focusWindow}
     >
@@ -59,6 +63,7 @@ export default function Win98WindowShell({
           {titleIcon}
           <span className="truncate">{title}</span>
         </div>
+
         <div className="win98-titlebar-actions">
           <button
             type="button"
@@ -68,13 +73,19 @@ export default function Win98WindowShell({
           >
             _
           </button>
-          {"href" in closeAction ? (
-            <Link href={closeAction.href} {...closeButtonProps}>×</Link>
-          ) : (
-            <button type="button" onClick={closeAction.onClick} {...closeButtonProps}>×</button>
+          {closesWithLink && (
+            <Link href={closeAction.href} {...closeButtonProps}>
+              ×
+            </Link>
+          )}
+          {!closesWithLink && (
+            <button type="button" onClick={closeAction.onClick} {...closeButtonProps}>
+              ×
+            </button>
           )}
         </div>
       </div>
+
       {children}
       <div {...resizeHandleProps} />
     </section>

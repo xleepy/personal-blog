@@ -3,31 +3,46 @@ import type { RoadWeather } from './roadWetness';
 export const PUDDLE_RIPPLE_LIFETIME = 0.84;
 export const PUDDLE_CLOCK_PERIOD = 64;
 
-export type PuddleRain = { source: string; start: number; end: number | null; density: number };
+export type PuddleRain = {
+  source: string;
+  start: number;
+  end: number | null;
+  density: number;
+};
 
-export function advancePuddleRain(prior: PuddleRain | null, weather: RoadWeather | undefined, {
-  previousSeconds, seconds, reducedMotion,
-}: { previousSeconds: number; seconds: number; reducedMotion: boolean }): PuddleRain | null {
+export function advancePuddleRain(
+  prior: PuddleRain | null,
+  weather: RoadWeather | undefined,
+  { previousSeconds, seconds, reducedMotion }: {
+    previousSeconds: number;
+    seconds: number;
+    reducedMotion: boolean;
+  },
+): PuddleRain | null {
   if (!weather || reducedMotion) {
     return null;
   }
-  const previous = prior?.source === weather.source ? prior : null;
-  const rate = weather.rainRate ?? 0;
+  const { source, rainRate } = weather;
+  const previous = prior?.source === source ? prior : null;
+  const rate = rainRate ?? 0;
+
   if (rate > 0) {
     const density = Math.sqrt(rate / (rate + 2));
     if (previous?.end === null) {
       return previous.density === density ? previous : { ...previous, density };
     }
-    return { source: weather.source, start: previousSeconds, end: null, density };
+    return { source, start: previousSeconds, end: null, density };
   }
+
   if (!previous) {
     return null;
   }
-  const end = previous.end ?? previousSeconds;
-  if (seconds - end >= PUDDLE_RIPPLE_LIFETIME) {
+  const rainEndedAt = previous.end ?? previousSeconds;
+  if (seconds - rainEndedAt >= PUDDLE_RIPPLE_LIFETIME) {
     return null;
   }
-  return previous.end === end ? previous : { ...previous, end };
+
+  return previous.end === rainEndedAt ? previous : { ...previous, end: rainEndedAt };
 }
 
 export function puddleImpactAges(rain: PuddleRain, seconds: number) {
