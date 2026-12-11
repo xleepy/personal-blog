@@ -9,6 +9,10 @@ const COLORS = [
 ];
 const BRUSH_SIZES = [2, 4, 8, 14];
 
+function selectedClass(isSelected: boolean) {
+  return isSelected ? "is-active" : "";
+}
+
 type PaintProps = {
   onClose: () => void;
 };
@@ -119,13 +123,12 @@ export default function Paint({ onClose }: PaintProps) {
         <aside className="paint-tools" aria-label="Paint tools">
           {BRUSH_SIZES.map((size) => {
             const isSelected = brushSize === size;
-            const activeClass = isSelected ? "is-active" : "";
 
             return (
               <button
                 key={size}
                 type="button"
-                className={`paint-tool ${activeClass}`}
+                className={`paint-tool ${selectedClass(isSelected)}`}
                 onClick={() => setBrushSize(size)}
                 aria-label={`${size} pixel brush`}
                 aria-pressed={isSelected}
@@ -161,14 +164,13 @@ export default function Paint({ onClose }: PaintProps) {
         <div className="paint-palette" aria-label="Color palette">
           {COLORS.map((paletteColor) => {
             const isSelected = color === paletteColor;
-            const className = isSelected ? "is-active" : "";
 
             return (
               <button
                 key={paletteColor}
                 type="button"
                 style={{ backgroundColor: paletteColor }}
-                className={className}
+                className={selectedClass(isSelected)}
                 onClick={() => setColor(paletteColor)}
                 aria-label={`Use color ${paletteColor}`}
                 aria-pressed={isSelected}

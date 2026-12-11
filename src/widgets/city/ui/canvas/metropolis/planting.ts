@@ -37,8 +37,10 @@ export function buildTree(body: MeshBuilder, snow: MeshBuilder, base: Point, hei
   const [x, y, z] = base;
   const color = LEAVES[index % LEAVES.length];
   const slender = index % 3 === 1;
-  const radius = height * (slender ? 0.21 : 0.31);
-  const crown = height * (slender ? 0.33 : 0.27);
+  const radiusScale = slender ? 0.21 : 0.31;
+  const crownScale = slender ? 0.33 : 0.27;
+  const radius = height * radiusScale;
+  const crown = height * crownScale;
   body.box(x, y, z, 0.075, height * 0.64, 0.074, BARK);
   foliage(body, snow, [x, y + height - crown, z], [radius, crown, radius], color, index);
   for (const side of [-1, 1]) {

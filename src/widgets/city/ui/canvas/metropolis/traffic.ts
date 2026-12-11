@@ -177,6 +177,10 @@ function distanceToStopLine(vehicle: Vehicle) {
   return stopLine - vehicle.distance;
 }
 
+function isBeforeStopLine(distanceToLine: number) {
+  return distanceToLine >= -DISTANCE_EPSILON;
+}
+
 function shouldStopOnAmber(vehicle: Vehicle, distance: number, style: number, delta: number) {
   if (vehicle.stopOnAmber !== undefined) {
     return vehicle.stopOnAmber;
@@ -254,8 +258,7 @@ function advanceBoulevardLane(
 
     const distanceToLine = distanceToStopLine(vehicle);
     const stopOnAmber = signal === 'amber' ? shouldStopOnAmber(vehicle, distanceToLine, style, delta) : undefined;
-    const beforeStopLine = distanceToLine >= -DISTANCE_EPSILON;
-    const mustStop = beforeStopLine && (signal === 'red' || stopOnAmber);
+    const mustStop = isBeforeStopLine(distanceToLine) && (signal === 'red' || stopOnAmber);
     const distanceToStop = mustStop ? Math.max(0, distanceToLine) : Infinity;
 
     const busStopLimit = vehicle.kind === 'bus' ? distanceToBusStop(vehicle, time) : Infinity;
@@ -333,8 +336,7 @@ export function boulevardCrossingClear(traffic: readonly LaneTraffic[]) {
   return traffic.every(({ vehicles }) => vehicles.every((vehicle) => {
     const halfLength = LONGEST_CAR_HALF_LENGTH + extraHalfLength(vehicle);
     const beyondCentre = (vehicleX(vehicle) - CROSSING_X) * vehicle.direction;
-    const beforeStopLine = distanceToStopLine(vehicle) >= -DISTANCE_EPSILON;
-    return beforeStopLine || beyondCentre > halfLength + 0.52;
+    return isBeforeStopLine(distanceToStopLine(vehicle)) || beyondCentre > halfLength + 0.52;
   }));
 }
 

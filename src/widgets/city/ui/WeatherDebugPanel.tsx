@@ -57,6 +57,10 @@ const cloudCoverPresets = [
   { value: 100, label: '100% — сплошной' },
 ];
 
+function manualOverride<T>(automatic: boolean, value: T): T | null {
+  return automatic ? null : value;
+}
+
 function CityControls({ city, onChange, reducedMotion, seconds }: {
   seconds: number;
   city: CityView;
@@ -167,6 +171,7 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
 
 function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props, 'settings' | 'onChange' | 'weather' | 'snowPercent'>) {
   const temperature = weather?.temperature;
+  const sliderTemperature = temperature ?? 0;
   const percent = settings.snowCover === null ? snowPercent : Math.round(settings.snowCover * 100);
 
   return (
@@ -182,7 +187,7 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
             disabled={settings.weather === 'unavailable'}
             onChange={(event) => onChange({
               ...settings,
-              temperature: event.target.checked ? null : temperature ?? 0,
+              temperature: manualOverride(event.target.checked, sliderTemperature),
             })}
           /> Авто
         </label>
@@ -193,7 +198,7 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
         min="-50"
         max="50"
         step="0.1"
-        value={temperature ?? 0}
+        value={sliderTemperature}
         disabled={settings.weather === 'unavailable'}
         onChange={(event) => onChange({ ...settings, temperature: event.target.valueAsNumber })}
       />
@@ -206,7 +211,7 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
             checked={settings.snowCover === null}
             onChange={(event) => onChange({
               ...settings,
-              snowCover: event.target.checked ? null : percent / 100,
+              snowCover: manualOverride(event.target.checked, percent / 100),
             })}
           /> Авто
         </label>
@@ -344,7 +349,7 @@ export default function WeatherDebugPanel({
               checked={settings.date === null}
               onChange={(event) => onChange({
                 ...settings,
-                date: event.target.checked ? null : date,
+                date: manualOverride(event.target.checked, date),
               })}
             /> Сегодня
           </label>
@@ -469,7 +474,7 @@ export default function WeatherDebugPanel({
                       checked={isAutomatic}
                       onChange={(event) => onChange({
                         ...settings,
-                        [key]: event.target.checked ? null : currentMeasurement,
+                        [key]: manualOverride(event.target.checked, currentMeasurement),
                       })}
                     /> Авто
                   </label>

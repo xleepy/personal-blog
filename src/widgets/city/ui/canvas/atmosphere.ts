@@ -145,7 +145,7 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
     : 0;
 
   return {
-    ...preset,
+    precipitation: preset.precipitation,
     cloudCover,
     lowCloudCover,
     highCloudCover,
@@ -162,7 +162,6 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
     skyMute: isFog ? 0.94 : Math.min(0.9, overcast * hazeFactor + precipitationHaze),
     celestialVisibility: isFog ? 0 : 1 - precipitationHaze,
     sunVisibility: (1 - lowCloudCover * lowCloudOpacity) * (1 - highCloudCover * 0.2) * fogTransmission,
-    cloudOpacity: 0.75 + overcast * 0.25,
   };
 }
 

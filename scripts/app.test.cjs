@@ -51,6 +51,42 @@ test('calendar handles empty translations, HTTP failure and a fresh request afte
   assert.equal((await loadCountries(signal))[0].label, 'CZ');
 });
 
+test('calendar rejects impossible or non-date holiday fields before Date coerces them', async () => {
+  let dates;
+  const { loadHolidays } = loadSource('src/widgets/holidays/api/calendar.ts', {}, {
+    URLSearchParams,
+    fetch: async () => Response.json([{ id: 'holiday', name: [], ...dates }]),
+  });
+  const signal = new AbortController().signal;
+  const validRange = { startDate: '2028-02-29', endDate: '2028-03-01' };
+
+  for (const invalidDate of ['2028-02-31', '2028-02-29T00:00:00Z', Date.UTC(2028, 1, 29)]) {
+    dates = { ...validRange, startDate: invalidDate };
+    await assert.rejects(loadHolidays('DE', 2028, signal), /Invalid holiday date/);
+    dates = { ...validRange, endDate: invalidDate };
+    await assert.rejects(loadHolidays('DE', 2028, signal), /Invalid holiday date/);
+  }
+
+  dates = validRange;
+  const [leapDay] = await loadHolidays('DE', 2028, signal);
+  assert.match(leapDay.date, /Feb 29, 2028/);
+  assert.equal(leapDay.label, 'Public holiday');
+});
+
+test('calendar rejects malformed or duplicate country codes used by the selector', async () => {
+  let countryCodes;
+  const { loadCountries } = loadSource('src/widgets/holidays/api/calendar.ts', {}, {
+    URLSearchParams,
+    fetch: async () => Response.json(countryCodes.map((isoCode) => ({ isoCode, name: [] }))),
+  });
+  const signal = new AbortController().signal;
+
+  for (const codes of [['CZ', 'CZE'], ['CZ', 'cz'], ['CZ', 'CZ']]) {
+    countryCodes = codes;
+    await assert.rejects(loadCountries(signal), /Invalid country code/);
+  }
+});
+
 test('countdown follows the deadline after delayed updates and rounds partial seconds up', () => {
   const { formatTime, remainingTime } = loadSource('src/widgets/pomodoro/model/countdown.ts');
   const deadline = 25 * 60_000;

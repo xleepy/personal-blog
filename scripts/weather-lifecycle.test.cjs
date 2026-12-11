@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Node CommonJS regression harness. */
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
 
 const { loadSource } = require('./load-source.cjs');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -18,7 +20,7 @@ const response = (weatherCode = 0) => ({
 
 function createHarness({ fetcher, denied = false, pendingLocation = false, coords = { latitude: 1, longitude: 2 } } = {}) {
   let state;
-  let effect;
+  const effects = [];
   let interval;
   let locationCalls = 0;
   let resolveLocation;
@@ -27,17 +29,18 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
   const listeners = new Map();
   const timers = new Map();
   const calls = [];
+  const updates = [];
   const react = {
-    createContext: (value) => ({ value }),
-    useContext: (context) => context.value,
+    ...React,
     useState: (initial) => {
-      state = initial;
+      state ??= initial;
       return [state, (value) => {
         state = value;
+        updates.push(value);
       }];
     },
     useEffect: (callback) => {
-      effect = callback;
+      effects.push(callback);
     },
   };
   const document = {
@@ -89,9 +92,25 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
       return fetcher ? fetcher(url, options, calls.length) : response();
     },
   };
-  const hooks = loadSource('src/entities/weather/model/useWeather.ts', { react }, sandbox);
-  hooks.useWeatherState();
-  const cleanup = effect();
+  const { WeatherProvider, useWeather } = loadSource('src/entities/weather/index.ts', { react }, sandbox);
+  function Forecast({ reader }) {
+    const { status, weather } = useWeather();
+    return React.createElement('output', null, `${reader}:${weather?.condition ?? status}`);
+  }
+  function renderReaders() {
+    return renderToStaticMarkup(React.createElement(WeatherProvider, null,
+      React.createElement(Forecast, { reader: 'city' }),
+      React.createElement(Forecast, { reader: 'taskbar' }),
+    ));
+  }
+
+  const initialMarkup = renderReaders();
+  const cleanups = effects.map((effect) => effect());
+  const cleanup = () => {
+    for (const stop of cleanups) {
+      stop();
+    }
+  };
   return {
     get state() {
       return state;
@@ -103,6 +122,7 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
       return interval;
     },
     calls,
+    updates,
     listeners,
     timers,
     cleanup,
@@ -113,24 +133,31 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
     tick: () => interval(),
     emit: (name) => listeners.get(name)(),
     document,
-    context: hooks.WeatherContext,
-    consumer: hooks.useWeather,
+    initialMarkup,
+    renderReaders,
   };
 }
 
-test('snow showers 85/86 map to snow; repeated consumers share the provider state', async () => {
+test('snow showers 85 and 86 map to snow', async () => {
   for (const code of [85, 86]) {
     const h = createHarness({ fetcher: async () => response(code) });
     await flush();
     assert.equal(h.state.weather.condition, 'snow');
     assert.equal(h.state.source, 'location');
-    h.context.value = h.state;
-    assert.equal(h.consumer(), h.state);
-    assert.equal(h.consumer(), h.state);
     assert.equal(h.calls.length, 1);
     assert.equal(h.locationCalls, 1);
     h.cleanup();
   }
+});
+
+test('the public provider gives both consumers one shared forecast', async (t) => {
+  const h = createHarness({ fetcher: async () => response(61) });
+  t.after(h.cleanup);
+  assert.equal(h.initialMarkup, '<output>city:loading</output><output>taskbar:loading</output>');
+  await flush();
+  assert.equal(h.renderReaders(), '<output>city:rain</output><output>taskbar:rain</output>');
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.locationCalls, 1);
 });
 
 test('optional measurements are requested, bounded, and absent fields remain optional', async () => {
@@ -198,6 +225,26 @@ test('precipitation accumulation is converted to an hourly equivalent', async ()
     await flush();
     assert.equal(h.state.weather.precipitation, 4, `interval ${interval}`);
     h.cleanup();
+  }
+});
+
+test('invalid required measurements trigger fallback and non-finite optional precipitation is omitted', async (t) => {
+  for (const invalid of [{ relative_humidity_2m: 155 }, { wind_speed_10m: -8 }]) {
+    const h = createHarness({ fetcher: async (url, options, count) => {
+      const { current } = await response(61).json();
+      if (count === 1) {
+        return Response.json({ current: { ...current, ...invalid } });
+      }
+      return Response.json({ current: { ...current, precipitation: 1e308, interval: 900 } });
+    } });
+    t.after(h.cleanup);
+    await flush();
+    assert.equal(h.state.source, 'prague');
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.state.status, 'ready');
+    assert.equal(h.state.weather.humidity, 55);
+    assert.equal(h.state.weather.windSpeed, 8);
+    assert.equal(h.state.weather.precipitation, undefined);
   }
 });
 
@@ -305,6 +352,17 @@ test('unmount aborts requests without state updates or fallback; pending geoloca
   assert.equal(location.calls.length, 0);
 });
 
+test('resuming a location lookup after unmount never starts another forecast', async () => {
+  const h = createHarness({ pendingLocation: true });
+  h.completeLocation();
+  await Promise.resolve();
+  const requestsBeforeUnmount = h.calls.length;
+  h.cleanup();
+  await flush();
+  assert.equal(h.calls.length, requestsBeforeUnmount);
+  assert.equal(h.timers.size, 0);
+});
+
 test('late location permission replaces Prague without waiting for the next refresh', async () => {
   const h = createHarness({ pendingLocation: true });
   await flush();
@@ -327,31 +385,45 @@ test('late location permission replaces Prague without waiting for the next refr
   h.cleanup();
 });
 
-test('a late grant during the Prague fetch queues one local fetch', async () => {
-  let finishPrague;
-  const h = createHarness({
-    pendingLocation: true,
-    fetcher(url) {
-      if (!url.includes('latitude=50.0755')) {
-        return response();
-      }
-      return new Promise((resolve) => {
-        finishPrague = resolve;
-      });
-    },
+for (const outcome of ['success', 'failure']) {
+  test(`a late location grant replaces the pending Prague ${outcome} with exactly one local forecast`, async (t) => {
+    const prague = Promise.withResolvers();
+    const local = Promise.withResolvers();
+    const h = createHarness({
+      pendingLocation: true,
+      fetcher: (url) => url.includes('latitude=50.0755') ? prague.promise : local.promise,
+    });
+    t.after(h.cleanup);
+    h.timers.values().next().value();
+    await flush();
+    h.completeLocation();
+    await flush();
+    assert.equal(h.state.location.latitude, 1);
+    assert.equal(h.calls.length, 1);
+    assert.match(h.calls[0].url, /latitude=50\.0755/);
+    const updatesBeforePragueFinished = h.updates.length;
+
+    if (outcome === 'success') {
+      prague.resolve(response(61));
+    } else {
+      prague.reject(new Error('offline'));
+    }
+    await flush();
+
+    assert.equal(h.calls.length, 2);
+    assert.match(h.calls[1].url, /latitude=1&longitude=2/);
+    assert.deepEqual(h.updates.slice(updatesBeforePragueFinished).map(({ status }) => status), ['loading']);
+    assert.equal(h.state.weather, null);
+    assert.equal(h.state.source, null);
+
+    local.resolve(response());
+    await flush();
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.state.status, 'ready');
+    assert.equal(h.state.source, 'location');
+    assert.equal(h.state.weather.condition, 'clear');
   });
-  h.timers.values().next().value();
-  await flush();
-  h.completeLocation();
-  await flush();
-  assert.equal(h.state.location.latitude, 1);
-  assert.equal(h.calls.length, 1);
-  finishPrague(response());
-  await flush();
-  assert.equal(h.calls.length, 2);
-  assert.equal(h.state.source, 'location');
-  h.cleanup();
-});
+}
 
 test('location timeout is retried on the next scheduled refresh', async () => {
   const h = createHarness({ pendingLocation: true });
