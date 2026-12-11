@@ -212,14 +212,16 @@ export function StreetActivity(props: StreetProps) {
         drawVehicle(place(pose), vehicle, headlamps, lampPaint, blink && signalsTurn(vehicle));
       }
       const sideStreetCar = getCarOnSideStreet(lane);
-      if (sideStreetCar) {
-        const { pose, car, distance, delivery } = sideStreetCar;
-        vehicleShadow(contacts.place(pose), car, sideStreetIncline(lane.street, distance));
-        const part = place(pose);
-        drawVehicle(part, car, headlamps, lampPaint, blink && distance < 6);
-        if (delivery?.phase === 'unloading') {
-          drawDeliveryCargo(part);
-        }
+      if (!sideStreetCar) {
+        continue;
+      }
+
+      const { pose, car, distance, delivery } = sideStreetCar;
+      vehicleShadow(contacts.place(pose), car, sideStreetIncline(lane.street, distance));
+      const part = place(pose);
+      drawVehicle(part, car, headlamps, lampPaint, blink && distance < 6);
+      if (delivery?.phase === 'unloading') {
+        drawDeliveryCargo(part);
       }
     }
 

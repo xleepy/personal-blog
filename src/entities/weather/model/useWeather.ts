@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 
 import { fetchWeather } from '../api/forecast';
 import { WEATHER_FALLBACK_LOCATION } from './location';
-import type { WeatherData, WeatherState } from './types';
+import type { WeatherCoordinates, WeatherData, WeatherState } from './types';
 
 const REFRESH_INTERVAL = 15 * 60 * 1000;
 const LOCATION_TIMEOUT_MS = 10_000;
@@ -77,6 +77,25 @@ function getPosition(
   });
 }
 
+async function loadForecastForLocation(
+  location: WeatherCoordinates | null,
+  signal: AbortSignal,
+): Promise<{ weather: WeatherData; source: NonNullable<WeatherState['source']> }> {
+  const coordinates = location ?? WEATHER_FALLBACK_LOCATION;
+  const source = location ? 'location' : 'prague';
+  try {
+    const weather = await fetchWeather(coordinates, signal);
+    return { weather, source };
+  } catch (error) {
+    if (signal.aborted || !location) {
+      throw error;
+    }
+  }
+
+  const weather = await fetchWeather(WEATHER_FALLBACK_LOCATION, signal);
+  return { weather, source: 'prague' };
+}
+
 export function useWeatherState(): WeatherState {
   const [state, setState] = useState<WeatherState>(INITIAL_STATE);
 
@@ -107,6 +126,22 @@ export function useWeatherState(): WeatherState {
       return true;
     }
 
+    function rememberLatePosition(position: GeolocationPosition) {
+      const locationWasSaved = rememberPosition(position);
+      if (locationWasSaved && !requestInProgress) {
+        void load();
+      }
+    }
+
+    async function requestDevicePosition(signal: AbortSignal) {
+      try {
+        const position = await getPosition(signal, rememberLatePosition);
+        rememberPosition(position);
+      } catch {
+        // The forecast load handles cancellation and falls back when location is unavailable.
+      }
+    }
+
     async function load() {
       if (requestInProgress || cancelled) {
         return;
@@ -124,44 +159,19 @@ export function useWeatherState(): WeatherState {
 
       try {
         if (!currentState.location) {
-          try {
-            const position = await getPosition(signal, (latePosition) => {
-              const locationWasSaved = rememberPosition(latePosition);
-              if (locationWasSaved && !requestInProgress) {
-                void load();
-              }
-            });
-            rememberPosition(position);
-          } catch {
-            if (signal.aborted) {
-              return;
-            }
-          }
+          await requestDevicePosition(signal);
+        }
+        if (signal.aborted) {
+          return;
         }
 
         forecastLocation = currentState.location;
-        const coordinates = forecastLocation ?? WEATHER_FALLBACK_LOCATION;
-        let source: WeatherState['source'] = forecastLocation ? 'location' : 'prague';
-        let weather: WeatherData;
-
-        try {
-          weather = await fetchWeather(coordinates, signal);
-        } catch {
-          if (signal.aborted) {
-            return;
-          }
-
-          if (source === 'prague') {
-            throw new Error('Weather unavailable');
-          }
-
-          weather = await fetchWeather(WEATHER_FALLBACK_LOCATION, signal);
-          source = 'prague';
+        const { weather, source } = await loadForecastForLocation(forecastLocation, signal);
+        if (!forecastMatchesCurrentLocation()) {
+          return;
         }
 
-        if (forecastMatchesCurrentLocation()) {
-          publish({ ...currentState, weather, status: 'ready', source, updatedAt: Date.now() });
-        }
+        publish({ ...currentState, weather, status: 'ready', source, updatedAt: Date.now() });
       } catch {
         const shouldPublishFailure = !signal.aborted && forecastMatchesCurrentLocation();
         if (shouldPublishFailure) {

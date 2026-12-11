@@ -39,13 +39,18 @@ export const sliceImports = {
       if (!layers.includes(to)) {
         return;
       }
+
       const targetHasSlices = to !== "app" && to !== "shared";
-      if (layer === to && (!targetHasSlices || slice === name)) {
-        if (targetHasSlices && usesSourceAlias) {
-          context.report({ node: source, messageId: "relative" });
-        }
+      const staysInsideLayerBoundary = layer === to && (!targetHasSlices || slice === name);
+      const usesAliasWithinSlice = staysInsideLayerBoundary && targetHasSlices && usesSourceAlias;
+      if (usesAliasWithinSlice) {
+        context.report({ node: source, messageId: "relative" });
         return;
       }
+      if (staysInsideLayerBoundary) {
+        return;
+      }
+
       if (layers.indexOf(to) <= layers.indexOf(layer)) {
         context.report({ node: source, messageId: "direction" });
         return;

@@ -29,12 +29,14 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
   const listeners = new Map();
   const timers = new Map();
   const calls = [];
+  const updates = [];
   const react = {
     ...React,
     useState: (initial) => {
       state ??= initial;
       return [state, (value) => {
         state = value;
+        updates.push(value);
       }];
     },
     useEffect: (callback) => {
@@ -120,6 +122,7 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
       return interval;
     },
     calls,
+    updates,
     listeners,
     timers,
     cleanup,
@@ -349,6 +352,17 @@ test('unmount aborts requests without state updates or fallback; pending geoloca
   assert.equal(location.calls.length, 0);
 });
 
+test('resuming a location lookup after unmount never starts another forecast', async () => {
+  const h = createHarness({ pendingLocation: true });
+  h.completeLocation();
+  await Promise.resolve();
+  const requestsBeforeUnmount = h.calls.length;
+  h.cleanup();
+  await flush();
+  assert.equal(h.calls.length, requestsBeforeUnmount);
+  assert.equal(h.timers.size, 0);
+});
+
 test('late location permission replaces Prague without waiting for the next refresh', async () => {
   const h = createHarness({ pendingLocation: true });
   await flush();
@@ -371,31 +385,45 @@ test('late location permission replaces Prague without waiting for the next refr
   h.cleanup();
 });
 
-test('a late grant during the Prague fetch queues one local fetch', async () => {
-  let finishPrague;
-  const h = createHarness({
-    pendingLocation: true,
-    fetcher(url) {
-      if (!url.includes('latitude=50.0755')) {
-        return response();
-      }
-      return new Promise((resolve) => {
-        finishPrague = resolve;
-      });
-    },
+for (const outcome of ['success', 'failure']) {
+  test(`a late location grant replaces the pending Prague ${outcome} with exactly one local forecast`, async (t) => {
+    const prague = Promise.withResolvers();
+    const local = Promise.withResolvers();
+    const h = createHarness({
+      pendingLocation: true,
+      fetcher: (url) => url.includes('latitude=50.0755') ? prague.promise : local.promise,
+    });
+    t.after(h.cleanup);
+    h.timers.values().next().value();
+    await flush();
+    h.completeLocation();
+    await flush();
+    assert.equal(h.state.location.latitude, 1);
+    assert.equal(h.calls.length, 1);
+    assert.match(h.calls[0].url, /latitude=50\.0755/);
+    const updatesBeforePragueFinished = h.updates.length;
+
+    if (outcome === 'success') {
+      prague.resolve(response(61));
+    } else {
+      prague.reject(new Error('offline'));
+    }
+    await flush();
+
+    assert.equal(h.calls.length, 2);
+    assert.match(h.calls[1].url, /latitude=1&longitude=2/);
+    assert.deepEqual(h.updates.slice(updatesBeforePragueFinished).map(({ status }) => status), ['loading']);
+    assert.equal(h.state.weather, null);
+    assert.equal(h.state.source, null);
+
+    local.resolve(response());
+    await flush();
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.state.status, 'ready');
+    assert.equal(h.state.source, 'location');
+    assert.equal(h.state.weather.condition, 'clear');
   });
-  h.timers.values().next().value();
-  await flush();
-  h.completeLocation();
-  await flush();
-  assert.equal(h.state.location.latitude, 1);
-  assert.equal(h.calls.length, 1);
-  finishPrague(response());
-  await flush();
-  assert.equal(h.calls.length, 2);
-  assert.equal(h.state.source, 'location');
-  h.cleanup();
-});
+}
 
 test('location timeout is retried on the next scheduled refresh', async () => {
   const h = createHarness({ pendingLocation: true });
