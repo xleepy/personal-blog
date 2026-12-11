@@ -13,15 +13,19 @@ export const getPostSlugs = cache(async () => {
     .map((file) => file.slice(0, -4));
 });
 
-export const getPostTitle = cache(async (slug: string) => {
+export const getPostMetadata = cache(async (slug: string) => {
   const file = `${postsDirectory}/${slug}.mdx`;
-  const { data: { title } } = matter(await readFile(file, "utf8"));
+  const { data: { title, description } } = matter(await readFile(file, "utf8"));
 
   if (typeof title !== "string" || !title.trim()) {
     throw new Error(`Missing post title in ${file}`);
   }
 
-  return title;
+  if (description !== undefined && (typeof description !== "string" || !description.trim())) {
+    throw new Error(`Invalid post description in ${file}`);
+  }
+
+  return { title, description: description ?? title };
 });
 
 async function modifiedAt(file: string) {
@@ -47,9 +51,10 @@ export async function getBlogPostList() {
   const posts = [];
 
   for (const slug of slugs) {
+    const { title } = await getPostMetadata(slug);
     posts.push({
       path: slug,
-      title: await getPostTitle(slug),
+      title,
       modifiedAt: await modifiedAt(`${postsDirectory}/${slug}.mdx`),
     });
   }

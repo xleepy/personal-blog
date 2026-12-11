@@ -1,27 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
-
-export const desktopAppTitles = {
-  "recent-posts": "Recent Posts",
-  minesweeper: "Minesweeper",
-  paint: "Paint",
-};
-
-export const desktopPageShortcuts = [
-  {
-    href: "/projects",
-    title: "My Projects",
-    icon: "folder",
-    description: "Browse my project portfolio",
-  },
-  {
-    href: "/about",
-    title: "About Me",
-    icon: "computer",
-    description: "Open author information",
-  },
-] as const;
+import type { desktopAppTitles } from "./shortcuts";
 
 export type DesktopAppId = keyof typeof desktopAppTitles;
 export type DesktopWindowId = DesktopAppId | "page";
@@ -30,6 +10,10 @@ export type OpenWindow = {
   id: DesktopWindowId;
   minimized: boolean;
 };
+
+export function bringToFront(windows: OpenWindow[], id: DesktopWindowId): OpenWindow[] {
+  return [...windows.filter((entry) => entry.id !== id), { id, minimized: false }];
+}
 
 type DesktopWindows = {
   windows: OpenWindow[];

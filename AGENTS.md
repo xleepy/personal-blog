@@ -17,7 +17,7 @@ Use the [Next.js best practices](docs/agent-guides/nextjs-best-practices.md) for
 Read the [architecture guide](docs/architecture.md) for the Feature-Sliced Design boundaries. Use relative imports inside a slice and its public entry points from other layers. ESLint checks TypeScript imports with `blog/slice-imports`.
 
 - `src/app/` owns Next.js routes, metadata and `globals.css` (Tailwind CSS 4 and the desktop theme). Keep the desktop mounted in the root layout.
-- `src/_pages/desktop/` owns the single screen, its windows and taskbar. Register linked windows in `model/desktop-windows.ts` via `desktopPageShortcuts`. Reuse the existing window controls.
+- `src/_pages/desktop/` owns the single screen, its windows and taskbar. Register linked windows in `model/shortcuts.ts` via `desktopPageShortcuts`. Reuse the existing window controls.
 - `src/widgets/city/ui/canvas/` owns the Three.js scene and city simulation. The city widget owns solar time and debug controls. The city and taskbar share live data through `src/entities/weather/`.
 - `src/markdown/posts/` contains MDX posts with YAML frontmatter. `src/_pages/desktop/api/posts.ts` reads metadata during the build. Keep the source listings in the holidays and Pomodoro widgets' `server.tsx` entries in sync with their files.
 - `src/shared/api/holidays/` is generated from OpenAPI. Regenerate it with `npm run generate-holidays-api` when the schema changes.

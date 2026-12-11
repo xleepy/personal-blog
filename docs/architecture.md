@@ -5,11 +5,14 @@ The root layout renders `DesktopPage` once. Its client component `Desktop` keeps
 | URL | Document window |
 | --- | --- |
 | `/` | None. The desktop is already in the layout. |
+| `/posts` | Recent Posts explorer, with links to every post in its static HTML |
 | `/about` | About Me |
 | `/projects` | My Projects |
 | `/[postSlug]` | An MDX post in WordPad |
 
-Each URL has its own static HTML and metadata for direct visits. Paint, Minesweeper and Recent Posts use local window state. A full reload starts a fresh desktop.
+Each URL has its own static HTML and metadata for direct visits. Direct visits to exported `.html` aliases keep the query and fragment while switching to the canonical URL. Paint and Minesweeper use local window state. A full reload starts a fresh desktop.
+
+The desktop owns the explorer so opening a document keeps the file list and its position. From a document, the Recent Posts shortcut brings the explorer forward without leaving the document. This preserves interactive state such as a running timer. From the home screen the shortcut navigates to `/posts`. Explorer timestamps use UTC so static HTML and hydration agree across time zones.
 
 ## Layer map
 
@@ -35,9 +38,9 @@ The App Router doubles as the App layer here. The underscore in `_pages` avoids 
 
 ## Making changes
 
-**Add a linked window.** Build its content in `_pages/desktop/ui/` using the existing window shell. Export it from the desktop index. Add a route and metadata in `app/`, then register the URL in `desktopPageShortcuts` in `_pages/desktop/model/desktop-windows.ts`. The desktop and Start menu use the same list. Check direct entry, window close, Back and navigation with another app open.
+**Add a linked window.** Build its content in `_pages/desktop/ui/` using the existing window shell. Export it from the desktop index. Add a route and metadata in `app/`, then register the URL in `desktopPageShortcuts` in `_pages/desktop/model/shortcuts.ts`. The desktop, Start menu and sitemap use the same list. Check direct entry, window close, Back and navigation with another app open.
 
-**Add a post.** Create `markdown/posts/<slug>.mdx` with a nonempty YAML `title`. Choose a slug distinct from existing routes. The build discovers slugs and titles there. Recent Posts uses the last Git author date for each file and falls back to its modification time outside Git. Keep the content paths stable so the history stays available. `mdx-components.tsx` supplies common typography.
+**Add a post.** Create `markdown/posts/<slug>.mdx` with a nonempty YAML `title` and an optional `description` for search results and link previews. Choose a slug distinct from existing routes. The build discovers slugs and titles there. Recent Posts uses the last Git author date for each file and falls back to its modification time outside Git. Keep the content paths stable so the history stays available. `mdx-components.tsx` supplies common typography.
 
 **Embed an example.** Import its widget in MDX. To show the implementation, list the permitted files in the widget's server entry and render them with the shared snippet component. Verify the rendered code after moving files.
 

@@ -11,7 +11,7 @@ export type RecentPost = {
 
 type RecentPostsExplorerProps = {
   posts: RecentPost[];
-  onClose: () => void;
+  closeAction: { href: string } | { onClick: () => void };
   onOpenPost: (href: string) => void;
 };
 
@@ -22,9 +22,12 @@ const formatDate = (date: string) =>
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "UTC",
   }).format(new Date(date));
 
-export default function RecentPostsExplorer({ posts, onClose, onOpenPost }: RecentPostsExplorerProps) {
+export default function RecentPostsExplorer({
+  posts, closeAction, onOpenPost,
+}: RecentPostsExplorerProps) {
   const objectLabel = posts.length === 1 ? "object" : "objects";
 
   return (
@@ -35,7 +38,7 @@ export default function RecentPostsExplorer({ posts, onClose, onOpenPost }: Rece
       className="win98-explorer-window"
       minWidth={420}
       minHeight={300}
-      closeAction={{ onClick: onClose }}
+      closeAction={closeAction}
     >
       <div className="win98-menu-bar" aria-label="Explorer menu">
         <span><u>F</u>ile</span>
@@ -73,7 +76,7 @@ export default function RecentPostsExplorer({ posts, onClose, onOpenPost }: Rece
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Date Modified</th>
+                <th>Date Modified (UTC)</th>
                 <th>Type</th>
               </tr>
             </thead>
