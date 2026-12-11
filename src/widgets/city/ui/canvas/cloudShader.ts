@@ -160,7 +160,12 @@ export const CLOUD_SHADER = `
     if (entry >= exitPoint) {
       return sky;
     }
-    float stepLength = (exitPoint - entry) / marchSteps;
+    // At shallow angles, long steps skip pockets of density and draw bands.
+    const int maxMarchSteps = 40;
+    const float targetStepLength = 0.28;
+    float rayLength = exitPoint - entry;
+    float stepCount = clamp(rayLength / targetStepLength, marchSteps, float(maxMarchSteps));
+    float stepLength = rayLength / stepCount;
     float jitter = 0.5 + (hash(gl_FragCoord.xy + 0.37) - 0.5) * 0.3;
     float transmittance = 1.0;
     const float minTransmission = 0.015;
@@ -171,11 +176,15 @@ export const CLOUD_SHADER = `
     float night = 1.0 - smoothstep(-0.31, -0.14, sunDirection.y);
     // Preserve texture in dark overcast without raising the whole layer's brightness.
     float columnContrast = mix(0.08, mix(0.38, 1.1, night), deck);
-    for (int i = 0; i < 40; i++) {
-      if (float(i) >= marchSteps || transmittance < minTransmission) {
+    for (int i = 0; i < maxMarchSteps; i++) {
+      float stepIndex = float(i);
+      if (stepIndex >= stepCount || transmittance < minTransmission) {
         break;
       }
-      vec3 p = dir * (entry + (float(i) + jitter) * stepLength);
+      // Shorten the last step so its contribution grows smoothly with stepCount.
+      float travelled = stepIndex * stepLength;
+      float sampleLength = min(stepLength, rayLength - travelled);
+      vec3 p = dir * (entry + travelled + jitter * sampleLength);
       float density = cloudDensity(p);
       if (density > 0.005) {
         // Secondary samples towards the sun produce actual internal shadowing.
@@ -194,7 +203,7 @@ export const CLOUD_SHADER = `
           float moonDepth = density * (1.0 - h) * layerDepth() * opticalDepth / max(0.18, moonDirection.y);
           lighting += moonScatter * exp(-moonDepth);
         }
-        float opacity = 1.0 - exp(-density * stepLength * 2.0 * opticalDepth);
+        float opacity = 1.0 - exp(-density * sampleLength * 2.0 * opticalDepth);
         scattered += transmittance * opacity * lighting;
         transmittance *= 1.0 - opacity;
       }
