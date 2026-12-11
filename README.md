@@ -1,12 +1,14 @@
 # [My Blog 98](https://xleepy.github.io/personal-blog/)
 
-The blog runs on a single Windows 98 desktop. Opening a post, About Me or My Projects changes the URL and the document window. Other windows and the animated city stay mounted during in-app navigation.
+The blog runs on a single Windows 98 desktop. Open [Recent Posts](https://xleepy.github.io/personal-blog/posts) to browse the catalogue. Opening a post, About Me or My Projects changes the URL and the document window. Other windows and the animated city stay mounted during in-app navigation.
 
 ## Architecture
 
 The project follows [Feature-Sliced Design](https://feature-sliced.design/). Start with [the architecture guide](docs/architecture.md) for the layer map, import rules and instructions for adding windows and interactive posts.
 
 Next.js exports static HTML for each URL. `npm run build` targets the site root. `npm run deploy` builds locally with the GitHub Pages prefix `/personal-blog`. Both write to `out/`. GitHub Actions publishes pushes to `main`.
+
+Both exports include a sitemap, robots.txt and page-specific sharing metadata. On Windows the postbuild step copies nested Next.js page segments to the filenames requested during link prefetching.
 
 ## Local development
 
@@ -18,7 +20,7 @@ Use `npm run dev` to start the weather preview. It runs Next.js with Webpack to 
 
 ## Browser tests
 
-Install Playwright's Chromium once with `npx playwright install chromium --no-shell`, then run `npm run test:e2e`. Playwright starts its own local preview and uses a mocked Open-Meteo forecast to check the Prague fallback and confirm the snow mesh reaches the renderer. The rendering check requires Chromium to be able to create the app's WebGL2 context.
+Install Playwright's Chromium once with `npx playwright install chromium --no-shell`, then run `npm run test:e2e`. Playwright starts its own local preview. The tests cover desktop navigation, post discovery without JavaScript, mobile Paint, both interactive posts and location permission changes. The Prague fallback test uses a mocked forecast and requires a WebGL2 context to confirm the snow mesh reaches the renderer.
 
 Failed browser tests leave a `trace.zip` in the test's subdirectory under `test-results/`. Open the archive with `npx playwright show-trace <path-to-trace.zip>`.
 

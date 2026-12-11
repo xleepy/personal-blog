@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "cross-env NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=2048\" next dev --webpack",
     "build": "next build",
+    "postbuild": "node scripts/normalize-export.mjs",
     "deploy": "cross-env BASE_PATH=/personal-blog npm run build",
     "start": "npx serve@latest out",
     "lint": "eslint .",
