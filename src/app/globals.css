@@ -1135,6 +1135,7 @@ a {
 
 .paint-tools {
   display: grid;
+  overflow-y: auto;
   width: 70px;
   flex: none;
   align-content: start;
@@ -1191,6 +1192,7 @@ a {
 
 .paint-canvas-scroll {
   min-width: 0;
+  container-type: size;
   flex: 1;
   padding: 4px 12px 12px 4px;
   overflow: auto;
@@ -1201,8 +1203,8 @@ a {
 
 .paint-canvas {
   display: block;
-  width: 100%;
-  min-width: 460px;
+  /* Fit the 720 × 420 drawing surface inside both dimensions of the workspace. */
+  width: min(100%, calc(100cqh * 720 / 420));
   height: auto;
   background: #fff;
   box-shadow: 2px 2px #000;
@@ -1405,10 +1407,6 @@ a {
 
   .paint-palette {
     grid-template-columns: repeat(4, 23px);
-  }
-
-  .paint-canvas {
-    min-width: 420px;
   }
 
   .win98-clock {
