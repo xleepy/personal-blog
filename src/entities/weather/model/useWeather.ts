@@ -3,11 +3,11 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 
 import { fetchWeather } from '../api/forecast';
+import { observeLocationAccess, requestDeviceLocation } from './geolocation';
 import { WEATHER_FALLBACK_LOCATION } from './location';
 import type { WeatherCoordinates, WeatherData, WeatherState } from './types';
 
 const REFRESH_INTERVAL = 15 * 60 * 1000;
-const LOCATION_TIMEOUT_MS = 10_000;
 
 const INITIAL_STATE: WeatherState = {
   weather: null,
@@ -18,64 +18,6 @@ const INITIAL_STATE: WeatherState = {
 };
 
 export const WeatherContext = createContext<WeatherState | null>(null);
-
-function getPosition(
-  signal: AbortSignal,
-  onLatePosition: (position: GeolocationPosition) => void,
-): Promise<GeolocationPosition> {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error('Geolocation not supported'));
-      return;
-    }
-
-    if (signal.aborted) {
-      reject(new DOMException('Location request cancelled', 'AbortError'));
-      return;
-    }
-
-    let settled = false;
-    let timedOut = false;
-
-    const settle = (complete: () => void) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      window.clearTimeout(timeout);
-      signal.removeEventListener('abort', abort);
-      complete();
-    };
-
-    const abort = () => {
-      settle(() => reject(new DOMException('Location request cancelled', 'AbortError')));
-    };
-
-    // The native timeout can exclude time spent waiting for permission.
-    const timeout = window.setTimeout(() => {
-      timedOut = true;
-      settle(() => reject(new Error('Location request timed out')));
-    }, LOCATION_TIMEOUT_MS);
-    signal.addEventListener('abort', abort, { once: true });
-
-    try {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const canUseLatePosition = timedOut && !signal.aborted;
-          if (canUseLatePosition) {
-            onLatePosition(position);
-            return;
-          }
-          settle(() => resolve(position));
-        },
-        (error) => settle(() => reject(error)),
-        { timeout: LOCATION_TIMEOUT_MS, maximumAge: REFRESH_INTERVAL },
-      );
-    } catch (error) {
-      settle(() => reject(error));
-    }
-  });
-}
 
 async function loadForecastForLocation(
   location: WeatherCoordinates | null,
@@ -100,122 +42,129 @@ export function useWeatherState(): WeatherState {
   const [state, setState] = useState<WeatherState>(INITIAL_STATE);
 
   useEffect(() => {
-    let cancelled = false;
-    let requestInProgress = false;
-    let controller: AbortController | null = null;
     let currentState = INITIAL_STATE;
+    let locationAllowed: boolean | undefined;
+    let controller: AbortController | undefined;
+    let timer: number | undefined;
+    let fetching = false;
 
     function publish(next: WeatherState) {
-      if (cancelled) {
-        return;
-      }
-
       currentState = next;
       setState(next);
     }
 
-    function rememberPosition({ coords }: GeolocationPosition) {
-      if (cancelled || currentState.location) {
-        return false;
-      }
-
-      // Round to the surrounding area before storing or sending device coordinates.
-      const latitude = Number(coords.latitude.toFixed(2));
-      const longitude = Number(coords.longitude.toFixed(2));
-      publish({ ...currentState, location: { latitude, longitude } });
-      return true;
+    function publishLoading(location = currentState.location) {
+      const status = currentState.weather ? 'refreshing' : 'loading';
+      publish({ ...currentState, status, location });
     }
 
-    function rememberLatePosition(position: GeolocationPosition) {
-      const locationWasSaved = rememberPosition(position);
-      if (locationWasSaved && !requestInProgress) {
-        void load();
-      }
-    }
-
-    async function requestDevicePosition(signal: AbortSignal) {
-      try {
-        const position = await getPosition(signal, rememberLatePosition);
-        rememberPosition(position);
-      } catch {
-        // The forecast load handles cancellation and falls back when location is unavailable.
-      }
-    }
-
-    async function load() {
-      if (requestInProgress || cancelled) {
+    function refreshIfStale() {
+      if (document.visibilityState !== 'visible') {
         return;
       }
+      const { status, updatedAt } = currentState;
+      if (status === 'loading' || status === 'refreshing') {
+        return;
+      }
+      if (timer === undefined || updatedAt === null || Date.now() - updatedAt >= REFRESH_INTERVAL) {
+        refresh();
+      }
+    }
 
-      requestInProgress = true;
+    function scheduleRefresh() {
+      // The timer already measured the interval, even if the system clock moved back.
+      const scheduled = window.setTimeout(() => {
+        if (timer === scheduled) {
+          timer = undefined;
+          refreshIfStale();
+        }
+      }, REFRESH_INTERVAL);
+      timer = scheduled;
+    }
+
+    function onLocationAccess(allowed: boolean) {
+      if (locationAllowed === allowed) {
+        return;
+      }
+      locationAllowed = allowed;
+      if (!allowed) {
+        // A forecast also contains coordinates. Never retain it as stale after revocation.
+        if (fetching && !currentState.location) {
+          // A timeout already started the Prague request while permission was pending.
+          publish(INITIAL_STATE);
+          return;
+        }
+        if (currentState.source === 'prague' && currentState.status === 'ready') {
+          controller?.abort();
+          publish({ ...currentState, location: null });
+          return;
+        }
+        currentState = INITIAL_STATE;
+      }
+      refresh();
+    }
+
+    function refresh() {
+      window.clearTimeout(timer);
+      controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
+      fetching = false;
+      publishLoading();
 
-      let forecastLocation = currentState.location;
-
-      // A late permission grant makes an in-flight Prague forecast obsolete.
-      const forecastMatchesCurrentLocation = () => forecastLocation === currentState.location;
-      publish({ ...currentState, status: currentState.weather ? 'refreshing' : 'loading' });
-
-      try {
-        if (!currentState.location) {
-          await requestDevicePosition(signal);
+      async function loadForecast(location: WeatherCoordinates | null) {
+        fetching = true;
+        let result;
+        try {
+          result = await loadForecastForLocation(location, signal);
+        } catch {
+          // A failed refresh keeps the previous observation until the next attempt.
         }
         if (signal.aborted) {
           return;
         }
-
-        forecastLocation = currentState.location;
-        const { weather, source } = await loadForecastForLocation(forecastLocation, signal);
-        if (!forecastMatchesCurrentLocation()) {
+        fetching = false;
+        if (currentState.location !== location) {
+          // Permission arrived while Prague was loading. Discard either outcome.
+          publishLoading();
+          void loadForecast(currentState.location);
           return;
         }
 
-        publish({ ...currentState, weather, status: 'ready', source, updatedAt: Date.now() });
-      } catch {
-        const shouldPublishFailure = !signal.aborted && forecastMatchesCurrentLocation();
-        if (shouldPublishFailure) {
+        if (result) {
+          publish({ ...currentState, ...result, status: 'ready', updatedAt: Date.now() });
+        } else {
           publish({ ...currentState, status: currentState.weather ? 'stale' : 'unavailable' });
         }
-      } finally {
-        requestInProgress = false;
+        scheduleRefresh();
+      }
 
-        const needsLocationForecast = forecastLocation === null
-          && currentState.location !== null
-          && !signal.aborted;
-        if (needsLocationForecast) {
-          void load();
+      function onLocation(location: WeatherCoordinates | null) {
+        if (!locationAllowed) {
+          return;
+        }
+        window.clearTimeout(timer);
+        publishLoading(location);
+        if (!fetching) {
+          void loadForecast(location);
         }
       }
-    }
 
-    const refreshIfStale = () => {
-      if (document.visibilityState !== 'visible') {
+      if (!locationAllowed) {
+        void loadForecast(null);
         return;
       }
+      requestDeviceLocation(signal, { onLocation, onDenied: () => onLocationAccess(false) });
+    }
 
-      const { updatedAt } = currentState;
-      const forecastIsStale = updatedAt === null || Date.now() - updatedAt >= REFRESH_INTERVAL;
-      if (forecastIsStale) {
-        void load();
-      }
-    };
-
-    void load();
-
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void load();
-      }
-    }, REFRESH_INTERVAL);
-
+    const unsubscribe = observeLocationAccess(onLocationAccess);
     document.addEventListener('visibilitychange', refreshIfStale);
     window.addEventListener('focus', refreshIfStale);
 
     return () => {
-      cancelled = true;
+      unsubscribe();
       controller?.abort();
-      window.clearInterval(interval);
+      window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', refreshIfStale);
       window.removeEventListener('focus', refreshIfStale);
     };
