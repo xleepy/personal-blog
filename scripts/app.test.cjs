@@ -24,7 +24,8 @@ test('the generated calendar client requests and displays both year boundaries e
         assert.equal(request.searchParams.get('validTo'), '2026-12-31');
         assert.equal(init.signal, signal);
         return Response.json(['2026-01-01', '2026-12-31'].map((startDate) => ({
-          id: startDate, startDate, endDate: startDate, name: [{ language: 'EN', text: 'Holiday' }],
+          id: startDate, startDate, endDate: startDate, nationwide: true,
+          name: [{ language: 'EN', text: 'Holiday' }],
         })));
       },
     });
@@ -55,7 +56,7 @@ test('calendar rejects impossible or non-date holiday fields before Date coerces
   let dates;
   const { loadHolidays } = loadSource('src/widgets/holidays/api/calendar.ts', {}, {
     URLSearchParams,
-    fetch: async () => Response.json([{ id: 'holiday', name: [], ...dates }]),
+    fetch: async () => Response.json([{ id: 'holiday', name: [], nationwide: true, ...dates }]),
   });
   const signal = new AbortController().signal;
   const validRange = { startDate: '2028-02-29', endDate: '2028-03-01' };
@@ -71,6 +72,27 @@ test('calendar rejects impossible or non-date holiday fields before Date coerces
   const [leapDay] = await loadHolidays('DE', 2028, signal);
   assert.match(leapDay.date, /Feb 29, 2028/);
   assert.equal(leapDay.label, 'Public holiday');
+});
+
+test('calendar preserves each holiday scope and rejects missing or non-boolean flags', async () => {
+  const holiday = { startDate: '2026-01-01', endDate: '2026-01-01', name: [] };
+  let entries = [
+    { ...holiday, id: 'national', nationwide: true },
+    { ...holiday, id: 'regional', nationwide: false },
+  ];
+  const { loadHolidays } = loadSource('src/widgets/holidays/api/calendar.ts', {}, {
+    URLSearchParams,
+    fetch: async () => Response.json(entries),
+  });
+  const signal = new AbortController().signal;
+  const [national, regional] = await loadHolidays('DE', 2026, signal);
+  assert.equal(national.nationwide, true);
+  assert.equal(regional.nationwide, false);
+
+  for (const nationwide of [undefined, null, 'false', 1]) {
+    entries = [{ ...holiday, id: 'invalid', nationwide }];
+    await assert.rejects(loadHolidays('DE', 2026, signal), /Invalid holiday scope/);
+  }
 });
 
 test('calendar rejects malformed or duplicate country codes used by the selector', async () => {

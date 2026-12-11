@@ -59,7 +59,12 @@ function CalendarList<T>({ load, children }: CalendarListProps<T>) {
   return children(result.data);
 }
 
-function CountryHolidays({ countryIsoCode }: { countryIsoCode: string }) {
+type CountryHolidaysProps = {
+  countryIsoCode: string;
+  includeRegional: boolean;
+};
+
+function CountryHolidays({ countryIsoCode, includeRegional }: CountryHolidaysProps) {
   const load = useCallback((signal: AbortSignal) => {
     const year = new Date().getFullYear();
     return loadHolidays(countryIsoCode, year, signal);
@@ -67,19 +72,29 @@ function CountryHolidays({ countryIsoCode }: { countryIsoCode: string }) {
 
   return (
     <CalendarList load={load}>
-      {(entries) => (
-        <ul>
-          {entries.map(({ id, date, label }) => (
-            <li key={id}>{date} - {label}</li>
-          ))}
-        </ul>
-      )}
+      {(entries) => {
+        const visibleHolidays = entries.filter(({ nationwide }) => nationwide || includeRegional);
+        if (!visibleHolidays.length) {
+          return <p>No holidays match this selection.</p>;
+        }
+
+        return (
+          <ul aria-label="Public holidays">
+            {visibleHolidays.map(({ id, date, label, nationwide }) => (
+              <li key={id}>
+                {date} - {label}{!nationwide && " (regional)"}
+              </li>
+            ))}
+          </ul>
+        );
+      }}
     </CalendarList>
   );
 }
 
 function CountryCalendar({ countries }: { countries: Awaited<ReturnType<typeof loadCountries>> }) {
-  const [selectedIsoCode, setSelectedIsoCode] = useState("DE");
+  const [selectedIsoCode, setSelectedIsoCode] = useState("NL");
+  const [includeRegional, setIncludeRegional] = useState(false);
 
   if (!countries.length) {
     return <p>No countries available.</p>;
@@ -101,7 +116,19 @@ function CountryCalendar({ countries }: { countries: Awaited<ReturnType<typeof l
           </option>
         ))}
       </select>
-      <CountryHolidays key={selectedCountry.isoCode} countryIsoCode={selectedCountry.isoCode} />
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={includeRegional}
+          onChange={(event) => setIncludeRegional(event.target.checked)}
+        />
+        Include regional holidays
+      </label>
+      <CountryHolidays
+        key={selectedCountry.isoCode}
+        countryIsoCode={selectedCountry.isoCode}
+        includeRegional={includeRegional}
+      />
     </>
   );
 }

@@ -80,6 +80,10 @@ export async function loadHolidays(countryIsoCode: string, year: number, signal:
       throw new Error("Invalid holiday");
     }
 
+    if (typeof entry.nationwide !== "boolean") {
+      throw new Error("Invalid holiday scope");
+    }
+
     const startDate = readCalendarDate(entry.startDate);
     const endDate = readCalendarDate(entry.endDate);
     const datesAreOrdered = startDate <= endDate;
@@ -95,6 +99,7 @@ export async function loadHolidays(countryIsoCode: string, year: number, signal:
       id: entry.id,
       date: dateFormatter.format(startDate),
       label: localizedName(entry.name, "Public holiday"),
+      nationwide: entry.nationwide,
     };
   });
 }
