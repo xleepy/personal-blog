@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { WEATHER_FALLBACK_LOCATION } from '@/entities/weather';
 import type { TimeOfDay, TimeVisuals } from './types';
 import { blendTimeVisuals } from './utils';
 import { getLunarVisuals } from './lunar';
@@ -136,7 +137,12 @@ export function getCityTime(now: Date, latitude: number, longitude: number, offs
   return cityTime(getSolarPosition(now, latitude, longitude), new Date(now.getTime() + offsetSeconds * 1000));
 }
 
-export function getSolarVisuals(now: Date, latitude = 50.0755, longitude = 14.4378, utcOffsetSeconds = 0) {
+export function getSolarVisuals(
+  now: Date,
+  latitude = WEATHER_FALLBACK_LOCATION.latitude,
+  longitude = WEATHER_FALLBACK_LOCATION.longitude,
+  utcOffsetSeconds = 0,
+) {
   const solar = getSolarPosition(now, latitude, longitude);
   let timeVisuals = PALETTE[0].visuals;
   for (let i = 1; i < PALETTE.length; i++) {

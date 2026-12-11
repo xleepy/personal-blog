@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type Ref } from 'react';
+import { useState, type ChangeEvent, type Ref } from 'react';
 import { SocialMonitor } from './SocialMonitor';
 import type { StreetReading } from './canvas/metropolis/StreetActivity';
 import type { WeatherData } from '@/entities/weather';
@@ -56,6 +56,10 @@ const cloudCoverPresets = [
   { value: 70, label: '70% — разорванный покров' },
   { value: 100, label: '100% — сплошной' },
 ];
+
+function manualOverride<T>(automatic: boolean, value: T): T | null {
+  return automatic ? null : value;
+}
 
 function CityControls({ city, onChange, reducedMotion, seconds }: {
   seconds: number;
@@ -167,6 +171,7 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
 
 function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props, 'settings' | 'onChange' | 'weather' | 'snowPercent'>) {
   const temperature = weather?.temperature;
+  const sliderTemperature = temperature ?? 0;
   const percent = settings.snowCover === null ? snowPercent : Math.round(settings.snowCover * 100);
 
   return (
@@ -182,7 +187,7 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
             disabled={settings.weather === 'unavailable'}
             onChange={(event) => onChange({
               ...settings,
-              temperature: event.target.checked ? null : temperature ?? 0,
+              temperature: manualOverride(event.target.checked, sliderTemperature),
             })}
           /> Авто
         </label>
@@ -193,7 +198,7 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
         min="-50"
         max="50"
         step="0.1"
-        value={temperature ?? 0}
+        value={sliderTemperature}
         disabled={settings.weather === 'unavailable'}
         onChange={(event) => onChange({ ...settings, temperature: event.target.valueAsNumber })}
       />
@@ -206,7 +211,7 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
             checked={settings.snowCover === null}
             onChange={(event) => onChange({
               ...settings,
-              snowCover: event.target.checked ? null : percent / 100,
+              snowCover: manualOverride(event.target.checked, percent / 100),
             })}
           /> Авто
         </label>
@@ -273,6 +278,12 @@ export default function WeatherDebugPanel({
     const startSecond = getElapsed();
     const start = cycle ? cycleInstant(cycle, startSecond) : instant;
     onChange({ ...settings, cycle: { minutes, origin: start.getTime(), startSecond } });
+  }
+
+  function handleCloudCoverChange(event: ChangeEvent<HTMLSelectElement>) {
+    const { value } = event.target;
+    const cover = value === 'auto' ? null : Number(value);
+    onChange({ ...settings, cloudCover: cover });
   }
 
   return (
@@ -344,7 +355,7 @@ export default function WeatherDebugPanel({
               checked={settings.date === null}
               onChange={(event) => onChange({
                 ...settings,
-                date: event.target.checked ? null : date,
+                date: manualOverride(event.target.checked, date),
               })}
             /> Сегодня
           </label>
@@ -437,10 +448,7 @@ export default function WeatherDebugPanel({
             Покров неба
             <select
               value={selectedCover}
-              onChange={(event) => {
-                const value = event.target.value;
-                onChange({ ...settings, cloudCover: value === 'auto' ? null : Number(value) });
-              }}
+              onChange={handleCloudCoverChange}
             >
               <option value="auto">Авто</option>
               {cloudCoverPresets.map(({ value, label }) => (
@@ -455,7 +463,10 @@ export default function WeatherDebugPanel({
             const isAutomatic = value === null;
             const sliderDisabled = isAutomatic || precipitationDisabled;
             const currentMeasurement = Math.min(max, Math.max(0, weather?.[key] ?? fallback));
-            const measurementLabel = isAutomatic ? 'авто' : `${value} ${unit}`;
+            let measurementLabel = 'авто';
+            if (!isAutomatic) {
+              measurementLabel = `${value} ${unit}`;
+            }
 
             return (
               <div className={styles.measurement} key={key}>
@@ -469,7 +480,7 @@ export default function WeatherDebugPanel({
                       checked={isAutomatic}
                       onChange={(event) => onChange({
                         ...settings,
-                        [key]: event.target.checked ? null : currentMeasurement,
+                        [key]: manualOverride(event.target.checked, currentMeasurement),
                       })}
                     /> Авто
                   </label>

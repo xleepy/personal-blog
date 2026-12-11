@@ -23,6 +23,7 @@ import { advanceResidents, createResidents, type Resident } from './residents';
 export const INITIAL_TRAFFIC_SECONDS = 5;
 const TICKS_PER_SECOND = 60;
 const MAX_FRAME_SECONDS = 0.10;
+const MANUAL_STEP_SECONDS = 0.10;
 const UMBRELLA_SECONDS = 2;
 
 export type StreetSimulation = {
@@ -111,10 +112,46 @@ type StreetConditions = {
   sunlightAt?: SunlightAt;
 };
 
-export function advanceStreetSimulation(
-  previous: StreetSimulation,
-  frame: StreetConditions & { delta: number },
-): StreetSimulation {
+type StreetFrame = StreetConditions & { delta: number };
+type StreetPlaybackFrame = StreetFrame & { seed?: number; steps: number };
+
+export function isStreetPaused({ speed, reducedMotion }: Pick<StreetConditions, 'speed' | 'reducedMotion'>) {
+  return speed === 0 || reducedMotion;
+}
+
+export function createStreetPlayback(initialSteps: number) {
+  let simulation: StreetSimulation | undefined;
+  let consumedSteps = initialSteps;
+
+  return function advancePlayback({ seed, steps, ...conditions }: StreetPlaybackFrame) {
+    const { daylight, parkActivity, raining, localHour, weekend, sunlightAt } = conditions;
+    const previous = simulation ?? createStreetSimulation(
+      seed ?? Math.floor(Math.random() * 1_000_000),
+      { daylight, parkActivity, raining, localHour, weekend },
+    );
+    let frame = advanceStreetSimulation(previous, conditions);
+    // Apply each requested step once, after the normal frame and even in reduced motion.
+    while (consumedSteps < steps) {
+      frame = advanceStreetSimulation(frame, {
+        ...conditions,
+        delta: MANUAL_STEP_SECONDS,
+        speed: 1,
+        reducedMotion: false,
+      });
+      consumedSteps++;
+    }
+    simulation = frame;
+
+    const elapsed = frame.trafficSeconds - INITIAL_TRAFFIC_SECONDS;
+    const clockInterval = sunlightAt ? 0.1 : 1;
+    const sampledTime = Math.floor((elapsed + 1e-9) / clockInterval) * clockInterval;
+    const clockSeconds = isStreetPaused(conditions) ? elapsed : sampledTime;
+    const displaySeconds = Number(clockSeconds.toFixed(3));
+    return { frame, elapsed, displaySeconds };
+  };
+}
+
+export function advanceStreetSimulation(previous: StreetSimulation, frame: StreetFrame): StreetSimulation {
   // Carry partial ticks across frames and pauses. Discard wall time spent in a suspended tab.
   const speed = frame.reducedMotion ? 0 : frame.speed ?? 1;
   const elapsed = MathUtils.clamp(frame.delta, 0, MAX_FRAME_SECONDS) * speed;

@@ -1120,7 +1120,6 @@ a {
   width: min(700px, calc(var(--desktop-width) - 28px));
   height: min(540px, calc(100dvh - 70px));
   transform: translateX(-50%);
-  flex-direction: column;
 }
 
 .paint-workspace {

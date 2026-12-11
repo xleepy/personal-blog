@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import type { WeatherVisuals } from '../types';
+import type { Precipitation } from '../types';
 
 export type SnowConditions = {
   source: string;
@@ -14,7 +14,7 @@ export function getSnowConditions({ source, winter, temperature, precipitation, 
   source: string;
   winter: boolean;
   temperature?: number;
-  precipitation: WeatherVisuals['precipitation'];
+  precipitation: Precipitation;
   intensity: number;
   override: number | null;
 }): SnowConditions {

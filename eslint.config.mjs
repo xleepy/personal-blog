@@ -35,6 +35,10 @@ const eslintConfig = [
     files: ["**/*.{jsx,tsx}"],
     rules: {
       "blog/jsx-props": "error",
+      "no-restricted-syntax": ["error", {
+        selector: ":matches(JSXExpressionContainer, JSXSpreadAttribute, JSXSpreadChild) ConditionalExpression",
+        message: "Move the conditional out of JSX into a named value or handler, or use && for optional markup.",
+      }],
     },
   },
   {

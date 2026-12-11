@@ -1,12 +1,13 @@
 import { Color } from 'three';
-import type { TimeVisuals, WeatherVisuals } from './types';
+import type { Atmosphere } from './atmosphere';
+import type { TimeVisuals } from './types';
 
 export function SceneBackground({
   timeVisuals,
   visuals,
 }: {
   timeVisuals: TimeVisuals;
-  visuals: WeatherVisuals;
+  visuals: Pick<Atmosphere, 'skyMute' | 'fogNear' | 'fogFar'>;
 }) {
   const horizon = new Color(timeVisuals.horizonColor).lerp(new Color(timeVisuals.zenithColor), 0.23);
   const luminance = 0.2126 * horizon.r + 0.7152 * horizon.g + 0.0722 * horizon.b;

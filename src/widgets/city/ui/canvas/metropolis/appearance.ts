@@ -1,8 +1,7 @@
 import type { WeatherCondition } from '@/entities/weather';
-import type { WeatherVisuals } from '../types';
+import type { Precipitation } from '../types';
 
 export type Outfit = 'shirt' | 'coat' | 'raincoat';
-type Precipitation = WeatherVisuals['precipitation'];
 
 const PRECIPITATION_GRIP: Record<Precipitation, number> = { none: 1, rain: 0.78, snow: 0.66 };
 

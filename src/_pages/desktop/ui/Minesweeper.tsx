@@ -174,6 +174,36 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
   const mineCounter = String(MINE_COUNT - flagged.size).padStart(3, "0");
   const timeCounter = String(seconds).padStart(3, "0");
 
+  const cells = Array.from({ length: CELL_COUNT }, (_, index) => {
+    const isOpen = opened.has(index);
+    const isFlagged = flagged.has(index);
+    const showMine = MINES.has(index) && (hasLost || isOpen);
+    const adjacentMines = getAdjacentMineCount(index);
+    const cell = { isOpen, isFlagged, showMine, adjacentMines };
+
+    const openClass = isOpen ? "is-open" : "";
+    const explodedClass = showMine && isOpen ? "is-exploded" : "";
+    const visibleCount = isOpen ? adjacentMines : 0;
+    const className = `minesweeper-cell ${openClass} ${explodedClass} minesweeper-value-${visibleCount}`;
+
+    const row = Math.floor(index / BOARD_SIZE) + 1;
+    const column = (index % BOARD_SIZE) + 1;
+    const label = `Row ${row}, column ${column}, ${cellDescription(cell)}`;
+
+    return (
+      <button
+        key={index}
+        type="button"
+        className={className}
+        onClick={() => openCell(index)}
+        onContextMenu={(event) => toggleFlag(event, index)}
+        aria-label={label}
+      >
+        {cellValue(cell)}
+      </button>
+    );
+  });
+
   return (
     <Win98WindowShell
       windowId="minesweeper"
@@ -205,35 +235,7 @@ export default function Minesweeper({ onClose }: MinesweeperProps) {
         </div>
 
         <div className="minesweeper-board" aria-label="Minesweeper board">
-          {Array.from({ length: CELL_COUNT }, (_, index) => {
-            const isOpen = opened.has(index);
-            const isFlagged = flagged.has(index);
-            const showMine = MINES.has(index) && (hasLost || isOpen);
-            const adjacentMines = getAdjacentMineCount(index);
-            const cell = { isOpen, isFlagged, showMine, adjacentMines };
-
-            const openClass = isOpen ? "is-open" : "";
-            const explodedClass = showMine && isOpen ? "is-exploded" : "";
-            const visibleCount = isOpen ? adjacentMines : 0;
-            const className = `minesweeper-cell ${openClass} ${explodedClass} minesweeper-value-${visibleCount}`;
-
-            const row = Math.floor(index / BOARD_SIZE) + 1;
-            const column = (index % BOARD_SIZE) + 1;
-            const label = `Row ${row}, column ${column}, ${cellDescription(cell)}`;
-
-            return (
-              <button
-                key={index}
-                type="button"
-                className={className}
-                onClick={() => openCell(index)}
-                onContextMenu={(event) => toggleFlag(event, index)}
-                aria-label={label}
-              >
-                {cellValue(cell)}
-              </button>
-            );
-          })}
+          {cells}
         </div>
 
         <p className="minesweeper-help">Left-click to reveal · Right-click to flag</p>

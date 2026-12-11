@@ -1,6 +1,7 @@
 import path from "node:path";
 
 const layers = ["app", "_pages", "widgets", "features", "entities", "shared"];
+const serverEntries = new Set(["holidays", "pomodoro"]);
 
 export const sliceImports = {
   meta: {
@@ -9,6 +10,8 @@ export const sliceImports = {
     messages: {
       direction: "Import from the same slice or a lower FSD layer.",
       entry: "Import through the slice's public entry point.",
+      relative: "Use a relative path inside a slice.",
+      alias: "Use the @/ alias when importing across layers.",
     },
   },
   create(context) {
@@ -20,7 +23,7 @@ export const sliceImports = {
 
     function check({ source }) {
       const id = source?.value;
-      if (!id) {
+      if (typeof id !== "string") {
         return;
       }
 
@@ -37,8 +40,10 @@ export const sliceImports = {
         return;
       }
       const targetHasSlices = to !== "app" && to !== "shared";
-      const staysInsideLayerBoundary = layer === to && (!targetHasSlices || slice === name);
-      if (staysInsideLayerBoundary) {
+      if (layer === to && (!targetHasSlices || slice === name)) {
+        if (targetHasSlices && usesSourceAlias) {
+          context.report({ node: source, messageId: "relative" });
+        }
         return;
       }
       if (layers.indexOf(to) <= layers.indexOf(layer)) {
@@ -46,13 +51,14 @@ export const sliceImports = {
         return;
       }
 
-      if (!targetHasSlices) {
+      const usesServerEntry = to === "widgets" && serverEntries.has(name) && rest.join("/") === "server";
+      const usesPublicEntry = Boolean(name) && (rest.length === 0 || usesServerEntry);
+      if (targetHasSlices && !usesPublicEntry) {
+        context.report({ node: source, messageId: "entry" });
         return;
       }
-
-      const usesPublicEntry = Boolean(name) && (rest.length === 0 || rest.join("/") === "server");
-      if (!usesPublicEntry) {
-        context.report({ node: source, messageId: "entry" });
+      if (!usesSourceAlias) {
+        context.report({ node: source, messageId: "alias" });
       }
     }
 
@@ -61,6 +67,7 @@ export const sliceImports = {
       ExportNamedDeclaration: check,
       ExportAllDeclaration: check,
       ImportExpression: check,
+      TSImportType: check,
     };
   },
 };

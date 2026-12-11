@@ -116,6 +116,25 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
     return title ? [{ id, title }] : [];
   });
 
+  const pageShortcuts = desktopPageShortcuts.map(({ href, icon, title }) => {
+    const ariaCurrent = pathname === href ? "page" : undefined;
+
+    return (
+      <Link
+        key={href}
+        href={href}
+        className="win98-desktop-shortcut"
+        aria-current={ariaCurrent}
+        onNavigate={() => restorePage(href)}
+      >
+        <span aria-hidden="true" className={`win98-${icon}-icon`}>
+          <span />
+        </span>
+        <span className="win98-shortcut-label">{title}</span>
+      </Link>
+    );
+  });
+
   return (
     <DesktopWindowsContext value={{ windows, activeWindowId, activateWindow, minimizeWindow }}>
       <main className="win98-desktop-area" aria-label="Blog desktop">
@@ -132,24 +151,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
             <span className="win98-shortcut-label">Recent Posts</span>
           </button>
 
-          {desktopPageShortcuts.map(({ href, icon, title }) => {
-            const ariaCurrent = pathname === href ? "page" : undefined;
-
-            return (
-              <Link
-                key={href}
-                href={href}
-                className="win98-desktop-shortcut"
-                aria-current={ariaCurrent}
-                onNavigate={() => restorePage(href)}
-              >
-                <span aria-hidden="true" className={`win98-${icon}-icon`}>
-                  <span />
-                </span>
-                <span className="win98-shortcut-label">{title}</span>
-              </Link>
-            );
-          })}
+          {pageShortcuts}
         </div>
 
         {explorerWindow && (

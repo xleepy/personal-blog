@@ -28,8 +28,7 @@ test('the production sky covers all seven periods in Prague and stays continuous
 
 test('time hook refreshes on timer, focus and visible resume, then cleans up', () => {
   const listeners = new Map();
-  let intervalCallback;
-  let intervalDelay;
+  const intervals = new Map();
   let cleanup;
   let updates = 0;
   const document = {
@@ -39,9 +38,10 @@ test('time hook refreshes on timer, focus and visible resume, then cleans up', (
   };
   const window = {
     setInterval: (callback, delay) => {
-      intervalCallback = callback; intervalDelay = delay; return 1;
+      intervals.set(1, { callback, delay });
+      return 1;
     },
-    clearInterval: (id) => assert.equal(id, 1),
+    clearInterval: (id) => intervals.delete(id),
     addEventListener: (name, callback) => listeners.set(name, callback),
     removeEventListener: (name) => listeners.delete(name),
   };
@@ -50,7 +50,8 @@ test('time hook refreshes on timer, focus and visible resume, then cleans up', (
     react: {
       useMemo: (compute) => compute(),
       useState: (initialize) => [initialize(), (date) => {
-        assert.ok(date instanceof Date); updates++;
+        assert.ok(date instanceof Date);
+        updates++;
       }],
       useEffect: (callback) => {
         cleanup = callback();
@@ -62,8 +63,10 @@ test('time hook refreshes on timer, focus and visible resume, then cleans up', (
   assert.equal(result.longitude, 14);
   assert.ok(result.date instanceof Date);
   assert.equal(updates, 0, 'effect must not synchronously set state');
-  assert.equal(intervalDelay, 30_000);
-  intervalCallback();
+  assert.equal(intervals.size, 1);
+  const { callback, delay } = intervals.get(1);
+  assert.equal(delay, 30_000);
+  callback();
   listeners.get('focus')();
   listeners.get('visibilitychange')();
   assert.equal(updates, 2);
@@ -72,4 +75,5 @@ test('time hook refreshes on timer, focus and visible resume, then cleans up', (
   assert.equal(updates, 3);
   cleanup();
   assert.equal(listeners.size, 0);
+  assert.equal(intervals.size, 0);
 });

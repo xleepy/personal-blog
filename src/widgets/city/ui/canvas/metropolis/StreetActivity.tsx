@@ -10,7 +10,7 @@ import { PARK_WALKERS, PARK_WALKWAY_Y, parkWalkerPose } from './parkRoutes';
 import { boulevardWalkingHeight } from './sideStreet';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { CROSSING_X, STREET_Y, WALKERS, boulevardVehiclePose, streetDepth, streetHeading } from './street';
-import { advanceStreetSimulation, createStreetSimulation, INITIAL_TRAFFIC_SECONDS, type StreetSimulation, type SunlightAt } from './streetSimulation';
+import { createStreetPlayback, isStreetPaused, type StreetSimulation, type SunlightAt } from './streetSimulation';
 import { CITY_VEHICLE_COUNT, getCarOnSideStreet, signalsTurn, vehicleX } from './traffic';
 import { occupiedApartments, preparingApartments } from './residents';
 import { RESIDENT_COUNT } from './buildings';
@@ -94,8 +94,7 @@ export function StreetActivity(props: StreetProps) {
     grip, outfit, raining, parkActivity, snow, roadWeather, drawSurfaces,
   } = props;
 
-  const consumedSteps = useRef(steps);
-  const simulation = useRef<StreetSimulation | null>(null);
+  const [advancePlayback] = useState(() => createStreetPlayback(steps));
 
   const actors = useRef<InstancedMesh>(null);
   const umbrellas = useRef<InstancedMesh>(null);
@@ -137,7 +136,7 @@ export function StreetActivity(props: StreetProps) {
     const shadowMesh = shadows.current;
     const width = state?.size.width;
     const height = state?.size.height;
-    const paused = speed === 0 || reducedMotion;
+    const paused = isStreetPaused(props);
 
     // A committed prop change (including a manual step) gets a fresh draw.
     const previous = pausedFrame.current;
@@ -148,11 +147,12 @@ export function StreetActivity(props: StreetProps) {
     }
     pausedFrame.current = paused ? { props, width, height } : null;
 
-    let frame = simulation.current ?? createStreetSimulation(
-      seed ?? Math.floor(Math.random() * 1_000_000),
-      { daylight, parkActivity, raining, localHour, weekend },
-    );
-    const conditions = {
+    const { frame, elapsed, displaySeconds } = advancePlayback({
+      seed,
+      steps,
+      delta,
+      speed,
+      reducedMotion,
       grip,
       daylight,
       parkActivity,
@@ -164,18 +164,7 @@ export function StreetActivity(props: StreetProps) {
       snow,
       roadWeather,
       raining,
-    };
-    frame = advanceStreetSimulation(frame, { ...conditions, delta, speed, reducedMotion });
-    while (consumedSteps.current < steps) {
-      frame = advanceStreetSimulation(frame, { ...conditions, delta: 0.1, speed: 1, reducedMotion: false });
-      consumedSteps.current++;
-    }
-    simulation.current = frame;
-
-    const elapsed = frame.trafficSeconds - INITIAL_TRAFFIC_SECONDS;
-    const clockInterval = sunlightAt ? 0.1 : 1;
-    const sampledTime = Math.floor((elapsed + 1e-9) / clockInterval) * clockInterval;
-    const displaySeconds = Number((paused ? elapsed : sampledTime).toFixed(3));
+    });
     onSeconds?.(elapsed, { seconds: displaySeconds, frame, mesh, camera: state.camera });
     drawSurfaces(frame);
 

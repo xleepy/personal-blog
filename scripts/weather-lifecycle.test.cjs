@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Node CommonJS regression harness. */
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
 
 const { loadSource } = require('./load-source.cjs');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -18,7 +20,7 @@ const response = (weatherCode = 0) => ({
 
 function createHarness({ fetcher, denied = false, pendingLocation = false, coords = { latitude: 1, longitude: 2 } } = {}) {
   let state;
-  let effect;
+  const effects = [];
   let interval;
   let locationCalls = 0;
   let resolveLocation;
@@ -28,16 +30,15 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
   const timers = new Map();
   const calls = [];
   const react = {
-    createContext: (value) => ({ value }),
-    useContext: (context) => context.value,
+    ...React,
     useState: (initial) => {
-      state = initial;
+      state ??= initial;
       return [state, (value) => {
         state = value;
       }];
     },
     useEffect: (callback) => {
-      effect = callback;
+      effects.push(callback);
     },
   };
   const document = {
@@ -89,9 +90,25 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
       return fetcher ? fetcher(url, options, calls.length) : response();
     },
   };
-  const hooks = loadSource('src/entities/weather/model/useWeather.ts', { react }, sandbox);
-  hooks.useWeatherState();
-  const cleanup = effect();
+  const { WeatherProvider, useWeather } = loadSource('src/entities/weather/index.ts', { react }, sandbox);
+  function Forecast({ reader }) {
+    const { status, weather } = useWeather();
+    return React.createElement('output', null, `${reader}:${weather?.condition ?? status}`);
+  }
+  function renderReaders() {
+    return renderToStaticMarkup(React.createElement(WeatherProvider, null,
+      React.createElement(Forecast, { reader: 'city' }),
+      React.createElement(Forecast, { reader: 'taskbar' }),
+    ));
+  }
+
+  const initialMarkup = renderReaders();
+  const cleanups = effects.map((effect) => effect());
+  const cleanup = () => {
+    for (const stop of cleanups) {
+      stop();
+    }
+  };
   return {
     get state() {
       return state;
@@ -113,24 +130,31 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
     tick: () => interval(),
     emit: (name) => listeners.get(name)(),
     document,
-    context: hooks.WeatherContext,
-    consumer: hooks.useWeather,
+    initialMarkup,
+    renderReaders,
   };
 }
 
-test('snow showers 85/86 map to snow; repeated consumers share the provider state', async () => {
+test('snow showers 85 and 86 map to snow', async () => {
   for (const code of [85, 86]) {
     const h = createHarness({ fetcher: async () => response(code) });
     await flush();
     assert.equal(h.state.weather.condition, 'snow');
     assert.equal(h.state.source, 'location');
-    h.context.value = h.state;
-    assert.equal(h.consumer(), h.state);
-    assert.equal(h.consumer(), h.state);
     assert.equal(h.calls.length, 1);
     assert.equal(h.locationCalls, 1);
     h.cleanup();
   }
+});
+
+test('the public provider gives both consumers one shared forecast', async (t) => {
+  const h = createHarness({ fetcher: async () => response(61) });
+  t.after(h.cleanup);
+  assert.equal(h.initialMarkup, '<output>city:loading</output><output>taskbar:loading</output>');
+  await flush();
+  assert.equal(h.renderReaders(), '<output>city:rain</output><output>taskbar:rain</output>');
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.locationCalls, 1);
 });
 
 test('optional measurements are requested, bounded, and absent fields remain optional', async () => {
@@ -198,6 +222,26 @@ test('precipitation accumulation is converted to an hourly equivalent', async ()
     await flush();
     assert.equal(h.state.weather.precipitation, 4, `interval ${interval}`);
     h.cleanup();
+  }
+});
+
+test('invalid required measurements trigger fallback and non-finite optional precipitation is omitted', async (t) => {
+  for (const invalid of [{ relative_humidity_2m: 155 }, { wind_speed_10m: -8 }]) {
+    const h = createHarness({ fetcher: async (url, options, count) => {
+      const { current } = await response(61).json();
+      if (count === 1) {
+        return Response.json({ current: { ...current, ...invalid } });
+      }
+      return Response.json({ current: { ...current, precipitation: 1e308, interval: 900 } });
+    } });
+    t.after(h.cleanup);
+    await flush();
+    assert.equal(h.state.source, 'prague');
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.state.status, 'ready');
+    assert.equal(h.state.weather.humidity, 55);
+    assert.equal(h.state.weather.windSpeed, 8);
+    assert.equal(h.state.weather.precipitation, undefined);
   }
 });
 

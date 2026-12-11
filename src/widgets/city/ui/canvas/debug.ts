@@ -1,4 +1,4 @@
-import type { WeatherCondition, WeatherData } from '@/entities/weather';
+import { WEATHER_FALLBACK_LOCATION, type WeatherCondition, type WeatherData } from '@/entities/weather';
 import type { CloudProfile, TimeOfDay } from './types';
 import type { CityView } from './Metropolis';
 import type { AtmosphericWeather } from './atmosphere';
@@ -102,8 +102,8 @@ function previewForecast(live: WeatherData | null, weather: 'live' | WeatherCond
     precipitation: preset.rain,
     windSpeed: preset.wind,
     windDirection: 270,
-    latitude: live?.latitude ?? 50.0755,
-    longitude: live?.longitude ?? 14.4378,
+    latitude: live?.latitude ?? WEATHER_FALLBACK_LOCATION.latitude,
+    longitude: live?.longitude ?? WEATHER_FALLBACK_LOCATION.longitude,
   };
 }
 

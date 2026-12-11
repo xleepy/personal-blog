@@ -105,3 +105,24 @@ test("indents early returns inside JSX callbacks without fighting prop formattin
 }`,
   );
 });
+
+test("rejects ternaries written within JSX but allows choices in named values and handlers", async () => {
+  const [result] = await check.lintText(`
+    export function Example({ active }: { active: boolean }) {
+      const title = active ? "Active" : "Idle";
+      const handleClick = () => active ? 1 : 0;
+      return (
+        <>
+          <button title={active ? "Active" : "Idle"} />
+          <button {...(active ? { title } : {})} />
+          <button onClick={() => active ? 1 : 0} />
+          <button title={title} onClick={handleClick}>{active && "Ready"}</button>
+          {active ? <b /> : <i />}
+        </>
+      );
+    }
+  `, { filePath: "src/example.tsx" });
+
+  const ternaries = result.messages.filter(({ ruleId }) => ruleId === "no-restricted-syntax");
+  assert.deepEqual(ternaries.map(({ line }) => line), [7, 8, 9, 11]);
+});
