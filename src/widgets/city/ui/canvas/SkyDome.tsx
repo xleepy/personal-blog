@@ -17,10 +17,8 @@ import type { Atmosphere } from './atmosphere';
 import type { getSolarVisuals } from './solar';
 import { createCloudNoise } from './cloudNoise';
 import { CLOUD_SHADER } from './cloudShader';
+import { DESKTOP_MARCH_STEPS, getSkyMarchSteps, getSkyTargetDimension, getSkyTargetScale } from './skyPass';
 
-const SKY_PIXEL_BUDGET = 640 * 360;
-const DESKTOP_MARCH_STEPS = 24;
-const MOBILE_MARCH_STEPS = 22;
 const HORIZON_FADE_START = MathUtils.degToRad(1);
 const HORIZON_FADE_END = MathUtils.degToRad(13);
 // Shader offset per second per km/h of forecast wind, tuned for visible cloud drift.
@@ -289,7 +287,7 @@ export function SkyDome({
     uniforms.waves.value = approach(uniforms.waves.value, visuals.cloudWaves);
     uniforms.opticalDepth.value = approach(uniforms.opticalDepth.value, visuals.cloudOpticalDepth);
     uniforms.cloudHorizonFade.value = approach(uniforms.cloudHorizonFade.value, visuals.cloudHorizonFade);
-    uniforms.marchSteps.value = state.size.width < 600 ? MOBILE_MARCH_STEPS : DESKTOP_MARCH_STEPS;
+    uniforms.marchSteps.value = getSkyMarchSteps(state.size.width);
 
     uniforms.haze.value = approach(uniforms.haze.value, visuals.skyMute);
     uniforms.sunVisibility.value = approach(uniforms.sunVisibility.value, visuals.sunVisibility);
@@ -315,10 +313,9 @@ export function SkyDome({
       return;
     }
 
-    const viewportPixels = state.size.width * state.size.height;
-    const scale = Math.min(1, Math.sqrt(SKY_PIXEL_BUDGET / viewportPixels));
-    const width = Math.max(1, Math.floor(state.size.width * scale));
-    const height = Math.max(1, Math.floor(state.size.height * scale));
+    const scale = getSkyTargetScale(state.size.width, state.size.height);
+    const width = getSkyTargetDimension(state.size.width, scale);
+    const height = getSkyTargetDimension(state.size.height, scale);
     if (skyTarget.width !== width || skyTarget.height !== height) {
       skyTarget.setSize(width, height);
     }

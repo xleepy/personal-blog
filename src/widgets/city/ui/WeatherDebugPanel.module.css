@@ -22,7 +22,12 @@
 }
 
 .title span { font-weight: normal; }
+
+.tabs { display: flex; gap: 4px; padding: 5px 5px 0; }
+.tab { min-height: 26px; padding: 2px 6px; }
+.tab[aria-selected="true"] { font-weight: bold; box-shadow: inset 1px 1px #808080, inset -1px -1px #fff; }
 .content { display: grid; gap: 8px; padding: 8px 5px 5px; }
+.content[hidden] { display: none; }
 .selectField, .rangeField { display: grid; gap: 3px; }
 .selectField select { width: 100%; color: #000; background: #fff; border: 1px solid #808080; padding: 2px; }
 .rangeField input, .measurement > input { width: 100%; }

@@ -20,6 +20,12 @@ import { Metropolis } from './canvas/Metropolis';
 import { getCityTime, getSolarVisuals } from './canvas/solar';
 import { blendColor } from './canvas/utils';
 import { WeatherCanvas } from './canvas/WeatherCanvas';
+import {
+  createWeatherPerformance,
+  type WeatherPerformanceSceneInputs,
+  type WeatherPerformanceSceneState,
+} from './canvas/weatherPerformance';
+import { WeatherPerformanceProbe } from './canvas/WeatherPerformanceProbe';
 import { useTimeOfDay } from './useTimeOfDay';
 
 const WeatherDebugPanel = process.env.NODE_ENV === 'development'
@@ -72,6 +78,9 @@ export const AppCanvas = () => {
   const [debug, setDebug] = useState(DEFAULT_DEBUG_SETTINGS);
   const [cycleSeconds, setCycleSeconds] = useState(0);
   const [snowPercent, setSnowPercent] = useState(0);
+  const [profiler] = useState(() => {
+    return process.env.NODE_ENV === 'development' ? createWeatherPerformance() : null;
+  });
 
   const elapsed = useRef(0);
   const nextClockUpdate = useRef(0);
@@ -144,6 +153,20 @@ export const AppCanvas = () => {
   };
   const isSnowing = visuals.precipitation === 'snow';
   const lightningActive = !reducedMotion && weather?.condition === 'thunderstorm';
+  const performanceInputs: WeatherPerformanceSceneInputs | null = profiler ? {
+    weather,
+    clouds: {
+      cloudProfile: visuals.cloudProfile,
+      cloudCover: visuals.cloudCover,
+      lowCloudCover: visuals.lowCloudCover,
+      highCloudCover: visuals.highCloudCover,
+    },
+    settings: debug,
+    solarLocation: { latitude, longitude, utcOffsetSeconds: offset },
+    reducedMotion: reducedMotion ?? false,
+  } : null;
+
+  useEffect(() => () => profiler?.cancelRecording(), [profiler]);
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -178,8 +201,21 @@ export const AppCanvas = () => {
     document.documentElement.setAttribute('data-weather', weather?.condition ?? 'unavailable');
   }, [weather?.condition]);
 
+  function readPerformanceSceneState(): WeatherPerformanceSceneState {
+    const street = lastReading.current?.frame;
+    return {
+      instant: sky.date.toISOString(),
+      localDate: sky.calendarDate,
+      simulationSeconds: elapsed.current,
+      trafficSeconds: street?.trafficSeconds ?? null,
+      snowCover: street?.snowCover ?? null,
+      roadWetness: street?.roadWetness?.amount ?? null,
+    };
+  }
+
   function handleClock(time: number, reading: StreetReading) {
     elapsed.current = time;
+    lastReading.current = reading;
 
     // Changing the preview sky can itself request a frame. Sample by wall time
     // so accelerated playback cannot drive a render loop through React.
@@ -190,7 +226,6 @@ export const AppCanvas = () => {
     }
 
     nextClockUpdate.current = now + PREVIEW_CLOCK_INTERVAL;
-    lastReading.current = reading;
     observer.current?.(reading);
 
     if (cycle && reading.seconds !== cycleSeconds) {
@@ -226,6 +261,13 @@ export const AppCanvas = () => {
       >
         {motionPreferenceKnown && (
           <WeatherCanvas>
+            {profiler && performanceInputs && (
+              <WeatherPerformanceProbe
+                profiler={profiler}
+                sceneInputs={performanceInputs}
+                readSceneState={readPerformanceSceneState}
+              />
+            )}
             <SkyFrameBudget reducedMotion={reducedMotion} />
             <SceneBackground timeVisuals={timeVisuals} visuals={visuals} />
             <Sky
@@ -271,8 +313,9 @@ export const AppCanvas = () => {
           </WeatherCanvas>
         )}
       </div>
-      {WeatherDebugPanel && (
+      {WeatherDebugPanel && profiler && (
         <WeatherDebugPanel
+          profiler={profiler}
           settings={debug}
           displayStreet={displayStreet}
           getElapsed={() => elapsed.current}

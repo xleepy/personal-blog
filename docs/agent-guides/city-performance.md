@@ -2,6 +2,12 @@
 
 `AppCanvas.tsx` requests about 24 frames per second while the page is visible. The street simulation advances in fixed 60 Hz ticks. Keep those clocks separate. Preserve the demand-driven canvas, including redraws after a change in reduced motion and after the tab becomes visible. [React Three Fiber scaling performance](https://r3f.docs.pmnd.rs/advanced/scaling-performance)
 
+## Development captures
+
+The **Performance** tab records ten seconds of CPU and GPU timings, intervals between submitted frames, draw calls and triangles. Counts include the offscreen sky and main scene. The JSON includes scene settings, the effective weather, the clock and city state at the start of each segment, camera and buffer sizes. Use those settings to repeat a measurement, and allow the scene to warm up before recording.
+
+If the settings or viewport change, the export starts a segment at the next captured frame and includes a summary for each segment. Compare matching segments when a recording mixes conditions. Use the top-level summary for the whole capture.
+
 ## Compare production builds
 
 - Match the measurement to the problem. Separate startup, CPU work, GPU time and gaps between submitted frames. A steady 24 Hz can hide substantial differences in GPU cost. Callback timestamps alone cannot establish when frames reached the display.

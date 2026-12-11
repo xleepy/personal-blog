@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, type Ref } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { SocialMonitor } from './SocialMonitor';
+import { WeatherPerformanceTab } from './WeatherPerformanceTab';
+import type { WeatherPerformance } from './canvas/weatherPerformance';
 import type { StreetReading } from './canvas/metropolis/StreetActivity';
 import type { WeatherData } from '@/entities/weather';
 import { WEATHER_VISUALS } from './canvas/constants';
@@ -229,7 +231,15 @@ function GroundControls({ settings, onChange, weather, snowPercent }: Pick<Props
   );
 }
 
+const debugTabs = [
+  { id: 'weather', label: 'Настройки' },
+  { id: 'performance', label: 'Performance' },
+] as const;
+
+type DebugTab = (typeof debugTabs)[number]['id'];
+
 export default function WeatherDebugPanel({
+  profiler,
   settings,
   onChange,
   weather,
@@ -240,7 +250,11 @@ export default function WeatherDebugPanel({
   snowPercent,
   displayStreet,
   getElapsed,
-}: Props) {
+}: Props & { profiler: WeatherPerformance }) {
+  const panelId = useId();
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [isOpen, setIsOpen] = useState(true);
+  const [activeTab, setActiveTab] = useState<DebugTab>('weather');
   const [seconds, setSeconds] = useState(0);
 
   const { city, cloudCover, cycle, time } = settings;
@@ -280,13 +294,69 @@ export default function WeatherDebugPanel({
     onChange({ ...settings, cycle: { minutes, origin: start.getTime(), startSecond } });
   }
 
+  function handleTabKey(event: KeyboardEvent<HTMLButtonElement>) {
+    const tabKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (!tabKeys.includes(event.key)) {
+      return;
+    }
+
+    event.preventDefault();
+    let nextTab: DebugTab = activeTab === 'weather' ? 'performance' : 'weather';
+    if (event.key === 'Home') {
+      nextTab = 'weather';
+    }
+    if (event.key === 'End') {
+      nextTab = 'performance';
+    }
+
+    setActiveTab(nextTab);
+    tabsRef.current?.querySelector<HTMLButtonElement>(`[data-tab="${nextTab}"]`)?.focus();
+  }
+
   return (
-    <details className={`win98-window ${styles.panel}`} open>
+    <details
+      className={`win98-window ${styles.panel}`}
+      open={isOpen}
+      onToggle={(event) => setIsOpen(event.currentTarget.open)}
+    >
       <summary className={styles.title}>
         Город и погода {previewWeather && <span>· Предпросмотр </span>}
         {previewCity && <span>· Зум {city.zoom}× · {speedLabel}</span>}
       </summary>
-      <div className={styles.content}>
+      <div
+        className={styles.tabs}
+        role="tablist"
+        aria-label="Отладка города"
+        ref={tabsRef}
+      >
+        {debugTabs.map(({ id, label }) => {
+          const tabIndex = activeTab === id ? 0 : -1;
+          return (
+            <button
+              key={id}
+              className={`win98-button ${styles.tab}`}
+              id={`${panelId}-${id}-tab`}
+              data-tab={id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === id}
+              aria-controls={`${panelId}-${id}`}
+              tabIndex={tabIndex}
+              onClick={() => setActiveTab(id)}
+              onKeyDown={handleTabKey}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        className={styles.content}
+        id={`${panelId}-weather`}
+        role="tabpanel"
+        aria-labelledby={`${panelId}-weather-tab`}
+        hidden={activeTab !== 'weather'}
+      >
         <CityControls
           city={city}
           reducedMotion={reducedMotion}
@@ -506,6 +576,18 @@ export default function WeatherDebugPanel({
         >
           Вернуть реальную погоду и пересчитать снег
         </button>
+      </div>
+      <div
+        className={styles.content}
+        id={`${panelId}-performance`}
+        role="tabpanel"
+        aria-labelledby={`${panelId}-performance-tab`}
+        hidden={activeTab !== 'performance'}
+      >
+        <WeatherPerformanceTab
+          active={isOpen && activeTab === 'performance'}
+          profiler={profiler}
+        />
       </div>
     </details>
   );
