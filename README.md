@@ -16,6 +16,12 @@ Use `npm run dev` to start the weather preview. It runs Next.js with Webpack to 
 
 `npm run build` and `npm run deploy` use Turbopack with the blog directory as the project root and up to two workers for static page generation. Stop the dev server before changing the project root or investigating a stalled build. If memory pressure or swap grows rapidly, stop the command before retrying.
 
+## Browser tests
+
+Install Playwright's Chromium once with `npx playwright install chromium --no-shell`, then run `npm run test:e2e`. Playwright starts its own local preview and uses a mocked Open-Meteo forecast to check the Prague fallback and snow rendering.
+
+Failed browser tests leave a `trace.zip` in the test's subdirectory under `test-results/`. Open the archive with `npx playwright show-trace <path-to-trace.zip>`.
+
 ## JSX formatting
 
 Install the [ESLint extension for VS Code](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint). This workspace uses ESLint as the JavaScript, TypeScript, JSX and TSX formatter on save. The separate `source.fixAll.eslint` action is disabled for these files to avoid running ESLint twice.
