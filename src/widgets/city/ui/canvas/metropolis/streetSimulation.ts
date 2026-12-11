@@ -124,10 +124,9 @@ export function createStreetPlayback(initialSteps: number) {
   let consumedSteps = initialSteps;
 
   return function advancePlayback({ seed, steps, ...conditions }: StreetPlaybackFrame) {
-    const { daylight, parkActivity, raining, localHour, weekend, sunlightAt } = conditions;
     const previous = simulation ?? createStreetSimulation(
       seed ?? Math.floor(Math.random() * 1_000_000),
-      { daylight, parkActivity, raining, localHour, weekend },
+      conditions,
     );
     let frame = advanceStreetSimulation(previous, conditions);
     // Apply each requested step once, after the normal frame and even in reduced motion.
@@ -143,7 +142,7 @@ export function createStreetPlayback(initialSteps: number) {
     simulation = frame;
 
     const elapsed = frame.trafficSeconds - INITIAL_TRAFFIC_SECONDS;
-    const clockInterval = sunlightAt ? 0.1 : 1;
+    const clockInterval = conditions.sunlightAt ? 0.1 : 1;
     const sampledTime = Math.floor((elapsed + 1e-9) / clockInterval) * clockInterval;
     const clockSeconds = isStreetPaused(conditions) ? elapsed : sampledTime;
     const displaySeconds = Number(clockSeconds.toFixed(3));
@@ -221,7 +220,7 @@ function trafficDensity(hour: number, daylight: number, weekend: boolean) {
 }
 
 function advanceStreetStep(previous: StreetSimulation, step: number, conditions: StreetConditions): StreetSimulation {
-  const { daylight, solarHour, localDay, localHour, snow, raining, weekend = false } = conditions;
+  const { daylight, solarHour, localDay, localHour = solarHour, snow, raining, weekend = false } = conditions;
   const umbrellaOpen = advanceUmbrellas(previous, step, conditions);
 
   const snowSource = snow?.source ?? previous.snowSource;
@@ -262,7 +261,6 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
       seed,
       time: trafficSeconds,
       delta: step,
-      solarHour,
       localDay,
       localHour,
       weekend,
@@ -274,7 +272,7 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
       bus,
     };
 
-    const density = trafficDensity(solarHour, daylight, weekend);
+    const density = trafficDensity(localHour, daylight, weekend);
     const bicycleAllowed = daylight >= 0.6
       && !raining
       && conditions.grip === 1
@@ -339,7 +337,7 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     social = advanceInteractions(social, residents, walkingResidents, {
       seed,
       time: trafficSeconds,
-      solarHour,
+      localHour,
       weekend,
       parkActivity,
       raining,

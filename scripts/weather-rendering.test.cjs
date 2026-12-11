@@ -515,6 +515,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   });
   const { WindowLayer } = load('metropolis/windows.ts');
   const windows = new WindowLayer().build();
+  const windowUpdates = t.mock.method(windows, 'update');
   t.after(() => windows.geometry.dispose());
   const state = { camera: new THREE.PerspectiveCamera(), size: { width: 1280, height: 720 } };
   let reading;
@@ -524,7 +525,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     onSeconds: (_, observation) => {
       reading = observation;
     },
-    windows, seed: 0, steps: 0, weekend: false, solarHour: 12, localDay: 0, localHour: 12, speed: 1, raining: true,
+    windows, seed: 0, steps: 0, weekend: false, solarHour: 11, localDay: 0, localHour: 12, speed: 1, raining: true,
     snow: { source: 'Prague', initial: 0, changePerSecond: 0, override: null },
     roadWeather: { source: 'Prague', rainRate: 8 },
     drawSurfaces: (surfaces) => {
@@ -553,6 +554,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   });
   step(state, 1 / 24);
   const { frame } = reading;
+  assert.equal(windowUpdates.mock.calls[0].arguments[0].hour, conditions.localHour);
   assert.equal(reading.mesh, actors, 'resident labels use the pedestrian mesh projection');
   assert.equal(drawnSurfaces, frame, 'the clock supplies road and snow values to the painter');
   const { CITY_VEHICLE_COUNT } = load('metropolis/traffic.ts');

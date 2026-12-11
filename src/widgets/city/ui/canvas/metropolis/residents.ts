@@ -48,8 +48,7 @@ type Conditions = {
   seed: number;
   time: number;
   delta: number;
-  solarHour: number;
-  localHour?: number;
+  localHour: number;
   localDay?: number;
   weekend: boolean;
   daylight: number;
@@ -184,7 +183,7 @@ export function preparingApartments(people: readonly Resident[], time: number) {
   return preparing;
 }
 
-function homeStay(person: Resident, { seed, time, solarHour, localHour = solarHour, parkActivity }: Conditions) {
+function homeStay(person: Resident, { seed, time, localHour, parkActivity }: Conditions) {
   const night = localHour < 5.5 || localHour > 22.5;
   const delay = 7 + preference(seed, person.id, person.trip, 'stay') * 45;
   const restFactor = night && !person.routine.nightShift ? 4 : 1;
@@ -498,7 +497,7 @@ function approachStop(
 }
 
 function chooseLocalPlace(person: Resident, people: readonly Resident[], conditions: Conditions): LocalPlace | undefined {
-  const { seed, parkActivity, solarHour, localHour = solarHour } = conditions;
+  const { seed, parkActivity, localHour } = conditions;
   if (localHour < 8 || localHour >= 19) {
     return;
   }
@@ -540,7 +539,7 @@ function planDeparture(
   people: readonly Resident[],
   conditions: Conditions,
 ) {
-  const { seed, time, solarHour, localHour = solarHour, localDay, weekend, parkActivity } = conditions;
+  const { seed, time, localHour, localDay, weekend, parkActivity } = conditions;
   const { id, trip, routine } = person;
   if (!awakeAt(routine, localHour, weekend)) {
     return activity.asleep ? person : start(person, { ...activity, asleep: true });
