@@ -6,15 +6,30 @@ type TimingSummary = {
   sampleCount: number;
 };
 
+type CountSummary = {
+  mean: number;
+  p95: number;
+  sampleCount: number;
+};
+
+const recordingMessages = {
+  idle: '',
+  recording: 'Идёт запись…',
+  empty: 'За 10 секунд не отрисовано ни одного кадра.',
+  ready: 'Запись готова к экспорту.',
+};
+
 type Props = {
   summary: {
     frameCount: number;
     frameInterval: TimingSummary | null;
     cpu: TimingSummary | null;
     gpu: TimingSummary | null;
+    drawCalls: CountSummary | null;
+    triangles: CountSummary | null;
   };
   gpuSupported: boolean;
-  isRecording: boolean;
+  captureStatus: keyof typeof recordingMessages;
   hasRecording: boolean;
   onRecord: () => void;
   onExport: () => void;
@@ -24,10 +39,11 @@ const milliseconds = new Intl.NumberFormat('ru', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+const counts = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
 
-function MetricRow({ label, timing, unavailable = false }: {
+function MetricRow({ label, summary, unavailable = false }: {
   label: string;
-  timing: TimingSummary | null;
+  summary: TimingSummary | CountSummary | null;
   unavailable?: boolean;
 }) {
   if (unavailable) {
@@ -39,15 +55,24 @@ function MetricRow({ label, timing, unavailable = false }: {
     );
   }
 
-  const mean = timing ? milliseconds.format(timing.meanMs) : '—';
-  const p95 = timing ? milliseconds.format(timing.p95Ms) : '—';
+  let mean = '—';
+  let p95 = '—';
+  if (summary) {
+    if ('meanMs' in summary) {
+      mean = milliseconds.format(summary.meanMs);
+      p95 = milliseconds.format(summary.p95Ms);
+    } else {
+      mean = counts.format(summary.mean);
+      p95 = counts.format(summary.p95);
+    }
+  }
 
   return (
     <tr>
       <th scope="row">{label}</th>
       <td>{mean}</td>
       <td>{p95}</td>
-      <td>{timing?.sampleCount ?? 0}</td>
+      <td>{summary?.sampleCount ?? 0}</td>
     </tr>
   );
 }
@@ -55,37 +80,37 @@ function MetricRow({ label, timing, unavailable = false }: {
 export function PerformanceMonitor({
   summary,
   gpuSupported,
-  isRecording,
+  captureStatus,
   hasRecording,
   onRecord,
   onExport,
 }: Props) {
-  let recordingStatus = hasRecording ? 'Запись готова к экспорту.' : '';
-  if (isRecording) {
-    recordingStatus = 'Идёт запись…';
-  }
+  const isRecording = captureStatus === 'recording';
+  const canExportPreviousRecording = captureStatus === 'empty' && hasRecording;
 
   return (
     <>
       <p className={styles.note}>Кадров в выборке: {summary.frameCount}</p>
-      <table className={styles.timings} aria-label="Время кадра">
+      <table className={styles.timings} aria-label="Производительность кадра">
         <thead>
           <tr>
             <th scope="col">Метрика</th>
-            <th scope="col">Среднее, мс</th>
-            <th scope="col">p95, мс</th>
+            <th scope="col">Среднее</th>
+            <th scope="col">p95</th>
             <th scope="col">Замеры</th>
           </tr>
         </thead>
         <tbody>
-          <MetricRow label="Интервал кадров" timing={summary.frameInterval} />
-          <MetricRow label="CPU" timing={summary.cpu} />
-          <MetricRow label="GPU" timing={summary.gpu} unavailable={!gpuSupported} />
+          <MetricRow label="Интервал кадров, мс" summary={summary.frameInterval} />
+          <MetricRow label="CPU, мс" summary={summary.cpu} />
+          <MetricRow label="GPU, мс" summary={summary.gpu} unavailable={!gpuSupported} />
+          <MetricRow label="Вызовы отрисовки" summary={summary.drawCalls} />
+          <MetricRow label="Треугольники" summary={summary.triangles} />
         </tbody>
       </table>
       <p className={styles.note}>
-        CPU — работа сцены в основном потоке. GPU — выполнение команд всего кадра.
-        В p95 укладывается 95% замеров.
+        Интервал — время между завершениями отрисовки. CPU — время работы сцены в основном потоке.
+        GPU и счётчики учитывают отрисовку неба и основной сцены. В p95 укладывается 95% замеров.
       </p>
       <div className={styles.actions}>
         <button
@@ -105,7 +130,10 @@ export function PerformanceMonitor({
           Экспорт JSON
         </button>
       </div>
-      <p className={styles.status} role="status">{recordingStatus}</p>
+      <p className={styles.status} role="status">
+        {recordingMessages[captureStatus]}
+        {canExportPreviousRecording && ' Доступен экспорт предыдущей записи.'}
+      </p>
     </>
   );
 }
