@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ChangeEvent, type Ref } from 'react';
+import { useState, type Ref } from 'react';
 import { SocialMonitor } from './SocialMonitor';
 import type { StreetReading } from './canvas/metropolis/StreetActivity';
 import type { WeatherData } from '@/entities/weather';
@@ -280,12 +280,6 @@ export default function WeatherDebugPanel({
     onChange({ ...settings, cycle: { minutes, origin: start.getTime(), startSecond } });
   }
 
-  function handleCloudCoverChange(event: ChangeEvent<HTMLSelectElement>) {
-    const { value } = event.target;
-    const cover = value === 'auto' ? null : Number(value);
-    onChange({ ...settings, cloudCover: cover });
-  }
-
   return (
     <details className={`win98-window ${styles.panel}`} open>
       <summary className={styles.title}>
@@ -448,7 +442,10 @@ export default function WeatherDebugPanel({
             Покров неба
             <select
               value={selectedCover}
-              onChange={handleCloudCoverChange}
+              onChange={(event) => {
+                const value = event.target.value;
+                onChange({ ...settings, cloudCover: value === 'auto' ? null : Number(value) });
+              }}
             >
               <option value="auto">Авто</option>
               {cloudCoverPresets.map(({ value, label }) => (
@@ -463,10 +460,7 @@ export default function WeatherDebugPanel({
             const isAutomatic = value === null;
             const sliderDisabled = isAutomatic || precipitationDisabled;
             const currentMeasurement = Math.min(max, Math.max(0, weather?.[key] ?? fallback));
-            let measurementLabel = 'авто';
-            if (!isAutomatic) {
-              measurementLabel = `${value} ${unit}`;
-            }
+            const measurementLabel = isAutomatic ? 'авто' : `${value} ${unit}`;
 
             return (
               <div className={styles.measurement} key={key}>

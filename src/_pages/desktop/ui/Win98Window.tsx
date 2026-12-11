@@ -1,15 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import Win98WindowShell from "./Win98WindowShell";
 
-const windowMenu = (
-  <div className="win98-menu-bar" aria-label="Window menu">
-    <span><u>F</u>ile</span>
-    <span><u>E</u>dit</span>
-    <span><u>V</u>iew</span>
-    <span><u>H</u>elp</span>
-  </div>
-);
-
 type Win98WindowProps = {
   title: string;
   label: string;
@@ -23,7 +14,7 @@ type Win98WindowProps = {
 export default function Win98Window({
   title,
   label,
-  header = windowMenu,
+  header,
   children,
   className,
   contentClassName,
@@ -43,6 +34,14 @@ export default function Win98Window({
       initialHeight={initialHeight}
       closeAction={{ href: "/" }}
     >
+      {header === undefined && (
+        <div className="win98-menu-bar" aria-label="Window menu">
+          <span><u>F</u>ile</span>
+          <span><u>E</u>dit</span>
+          <span><u>V</u>iew</span>
+          <span><u>H</u>elp</span>
+        </div>
+      )}
       {header}
       <div className={bodyClassName}>{children}</div>
     </Win98WindowShell>

@@ -4,19 +4,21 @@ import { projects } from "./projects";
 
 export const projectsTitle = "My Projects";
 
-const projectsAddressBar = (
-  <div className="win98-address-bar">
-    <span>Address</span>
-    <div className="win98-address-input">
-      <span aria-hidden="true" className="win98-mini-folder" />
-      C:\My Blog\My Projects
-    </div>
-  </div>
-);
-
 export function ProjectsWindow() {
   return (
-    <Win98Window title={projectsTitle} label={projectsTitle} header={projectsAddressBar}>
+    <Win98Window
+      title={projectsTitle}
+      label={projectsTitle}
+      header={(
+        <div className="win98-address-bar">
+          <span>Address</span>
+          <div className="win98-address-input">
+            <span aria-hidden="true" className="win98-mini-folder" />
+            C:\My Blog\My Projects
+          </div>
+        </div>
+      )}
+    >
       <h1 className="sr-only">{projectsTitle}</h1>
       <ul role="list" className="grid gap-3">
         {projects.map(({ slug, title, category, description, technologies, links, screenshot }) => (

@@ -1,6 +1,7 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 import { sliceImports } from "./scripts/eslint/slice-imports.mjs";
+import { jsxConditionals } from "./scripts/eslint/jsx-conditionals.mjs";
 import { jsxProps } from "./scripts/eslint/jsx-props.mjs";
 
 const eslintConfig = [
@@ -9,7 +10,9 @@ const eslintConfig = [
   {
     files: ["**/*.{js,jsx,mjs,cjs,ts,tsx}"],
     plugins: {
-      blog: { rules: { "jsx-props": jsxProps, "slice-imports": sliceImports } },
+      blog: {
+        rules: { "jsx-conditionals": jsxConditionals, "jsx-props": jsxProps, "slice-imports": sliceImports },
+      },
     },
     rules: {
       indent: ["error", 2, {
@@ -35,10 +38,7 @@ const eslintConfig = [
     files: ["**/*.{jsx,tsx}"],
     rules: {
       "blog/jsx-props": "error",
-      "no-restricted-syntax": ["error", {
-        selector: ":matches(JSXExpressionContainer, JSXSpreadAttribute, JSXSpreadChild) ConditionalExpression",
-        message: "Move the conditional out of JSX into a named value or handler, or use && for optional markup.",
-      }],
+      "blog/jsx-conditionals": "error",
     },
   },
   {

@@ -98,28 +98,26 @@ function closeUp(snapshot: Snapshot, city: CityView, id: number, other = id): Ci
 
 function Markers({ snapshot, selected }: { snapshot: Snapshot; selected: number }) {
   const { frame, positions } = snapshot;
-  const markers = Array.from(positions, ([id, { left, top }]) => {
-    const event = frame.social.active.find((item) => partnerOf(item, id) !== undefined);
-    const showMarker = event ? id === event.first : id === selected;
-    if (!showMarker) {
-      return null;
-    }
-    const other = event && positions.get(event.second);
-    const x = other ? (left + other.left) / 2 : left;
-    const y = other ? Math.min(top, other.top) : top;
-    let label = '№' + (id + 1);
-    if (event) {
-      const action = event.kind === 'wave' ? 'приветствие' : 'говорит №' + (speaker(event, frame.trafficSeconds) + 1);
-      label += ' и №' + (event.second + 1) + ' · ' + action;
-    }
-    return (
-      <span key={id} style={{ left: x + '%', top: y + '%' }}>{label}</span>
-    );
-  });
-
   return createPortal(
     <div aria-hidden="true" className={styles.markers}>
-      {markers}
+      {Array.from(positions, ([id, { left, top }]) => {
+        const event = frame.social.active.find((item) => partnerOf(item, id) !== undefined);
+        const showMarker = event ? id === event.first : id === selected;
+        if (!showMarker) {
+          return null;
+        }
+        const other = event && positions.get(event.second);
+        const x = other ? (left + other.left) / 2 : left;
+        const y = other ? Math.min(top, other.top) : top;
+        let label = '№' + (id + 1);
+        if (event) {
+          const action = event.kind === 'wave' ? 'приветствие' : 'говорит №' + (speaker(event, frame.trafficSeconds) + 1);
+          label += ' и №' + (event.second + 1) + ' · ' + action;
+        }
+        return (
+          <span key={id} style={{ left: x + '%', top: y + '%' }}>{label}</span>
+        );
+      })}
     </div>,
     document.body,
   );

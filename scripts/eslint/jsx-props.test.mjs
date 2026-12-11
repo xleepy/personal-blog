@@ -106,23 +106,39 @@ test("indents early returns inside JSX callbacks without fighting prop formattin
   );
 });
 
-test("rejects ternaries written within JSX but allows choices in named values and handlers", async () => {
+test("rejects ternaries in rendered JSX, prop values and spreads", async () => {
   const [result] = await check.lintText(`
     export function Example({ active }: { active: boolean }) {
-      const title = active ? "Active" : "Idle";
-      const handleClick = () => active ? 1 : 0;
       return (
         <>
           <button title={active ? "Active" : "Idle"} />
-          <button {...(active ? { title } : {})} />
-          <button onClick={() => active ? 1 : 0} />
-          <button title={title} onClick={handleClick}>{active && "Ready"}</button>
+          <button title={String(active ? 1 : 0)} />
+          <button {...(active ? { title: "Active" } : {})} />
           {active ? <b /> : <i />}
         </>
       );
     }
   `, { filePath: "src/example.tsx" });
 
-  const ternaries = result.messages.filter(({ ruleId }) => ruleId === "no-restricted-syntax");
-  assert.deepEqual(ternaries.map(({ line }) => line), [7, 8, 9, 11]);
+  const ternaries = result.messages.filter(({ ruleId }) => ruleId === "blog/jsx-conditionals");
+  assert.deepEqual(ternaries.map(({ line }) => line), [5, 6, 7, 8]);
+});
+
+test("lets inline callbacks make choices but still checks the JSX they return", async () => {
+  const [result] = await check.lintText(`
+    export function Example({ items }: { items: { id: string; active: boolean }[] }) {
+      return (
+        <>
+          {items.map(({ id, active }) => {
+            const title = active ? "Active" : "Idle";
+            return <button key={id} title={title}>{active ? "On" : "Off"}</button>;
+          })}
+          <button onClick={() => items.length ? 1 : 0} />
+        </>
+      );
+    }
+  `, { filePath: "src/example.tsx" });
+
+  const ternaries = result.messages.filter(({ ruleId }) => ruleId === "blog/jsx-conditionals");
+  assert.deepEqual(ternaries.map(({ line }) => line), [7]);
 });
