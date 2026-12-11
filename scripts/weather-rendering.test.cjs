@@ -321,9 +321,11 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
     const projectionX = camera.projectionMatrix.elements[0];
     const district = new THREE.Group();
     const street = new THREE.Group();
+    const vehicleBodies = new THREE.Group();
     const composition = new THREE.Group();
     composition.add(district, street);
-    const groups = { scenery: district, street };
+    street.add(vehicleBodies);
+    const groups = { scenery: district, street, vehicleBodies };
     let night;
     for (const pitch of [14, 57, 72]) {
       camera.rotation.set(pitch * Math.PI / 180, pitch / 10, 0, 'YXZ');
@@ -385,13 +387,15 @@ test('city overview straightens distant facades without moving the ground plane'
   const { gardenPathDepth, PARK_WALKWAY_Y } = load('metropolis/parkRoutes.ts');
   const scenery = new THREE.Group();
   const street = new THREE.Group();
+  const vehicleBodies = new THREE.Group();
+  street.add(vehicleBodies);
   for (const [width, height] of [[1512, 731], [390, 710], [844, 390]]) {
     const aspect = width / height;
     const camera = new THREE.PerspectiveCamera(60, aspect);
     const view = { aspect, height, taskbarHeight: 44, projectionX: camera.projectionMatrix.elements[0], focus: 'homes' };
     const project = (group, x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
     for (const zoom of [1, 1.5, 2.5, 1]) {
-      frameCity({ scenery, street }, { ...view, zoom });
+      frameCity({ scenery, street, vehicleBodies }, { ...view, zoom });
       for (const index of [0, STREET_BLOCKS.length - 1]) {
         const { x, front } = streetFootprint(index);
         const ground = project(scenery, x, 0, front);
@@ -416,6 +420,48 @@ test('city overview straightens distant facades without moving the ground plane'
           - project(scenery, 0, PARK_WALKWAY_Y, path).y;
         assert.ok(head.y - feet.y > heightInScenery, 'the foreground pedestrian keeps its perspective');
         assert.ok((1 - feet.y) * height / 2 < height - 44, 'the feet clear the taskbar');
+      }
+    }
+  }
+});
+
+test('the overview straightens vehicle bodies on both sides of the street', () => {
+  const { frameCity } = load('metropolis/framing.ts');
+  const { boulevardVehiclePose } = load('metropolis/street.ts');
+  const { BUS_DOOR } = load('metropolis/transit.ts');
+  const scenery = new THREE.Group();
+  const street = new THREE.Group();
+  const vehicleBodies = new THREE.Group();
+  street.add(vehicleBodies);
+  const aspect = 1738 / 900;
+  const camera = new THREE.PerspectiveCamera(60, aspect);
+  const view = { aspect, height: 900, taskbarHeight: 44, projectionX: camera.projectionMatrix.elements[0], focus: 'homes' };
+  const samples = [
+    { direction: 1, lower: BUS_DOOR.sill, upper: BUS_DOOR.header },
+    { direction: -1, lower: 0.21, upper: 0.35 },
+  ];
+  const project = (group, { x, z }, y) => group.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
+
+  for (const zoom of [1, 1.5, 2.5, 1]) {
+    frameCity({ scenery, street, vehicleBodies }, { ...view, zoom });
+    for (const x of [-20, 7]) {
+      for (const { direction, lower, upper } of samples) {
+        const pose = boulevardVehiclePose(x, direction);
+        const bottom = project(vehicleBodies, pose, pose.height + lower);
+        const top = project(vehicleBodies, pose, pose.height + upper);
+        const roadContact = project(scenery, pose, pose.height);
+        assert.ok(project(vehicleBodies, pose, pose.height).distanceTo(roadContact) < 1e-10);
+        const naturalBottom = project(street, pose, pose.height + lower);
+        const naturalTop = project(street, pose, pose.height + upper);
+        if (zoom === 1) {
+          assert.ok(Math.abs(top.x - bottom.x) < 1e-10, 'the body edge is vertical on screen');
+          assert.ok(Math.abs(naturalTop.x - naturalBottom.x) > 1e-4, 'street actors retain their perspective');
+        } else if (zoom === 1.5) {
+          const correctedShift = Math.abs(top.x - bottom.x);
+          assert.ok(correctedShift > 1e-8 && correctedShift < Math.abs(naturalTop.x - naturalBottom.x));
+        } else {
+          assert.ok(bottom.distanceTo(naturalBottom) < 1e-10 && top.distanceTo(naturalTop) < 1e-10);
+        }
       }
     }
   }
@@ -471,11 +517,12 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   const windows = new WindowLayer().build();
   t.after(() => windows.geometry.dispose());
   const state = { camera: new THREE.PerspectiveCamera(), size: { width: 1280, height: 720 } };
-  let frame;
+  let reading;
   let drawnSurfaces;
   const conditions = {
-    onSeconds: (_, reading) => {
-      frame = reading.frame;
+    vehicleBodiesRef: { current: null },
+    onSeconds: (_, observation) => {
+      reading = observation;
     },
     windows, seed: 0, steps: 0, weekend: false, solarHour: 12, localDay: 0, localHour: 12, speed: 1, raining: true,
     snow: { source: 'Prague', initial: 0, changePerSecond: 0, override: null },
@@ -493,7 +540,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     }
     material.dispose();
   });
-  const [actors, umbrellas, shadows] = scene.props.children.map(({ props }) => {
+  const [actors, vehicleBodies, umbrellas, shadows] = scene.props.children.map(({ props }) => {
     const [geometry, , capacity] = props.args;
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     const setMatrixAt = mesh.setMatrixAt.bind(mesh);
@@ -505,12 +552,16 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     return mesh;
   });
   step(state, 1 / 24);
+  const { frame } = reading;
+  assert.equal(reading.mesh, actors, 'resident labels use the pedestrian mesh projection');
   assert.equal(drawnSurfaces, frame, 'the clock supplies road and snow values to the painter');
   const { CITY_VEHICLE_COUNT } = load('metropolis/traffic.ts');
+  const { BUS_PARTS } = load('metropolis/vehicleModels.ts');
   const pedestrians = frame.sidewalkWalkers.length + frame.parkWalkers.length
     + frame.sideStreetWalkers.length + frame.walkingResidents.length;
   assert.equal(shadows.count, CITY_VEHICLE_COUNT + pedestrians, 'each visible actor has a ground contact');
-  assert.ok(actors.count > 350, 'parts written: ' + actors.count + ', canopies: ' + umbrellas.count);
+  assert.ok(actors.count + vehicleBodies.count > 350, 'the full street scene is painted');
+  assert.ok(vehicleBodies.count > BUS_PARTS, 'the corrected mesh contains the bus and cars');
   assert.equal(umbrellas.count, 14, 'umbrellas stay open on the way to the bus and in the queue');
   cursor = 0;
   StreetActivity({ ...conditions, raining: false, outfit: 'coat' });
@@ -525,18 +576,24 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     cursor = 0;
     StreetActivity({ ...conditions, speed: 0, ...changes });
     step(state, 1 / 24);
-    return [actors.instanceMatrix.version, actors.instanceColor.version, umbrellas.instanceMatrix.version, shadows.instanceMatrix.version];
+    return {
+      actors: actors.instanceMatrix.version,
+      vehicles: vehicleBodies.instanceMatrix.version,
+      vehicleColors: vehicleBodies.instanceColor.version,
+      umbrellas: umbrellas.instanceMatrix.version,
+      shadows: shadows.instanceMatrix.version,
+    };
   }
   const paused = redraw({});
   assert.deepEqual(redraw({}), paused);
   assert.deepEqual(redraw({}), paused);
   const stepped = redraw({ steps: 1 });
-  assert.ok(stepped[0] > paused[0]);
+  assert.ok(stepped.actors > paused.actors && stepped.vehicles > paused.vehicles);
   const changed = redraw({ steps: 1, reducedMotion: true, raining: false, outfit: 'coat' });
-  assert.ok(changed[0] > stepped[0]);
+  assert.ok(changed.actors > stepped.actors);
   assert.equal(umbrellas.count, 0);
   const lit = redraw({ steps: 1, reducedMotion: true, raining: false, outfit: 'coat', headlamps: 1 });
-  assert.ok(lit[1] > changed[1]);
+  assert.ok(lit.vehicleColors > changed.vehicleColors);
 
   cursor = 0;
   StreetActivity({ ...conditions, steps: 1, speed: 8, raining: false, outfit: 'shirt' });
@@ -544,6 +601,7 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   let deliveryFrames = 0;
   for (let i = 0; i < 160; i++) {
     step(state, 0.1);
+    const { frame } = reading;
     bicycleFrames += Number(frame.traffic.some(({ vehicles }) => vehicles.some(({ kind }) => kind === 'bicycle')));
     deliveryFrames += Number(frame.traffic.some(({ turning }) => turning?.delivery?.phase === 'unloading'));
     if (bicycleFrames && deliveryFrames) {

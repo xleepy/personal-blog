@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Color, MathUtils, type BufferGeometry, type Group, type Mesh, type MeshBasicMaterial } from 'three';
+import { Color, MathUtils, type BufferGeometry, type Group, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three';
 import type { WeatherData } from '@/entities/weather';
 import type { Atmosphere } from './atmosphere';
 import { getCityAppearance } from './metropolis/appearance';
@@ -67,6 +67,7 @@ export function Metropolis({
   const composition = useRef<Group>(null);
   const scenery = useRef<Group>(null);
   const street = useRef<Group>(null);
+  const vehicleBodies = useRef<InstancedMesh>(null);
   const taskbarHeight = useRef(0);
 
   const snowLayer = useRef<Mesh<BufferGeometry, MeshBasicMaterial>>(null);
@@ -149,13 +150,13 @@ export function Metropolis({
 
   // Frame the city after the sky camera and before projecting resident labels.
   useFrame(({ camera, size }) => {
-    if (!composition.current || !scenery.current || !street.current) {
+    if (!composition.current || !scenery.current || !street.current || !vehicleBodies.current) {
       return;
     }
 
     composition.current.position.copy(camera.position);
     composition.current.quaternion.copy(camera.quaternion);
-    frameCity({ scenery: scenery.current, street: street.current }, {
+    frameCity({ scenery: scenery.current, street: street.current, vehicleBodies: vehicleBodies.current }, {
       aspect: size.width / size.height,
       projectionX: camera.projectionMatrix.elements[0],
       height: size.height,
@@ -209,6 +210,7 @@ export function Metropolis({
       <group ref={street}>
         <StreetActivity
           key={view.restart}
+          vehicleBodiesRef={vehicleBodies}
           seed={simulationSeed}
           steps={view.steps}
           onSeconds={onSeconds}

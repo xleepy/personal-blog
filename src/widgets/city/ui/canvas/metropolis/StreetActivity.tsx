@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MathUtils, SphereGeometry } from 'three';
 import { createContactShadowGeometry, sideStreetIncline, vehicleShadow, walkerShadow } from './contactShadows';
 import { gestureFor } from './gestures';
@@ -28,9 +28,8 @@ const SIGNAL_BULB = {
   red: { offset: 0.045, paint: '#e66c64' },
 };
 const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + RESIDENT_COUNT;
-// One slot can hold a bicycle in place of a car. The bus has its own slot.
-const MAX_VEHICLE_PARTS = (CITY_VEHICLE_COUNT - 2) * CAR_PARTS + BICYCLE_PARTS + BUS_PARTS + CARGO_PARTS;
-const MAX_PARTS = MAX_VEHICLE_PARTS + MAX_PEDESTRIANS * WALKER_PARTS + 6;
+const MAX_VEHICLE_PARTS = (CITY_VEHICLE_COUNT - 1) * CAR_PARTS + BUS_PARTS + CARGO_PARTS;
+const MAX_ACTOR_PARTS = MAX_PEDESTRIANS * WALKER_PARTS + BICYCLE_PARTS + 6;
 
 // The unlit material keeps the city's time-of-day tint. Shade the faces of the
 // shared box once so even small, single-colour parts have a readable silhouette.
@@ -63,6 +62,7 @@ export type StreetObserver = (elapsed: number, reading: StreetReading) => void;
 export type StreetSurfaces = Pick<StreetSimulation, 'snowCover' | 'roadWetness' | 'puddleRain' | 'trafficSeconds'>;
 
 type StreetProps = {
+  vehicleBodiesRef: RefObject<InstancedMesh | null>;
   seed?: number;
   steps: number;
   weekend: boolean;
@@ -88,7 +88,7 @@ type StreetProps = {
 
 export function StreetActivity(props: StreetProps) {
   const {
-    seed, steps, speed, reducedMotion, onSeconds,
+    vehicleBodiesRef, seed, steps, speed, reducedMotion, onSeconds,
     sunlightAt, weekend, solarHour, localDay, localHour,
     tint, headlamps, daylight, windows,
     grip, outfit, raining, parkActivity, snow, roadWeather, drawSurfaces,
@@ -109,6 +109,7 @@ export function StreetActivity(props: StreetProps) {
   const pausedFrame = useRef<{ props: StreetProps; width?: number; height?: number } | null>(null);
   const painted = useRef<{
     mesh: InstancedMesh;
+    vehicleBodies: InstancedMesh;
     umbrellas: InstancedMesh | null;
     shadows: InstancedMesh;
     seconds: number;
@@ -128,11 +129,13 @@ export function StreetActivity(props: StreetProps) {
   useEffect(() => {
     shadows.current?.instanceMatrix.setUsage(DynamicDrawUsage);
     actors.current?.instanceMatrix.setUsage(DynamicDrawUsage);
+    vehicleBodiesRef.current?.instanceMatrix.setUsage(DynamicDrawUsage);
     umbrellas.current?.instanceMatrix.setUsage(DynamicDrawUsage);
-  }, []);
+  }, [vehicleBodiesRef]);
 
   useFrame((state, delta) => {
     const mesh = actors.current;
+    const vehicleBodies = vehicleBodiesRef.current;
     const shadowMesh = shadows.current;
     const width = state?.size.width;
     const height = state?.size.height;
@@ -142,7 +145,7 @@ export function StreetActivity(props: StreetProps) {
     const previous = pausedFrame.current;
     const sameViewport = previous?.width === width && previous?.height === height;
     const samePausedFrame = paused && previous?.props === props && sameViewport;
-    if (!mesh || !shadowMesh || samePausedFrame) {
+    if (!mesh || !vehicleBodies || !shadowMesh || samePausedFrame) {
       return;
     }
     pausedFrame.current = paused ? { props, width, height } : null;
@@ -184,6 +187,7 @@ export function StreetActivity(props: StreetProps) {
     const last = painted.current;
     const sameMeshes = last !== null
       && last.mesh === mesh
+      && last.vehicleBodies === vehicleBodies
       && last.shadows === shadowMesh
       && last.umbrellas === umbrellaMesh;
     const sameAnimationState = sameMeshes
@@ -199,6 +203,7 @@ export function StreetActivity(props: StreetProps) {
     }
 
     const { place, commit } = paintParts(mesh, tint);
+    const vehicleParts = paintParts(vehicleBodies, tint);
     const contacts = paintParts(shadowMesh, tint);
     const canopies = umbrellaMesh ? paintParts(umbrellaMesh, tint) : undefined;
     lampPaint.copy(HEADLAMP_OFF).lerp(HEADLAMP_ON, headlamps);
@@ -209,7 +214,8 @@ export function StreetActivity(props: StreetProps) {
       for (const vehicle of vehicles) {
         const pose = boulevardVehiclePose(vehicleX(vehicle), vehicle.direction);
         vehicleShadow(contacts.place(pose), vehicle);
-        drawVehicle(place(pose), vehicle, headlamps, lampPaint, blink && signalsTurn(vehicle));
+        const parts = vehicle.kind === 'bicycle' ? place(pose) : vehicleParts.place(pose);
+        drawVehicle(parts, vehicle, headlamps, lampPaint, blink && signalsTurn(vehicle));
       }
       const sideStreetCar = getCarOnSideStreet(lane);
       if (!sideStreetCar) {
@@ -218,7 +224,7 @@ export function StreetActivity(props: StreetProps) {
 
       const { pose, car, distance, delivery } = sideStreetCar;
       vehicleShadow(contacts.place(pose), car, sideStreetIncline(lane.street, distance));
-      const part = place(pose);
+      const part = vehicleParts.place(pose);
       drawVehicle(part, car, headlamps, lampPaint, blink && distance < 6);
       if (delivery?.phase === 'unloading') {
         drawDeliveryCargo(part);
@@ -291,10 +297,12 @@ export function StreetActivity(props: StreetProps) {
     }
 
     commit();
+    vehicleParts.commit();
     canopies?.commit();
     contacts.commit();
     painted.current = {
       mesh,
+      vehicleBodies,
       umbrellas: umbrellaMesh,
       shadows: shadowMesh,
       seconds: frame.trafficSeconds,
@@ -311,7 +319,16 @@ export function StreetActivity(props: StreetProps) {
       <instancedMesh
         ref={actors}
         name="street-actors"
-        args={[actorGeometry, undefined, MAX_PARTS]}
+        args={[actorGeometry, undefined, MAX_ACTOR_PARTS]}
+        count={0}
+        frustumCulled={false}
+      >
+        <meshBasicMaterial vertexColors toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh
+        ref={vehicleBodiesRef}
+        name="street-vehicle-bodies"
+        args={[actorGeometry, undefined, MAX_VEHICLE_PARTS]}
         count={0}
         frustumCulled={false}
       >

@@ -1,4 +1,4 @@
-import { MathUtils, type Group } from 'three';
+import { MathUtils, type Group, type Object3D } from 'three';
 import { NIGHT_PITCH } from '../celestial';
 import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth } from './parkRoutes';
 import { CROSSING_X, streetDepth } from './street';
@@ -78,7 +78,10 @@ function positionCity(district: Group, view: CityFraming) {
   return zoomBlend;
 }
 
-export function frameCity({ scenery, street }: { scenery: Group; street: Group }, view: CityFraming) {
+export function frameCity(
+  { scenery, street, vehicleBodies }: { scenery: Group; street: Group; vehicleBodies: Object3D },
+  view: CityFraming,
+) {
   const closeUp = positionCity(street, view);
   scenery.position.copy(street.position);
   scenery.quaternion.copy(street.quaternion);
@@ -87,6 +90,12 @@ export function frameCity({ scenery, street }: { scenery: Group; street: Group }
   scenery.updateMatrix();
 
   // Straighten the skyline by reducing how much height changes depth.
-  // Street activity shares the ground plane and keeps its natural perspective.
+  // Pedestrians keep the street group's natural perspective.
   scenery.matrix.elements[6] *= closeUp;
+
+  // Match the road's projection for car and bus bodies in street-local space.
+  street.updateMatrix();
+  vehicleBodies.matrixAutoUpdate = false;
+  vehicleBodies.matrix.copy(street.matrix).invert().multiply(scenery.matrix);
+  vehicleBodies.matrixWorldNeedsUpdate = true;
 }

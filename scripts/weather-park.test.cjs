@@ -37,7 +37,10 @@ test('park planting and the shelter leave seated residents and the bus queue vis
       for (const zoom of [1, 2.5]) {
         const sceneryGroup = new THREE.Group();
         const street = new THREE.Group();
-        frameCity({ scenery: sceneryGroup, street }, { aspect, projectionX, height, taskbarHeight: 44, zoom, focus });
+        const vehicleBodies = new THREE.Group();
+        street.add(vehicleBodies);
+        frameCity({ scenery: sceneryGroup, street, vehicleBodies },
+          { aspect, projectionX, height, taskbarHeight: 44, zoom, focus });
         const camera = sceneryGroup.worldToLocal(new THREE.Vector3());
         for (const { x, z, height: ground } of people) {
           const head = sceneryGroup.worldToLocal(street.localToWorld(new THREE.Vector3(x, ground + headHeight, z)));
