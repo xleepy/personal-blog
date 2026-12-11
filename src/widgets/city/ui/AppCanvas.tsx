@@ -20,6 +20,8 @@ import { Metropolis } from './canvas/Metropolis';
 import { getCityTime, getSolarVisuals } from './canvas/solar';
 import { blendColor } from './canvas/utils';
 import { WeatherCanvas } from './canvas/WeatherCanvas';
+import { createWeatherPerformance } from './canvas/weatherPerformance';
+import { WeatherPerformanceProbe } from './canvas/WeatherPerformanceProbe';
 import { useTimeOfDay } from './useTimeOfDay';
 
 const WeatherDebugPanel = process.env.NODE_ENV === 'development'
@@ -72,6 +74,9 @@ export const AppCanvas = () => {
   const [debug, setDebug] = useState(DEFAULT_DEBUG_SETTINGS);
   const [cycleSeconds, setCycleSeconds] = useState(0);
   const [snowPercent, setSnowPercent] = useState(0);
+  const [profiler] = useState(() => {
+    return process.env.NODE_ENV === 'development' ? createWeatherPerformance() : null;
+  });
 
   const elapsed = useRef(0);
   const nextClockUpdate = useRef(0);
@@ -144,6 +149,8 @@ export const AppCanvas = () => {
   };
   const isSnowing = visuals.precipitation === 'snow';
   const lightningActive = !reducedMotion && weather?.condition === 'thunderstorm';
+
+  useEffect(() => () => profiler?.cancelRecording(), [profiler]);
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -226,6 +233,7 @@ export const AppCanvas = () => {
       >
         {motionPreferenceKnown && (
           <WeatherCanvas>
+            {profiler && <WeatherPerformanceProbe profiler={profiler} />}
             <SkyFrameBudget reducedMotion={reducedMotion} />
             <SceneBackground timeVisuals={timeVisuals} visuals={visuals} />
             <Sky
@@ -271,8 +279,9 @@ export const AppCanvas = () => {
           </WeatherCanvas>
         )}
       </div>
-      {WeatherDebugPanel && (
+      {WeatherDebugPanel && profiler && (
         <WeatherDebugPanel
+          profiler={profiler}
           settings={debug}
           displayStreet={displayStreet}
           getElapsed={() => elapsed.current}

@@ -1,0 +1,52 @@
+.timings {
+  width: 100%;
+  border: 1px solid #808080;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.timings th,
+.timings td {
+  padding: 3px 4px;
+  text-align: right;
+}
+
+.timings th:first-child {
+  text-align: left;
+}
+
+.timings thead {
+  background: #dedede;
+}
+
+.timings tbody th {
+  font-weight: normal;
+}
+
+.timings td[colspan] {
+  color: #555;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.actions button {
+  min-height: 28px;
+}
+
+.actions button:disabled {
+  color: #555;
+}
+
+.note,
+.status {
+  margin: 0;
+  line-height: 1.25;
+}
+
+.status {
+  min-height: 1.25em;
+}
