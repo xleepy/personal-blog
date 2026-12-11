@@ -38,6 +38,7 @@ function simulate(precipitation, amount, windSpeed = 0, windDirection = 0, {
       frame = callback;
     } },
     react: {
+      useCallback: (callback) => callback,
       useLayoutEffect: (callback) => callback(),
       useRef: (value) => {
         const index = refIndex++;
@@ -50,7 +51,7 @@ function simulate(precipitation, amount, windSpeed = 0, windDirection = 0, {
         return [states[index]];
       },
     },
-  }, { Math: math })[component];
+  }, { Math: math, process: { env: { NODE_ENV: 'test' } } })[component];
 
   let seeds;
   function render(value) {

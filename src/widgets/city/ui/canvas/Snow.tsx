@@ -1,7 +1,9 @@
 import { useFrame } from '@react-three/fiber';
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { InstancedMesh, Object3D } from 'three';
 import { getPrecipitationStep, placePrecipitation, projectWind } from './precipitationFrame';
+
+const snowDrawAttribute = 'data-snow-drawn';
 
 export function Snow({
   intensity,
@@ -23,6 +25,15 @@ export function Snow({
   const positionsRef = useRef<Float32Array | null>(null);
   const velocitiesRef = useRef<Float32Array | null>(null);
   const elapsed = useRef(0);
+  const snowDrawCanvas = useRef<HTMLCanvasElement | null>(null);
+
+  const reportSnowDraw = useCallback<Object3D['onAfterRender']>((renderer, _scene, _camera, _geometry, material) => {
+    const canvas = renderer.domElement;
+    const canShowSnow = !material.transparent || material.opacity > 0;
+    snowDrawCanvas.current = canvas;
+    canvas.toggleAttribute(snowDrawAttribute, canShowSnow);
+  }, []);
+  const onAfterRender = process.env.NODE_ENV === 'development' ? reportSnowDraw : undefined;
 
   useLayoutEffect(() => {
     const positions = new Float32Array(count * 3);
@@ -38,7 +49,14 @@ export function Snow({
 
     positionsRef.current = positions;
     velocitiesRef.current = velocities;
-  }, [count]);
+
+    if (onAfterRender) {
+      return () => {
+        snowDrawCanvas.current?.removeAttribute(snowDrawAttribute);
+        snowDrawCanvas.current = null;
+      };
+    }
+  }, [count, onAfterRender]);
 
   useFrame((state, delta) => {
     const mesh = meshRef.current;
@@ -97,6 +115,7 @@ export function Snow({
       ref={meshRef}
       args={[undefined, undefined, count]}
       frustumCulled={false}
+      onAfterRender={onAfterRender}
     >
       <circleGeometry args={[0.045, 8]} />
       <meshBasicMaterial
