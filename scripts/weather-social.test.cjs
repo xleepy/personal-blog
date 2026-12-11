@@ -128,6 +128,17 @@ test('accelerated and ordinary frames produce the same social history, including
   }
 });
 
+test('residents hurry past each other during the local evening commute', () => {
+  const initial = createStreetSimulation(8);
+  function greeting(clock) {
+    const next = advanceStreetSimulation(initial, { ...day, speed: 8, weekend: false, ...clock });
+    return next.social.active[0].kind;
+  }
+
+  assert.equal(greeting({ localHour: 16, solarHour: 15 }), 'wave');
+  assert.equal(greeting({ localHour: 19, solarHour: 18 }), 'talk');
+});
+
 test('a bus approaching the stop interrupts both speakers without changing their queue positions', () => {
   const { BUS_STOP_DISTANCE } = loadCanvas('metropolis/transit');
   const { frame, event } = firstMeeting('stop');

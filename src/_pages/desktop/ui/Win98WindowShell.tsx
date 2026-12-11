@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { type DesktopWindowId, useDesktopWindows } from "../model/desktop-windows";
 import { useDraggableWindow } from "../model/useDraggableWindow";
 
@@ -12,6 +12,7 @@ type Win98WindowShellProps = {
   children: ReactNode;
   closeAction: { href: string } | { onClick: () => void };
   titleIcon?: ReactNode;
+  maximizable?: boolean;
   minWidth?: number;
   minHeight?: number;
   initialHeight?: CSSProperties["height"];
@@ -25,18 +26,22 @@ export default function Win98WindowShell({
   children,
   closeAction,
   titleIcon = <span aria-hidden="true" className="win98-titlebar-icon" />,
+  maximizable = false,
   minWidth = 280,
   minHeight = 180,
   initialHeight,
   className = "",
 }: Win98WindowShellProps) {
   const { windows, activeWindowId, activateWindow, minimizeWindow } = useDesktopWindows();
-  const { windowRef, windowStyle, titlebarProps, resizeHandleProps } =
-    useDraggableWindow({ minWidth, minHeight, initialHeight });
+  const [maximized, setMaximized] = useState(false);
+  const { windowRef, windowStyle, titlebarProps, resizeHandleProps, gestureActive } =
+    useDraggableWindow({ minWidth, minHeight, initialHeight, maximized });
 
   const stackIndex = windows.findIndex(({ id }) => id === windowId);
   const isActive = activeWindowId === windowId;
   const isMinimized = windows[stackIndex]?.minimized;
+  const maximizeLabel = maximized ? `Restore ${label}` : `Maximize ${label}`;
+  const maximizeIcon = maximized ? "❐" : "□";
 
   const focusWindow = () => activateWindow(windowId);
   const closesWithLink = "href" in closeAction;
@@ -73,6 +78,17 @@ export default function Win98WindowShell({
           >
             _
           </button>
+          {maximizable && (
+            <button
+              type="button"
+              className="win98-caption-button"
+              aria-label={maximizeLabel}
+              disabled={gestureActive}
+              onClick={() => setMaximized((current) => !current)}
+            >
+              {maximizeIcon}
+            </button>
+          )}
           {closesWithLink && (
             <Link href={closeAction.href} {...closeButtonProps}>
               ×
@@ -87,7 +103,7 @@ export default function Win98WindowShell({
       </div>
 
       {children}
-      <div {...resizeHandleProps} />
+      {!maximized && <div {...resizeHandleProps} />}
     </section>
   );
 }

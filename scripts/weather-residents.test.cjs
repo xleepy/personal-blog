@@ -356,6 +356,37 @@ test('weather changes the odds at the park entrance and the same seed replays th
   assert.ok(snow.filter((choice) => choice === 'stop').length > dry.filter((choice) => choice === 'stop').length);
 });
 
+test('local rush hour affects both choosing the bus and boarding it', () => {
+  const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const { HOME_ROUTES } = load('metropolis/residentRoutes.ts');
+  const day = { delta: 0.1, reducedMotion: false, daylight: 1, grip: 1, parkActivity: 1 };
+  const morning = { ...day, localHour: 7, solarHour: 6 };
+  const later = { ...day, localHour: 10, solarHour: 9 };
+
+  // Keep the residents and their positions fixed while the local clock changes.
+  const initial = createStreetSimulation(12);
+  const atFork = {
+    ...initial.residents[0],
+    purpose: 'errands',
+    activity: { kind: 'out' },
+    distance: HOME_ROUTES[0].out.length,
+  };
+  const choice = { ...initial, residents: [atFork] };
+  assert.equal(advanceStreetSimulation(choice, morning).residents[0].activity.kind, 'stop');
+  assert.equal(advanceStreetSimulation(choice, later).residents[0].activity.kind, 'park');
+
+  // In city 0 the second resident leads the queue when the first bus arrives.
+  function firstVisit(conditions) {
+    let frame = createStreetSimulation(0);
+    for (let i = 0; i < 24; i++) {
+      frame = advanceStreetSimulation(frame, conditions);
+    }
+    return frame.residents[1].activity.kind;
+  }
+  assert.equal(firstVisit(morning), 'boarding');
+  assert.equal(firstVisit(later), 'leaving');
+});
+
 test('a late arrival can board within the short initial stop', () => {
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const { STOP_ROUTE } = load('metropolis/residentRoutes.ts');
@@ -621,7 +652,7 @@ test('a passenger who declines leaves the door clear for the next person', () =>
   const { serveStop } = load('metropolis/busStop.ts');
   const { STOP_ROUTE } = load('metropolis/residentRoutes.ts');
   // With seed 63 the first passenger declines and the second accepts.
-  const conditions = { seed: 63, time: 100, solarHour: 12, weekend: false, parkActivity: 1 };
+  const conditions = { seed: 63, time: 100, localHour: 12, weekend: false, parkActivity: 1 };
   const visit = { phase: 'stopped', openedAt: 100, departAt: 101 };
   const people = [0, 1].map((id) => ({
     id, trip: 0, routine: { transit: 0 }, distance: STOP_ROUTE.queueDistance(id),

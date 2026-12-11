@@ -18,12 +18,13 @@ const response = (weatherCode = 0) => ({
   }),
 });
 
-function createHarness({ fetcher, denied = false, pendingLocation = false, coords = { latitude: 1, longitude: 2 } } = {}) {
+function createHarness({
+  fetcher, permissions, denied = false, pendingLocation = false, coords = { latitude: 1, longitude: 2 },
+} = {}) {
   let state;
   const effects = [];
-  let interval;
-  let locationCalls = 0;
-  let resolveLocation;
+  let refresh = null;
+  const locations = [];
   let now = 1000000;
   let timerId = 0;
   const listeners = new Map();
@@ -53,15 +54,15 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
     DOMException,
     Date: { now: () => now },
     navigator: {
+      permissions,
       geolocation: {
-        getCurrentPosition: (success, failure) => {
-          locationCalls++;
-          resolveLocation = success;
+        getCurrentPosition: (success, failure, options) => {
+          locations.push({ success, failure, options });
           if (pendingLocation) {
             return;
           }
           if (denied) {
-            failure(new Error('denied'));
+            failure({ code: 1 });
             return;
           }
           success({ coords });
@@ -71,18 +72,20 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
     document,
     window: {
       setTimeout: (callback, delay) => {
+        if (delay === 900000) {
+          assert.equal(refresh, null);
+          refresh = { callback, due: now + delay, id: ++timerId };
+          return refresh.id;
+        }
         assert.equal(delay, 10000);
         timers.set(++timerId, callback);
         return timerId;
       },
-      clearTimeout: (id) => timers.delete(id),
-      setInterval: (callback, delay) => {
-        assert.equal(delay, 900000);
-        interval = callback;
-        return 1;
-      },
-      clearInterval: () => {
-        interval = null;
+      clearTimeout: (id) => {
+        if (id === refresh?.id) {
+          refresh = null;
+        }
+        timers.delete(id);
       },
       addEventListener: (name, callback) => listeners.set(name, callback),
       removeEventListener: (name) => listeners.delete(name),
@@ -116,21 +119,28 @@ function createHarness({ fetcher, denied = false, pendingLocation = false, coord
       return state;
     },
     get locationCalls() {
-      return locationCalls;
+      return locations.length;
     },
-    get interval() {
-      return interval;
+    locations,
+    get refresh() {
+      return refresh;
     },
     calls,
     updates,
     listeners,
     timers,
     cleanup,
-    completeLocation: () => resolveLocation({ coords: { latitude: 1, longitude: 2 } }),
+    completeLocation: () => locations.at(-1).success({ coords }),
     advance: (milliseconds) => {
       now += milliseconds;
     },
-    tick: () => interval(),
+    tick: (clockCorrection = 0) => {
+      const { callback, due } = refresh;
+      assert.ok(now >= due);
+      refresh = null;
+      now += clockCorrection;
+      callback();
+    },
     emit: (name) => listeners.get(name)(),
     document,
     initialMarkup,
@@ -320,11 +330,11 @@ test('15 minute refresh retains failed data as stale; visibility/focus recover o
   h.emit('focus');
   await flush();
   assert.equal(h.calls.length, count + 1);
-  assert.equal(h.locationCalls, 1);
+  assert.equal(h.locationCalls, 4);
   h.cleanup();
   assert.equal(h.listeners.size, 0);
   assert.equal(h.timers.size, 0);
-  assert.equal(h.interval, null);
+  assert.equal(h.refresh, null);
 });
 
 const pendingFetch = (url, { signal }) => new Promise((resolve, reject) => {
@@ -459,4 +469,221 @@ test('only rounded device coordinates reach the forecast service and the shared 
   assert.match(h.calls[0].url, /latitude=50\.09&longitude=-0\.13&/);
   assert.deepEqual({ ...h.state.location }, { latitude: 50.09, longitude: -0.13 });
   h.cleanup();
+});
+
+function locationPermission(state) {
+  const status = new EventTarget();
+  status.state = state;
+  return {
+    query: async ({ name }) => {
+      assert.equal(name, 'geolocation');
+      return status;
+    },
+    change(next) {
+      status.state = next;
+      status.dispatchEvent(new Event('change'));
+    },
+  };
+}
+
+test('returning to a visible tab starts one fresh lookup and resets the 15 minute deadline', async (t) => {
+  const coords = { latitude: 48.15, longitude: 17.11 };
+  const h = createHarness({ coords });
+  t.after(h.cleanup);
+  await flush();
+  const oldTimer = h.refresh;
+  assert.equal(h.locations[0].options.maximumAge, 0);
+  coords.latitude = 35.6762;
+  coords.longitude = 139.6503;
+  h.advance(24 * 3600000 - 1000);
+  h.emit('visibilitychange');
+  h.emit('focus');
+  await flush();
+  assert.equal(h.locationCalls, 2);
+  assert.match(h.calls[1].url, /latitude=35\.68&longitude=139\.65&/);
+  assert.deepEqual({ ...h.state.location }, { latitude: 35.68, longitude: 139.65 });
+  assert.equal(h.state.weather.latitude, 35.68);
+  assert.equal(h.refresh.due, oldTimer.due + 24 * 3600000 - 1000);
+  h.advance(1000);
+  oldTimer.callback();
+  await flush();
+  assert.equal(h.calls.length, 2);
+  h.advance(899000);
+  h.tick();
+  await flush();
+  assert.equal(h.locationCalls, 3);
+  assert.equal(h.calls.length, 3);
+});
+
+test('a clock correction cannot stop the scheduled refresh', async (t) => {
+  const h = createHarness();
+  t.after(h.cleanup);
+  await flush();
+  const scheduled = h.refresh;
+  h.advance(900000);
+  h.tick(-1000);
+  await flush();
+  assert.equal(h.calls.length, 2);
+  assert.notEqual(h.refresh.id, scheduled.id);
+});
+
+test('revocation while Prague is loading reuses that request and ignores a late position', async (t) => {
+  const permissions = locationPermission('prompt');
+  const prague = Promise.withResolvers();
+  const h = createHarness({ permissions, pendingLocation: true, fetcher: () => prague.promise });
+  t.after(h.cleanup);
+  await flush();
+  h.timers.values().next().value();
+  await flush();
+  permissions.change('denied');
+  h.completeLocation();
+  prague.resolve(response());
+  await flush();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].signal.aborted, false);
+  assert.equal(h.state.source, 'prague');
+  assert.equal(h.state.location, null);
+});
+
+test('a denied permission skips device lookups until a new grant', async () => {
+  const permissions = locationPermission('denied');
+  const h = createHarness({ permissions });
+  await flush();
+  h.advance(900000);
+  h.tick();
+  await flush();
+  assert.equal(h.locationCalls, 0);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.state.source, 'prague');
+  permissions.change('prompt');
+  assert.equal(h.locationCalls, 0);
+  permissions.change('granted');
+  await flush();
+  assert.equal(h.locationCalls, 1);
+  assert.equal(h.state.source, 'location');
+  h.cleanup();
+  permissions.change('denied');
+  await flush();
+  assert.equal(h.calls.length, 3);
+  assert.equal(h.refresh, null);
+});
+
+test('an explicit denial without Permissions support forgets the previous local forecast', async (t) => {
+  for (const permissions of [undefined, { query: async () => {
+    throw new TypeError('unsupported');
+  } }]) {
+    const h = createHarness({ permissions, pendingLocation: true });
+    t.after(h.cleanup);
+    await flush();
+    h.completeLocation();
+    await flush();
+    assert.equal(h.state.source, 'location');
+    h.advance(900000);
+    h.tick();
+    h.locations[1].failure({ code: 1 });
+    assert.equal(h.state.weather, null);
+    assert.equal(h.state.location, null);
+    await flush();
+    assert.equal(h.state.source, 'prague');
+    h.advance(900000);
+    h.tick();
+    await flush();
+    assert.equal(h.locationCalls, 2);
+    assert.equal(h.calls.length, 3);
+    assert.match(h.calls[2].url, /latitude=50\.0755/);
+  }
+});
+
+for (const state of ['denied', 'prompt']) {
+  test(`changing a grant to ${state} discards a late forecast even if Prague fails`, async (t) => {
+    const permissions = locationPermission('granted');
+    const local = Promise.withResolvers();
+    const h = createHarness({
+      permissions,
+      fetcher: (url, options, count) => {
+        if (count === 1) {
+          return response(61);
+        }
+        if (count === 2) {
+          return local.promise;
+        }
+        throw new Error('offline');
+      },
+    });
+    t.after(h.cleanup);
+    await flush();
+    assert.equal(h.state.source, 'location');
+    h.advance(900000);
+    h.tick();
+    await flush();
+    assert.equal(h.state.status, 'refreshing');
+    permissions.change(state);
+    assert.equal(h.calls[1].signal.aborted, true);
+    assert.equal(h.state.location, null);
+    assert.equal(h.state.weather, null);
+    assert.equal(h.state.source, null);
+    assert.equal(h.state.updatedAt, null);
+    await flush();
+    assert.equal(h.state.status, 'unavailable');
+    const fallback = h.state;
+    local.resolve(response(73));
+    await flush();
+    assert.equal(h.state, fallback);
+    assert.equal(h.calls.length, 3);
+    assert.match(h.calls[2].url, /latitude=50\.0755/);
+  });
+}
+
+test('a timed-out location cannot replace a newer lookup or survive revocation', async (t) => {
+  const permissions = locationPermission('granted');
+  const h = createHarness({ permissions, pendingLocation: true });
+  t.after(h.cleanup);
+  await flush();
+  h.timers.values().next().value();
+  await flush();
+  h.advance(900000);
+  h.tick();
+  h.locations[0].success({ coords: { latitude: 3, longitude: 4 } });
+  await flush();
+  assert.equal(h.state.location, null);
+  assert.equal(h.calls.length, 1);
+  permissions.change('denied');
+  h.completeLocation();
+  await flush();
+  assert.equal(h.state.source, 'prague');
+  assert.equal(h.state.location, null);
+  assert.equal(h.calls.length, 2);
+  assert.match(h.calls[1].url, /latitude=50\.0755/);
+});
+
+test('unmounting during permission discovery does not start a lookup', async () => {
+  const permissions = locationPermission('granted');
+  const h = createHarness({ permissions });
+  h.cleanup();
+  await flush();
+  permissions.change('denied');
+  assert.equal(h.locationCalls, 0);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.refresh, null);
+});
+
+test('revoking access after a timeout keeps the Prague forecast and its next refresh', async (t) => {
+  const permissions = locationPermission('granted');
+  const h = createHarness({ permissions, pendingLocation: true });
+  t.after(h.cleanup);
+  await flush();
+  h.timers.values().next().value();
+  await flush();
+  assert.equal(h.state.source, 'prague');
+  permissions.change('denied');
+  h.completeLocation();
+  await flush();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.state.location, null);
+  h.advance(900000);
+  h.tick();
+  await flush();
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.locationCalls, 1);
+  assert.match(h.calls[1].url, /latitude=50\.0755/);
 });

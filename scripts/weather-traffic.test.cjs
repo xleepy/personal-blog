@@ -396,6 +396,38 @@ test('sleep gates departures, the night shift stays active and cars rejoin at ru
   assert.ok(frame.traffic.every((lane) => lane.parked.length === 0));
 });
 
+test('playback uses the solar hour from the first frame when the local hour is unavailable', () => {
+  const { createStreetPlayback } = load('metropolis/streetSimulation.ts');
+  const night = { seed: 0, steps: 0, delta: 0.1, reducedMotion: true, daylight: 0, grip: 1, parkActivity: 1, solarHour: 3 };
+  const fallback = createStreetPlayback(0)(night);
+  const local = createStreetPlayback(0)({ ...night, localHour: 3 });
+  assert.deepEqual(fallback.frame.residents, local.frame.residents);
+});
+
+test('rush-hour traffic follows the local clock at both weekday boundaries', () => {
+  const { createStreetSimulation, advanceStreetSimulation } = load('metropolis/streetSimulation.ts');
+  const initial = createStreetSimulation();
+  const [lane, opposite] = initial.traffic;
+  const [car, ...vehicles] = lane.vehicles;
+  const traffic = [{ ...lane, vehicles, parked: [car] }, opposite];
+
+  function carRejoins(clock) {
+    const next = advanceStreetSimulation({ ...initial, traffic }, {
+      delta: 1 / 60, reducedMotion: false, grip: 1, daylight: 1, parkActivity: 1, ...clock,
+    });
+    return next.traffic[0].vehicles.some(({ id }) => id === car.id);
+  }
+
+  for (const [start, end] of [[7, 10], [16, 19]]) {
+    assert.equal(carRejoins({ localHour: start - 1 / 60, solarHour: start }), false);
+    assert.equal(carRejoins({ localHour: start, solarHour: start - 1 }), true);
+    assert.equal(carRejoins({ localHour: end - 1 / 60, solarHour: end }), true);
+    assert.equal(carRejoins({ localHour: end, solarHour: end - 1 }), false);
+    assert.equal(carRejoins({ localHour: start, solarHour: start - 1, weekend: true }), false);
+    assert.equal(carRejoins({ solarHour: start }), true);
+  }
+});
+
 test('drivers commit on amber and a car just beyond the line still blocks the zebra', () => {
   const { advanceCityTraffic, boulevardCrossingClear, createCityTraffic } = load('metropolis/traffic.ts');
   const { CROSSING_X, STREET_END } = load('metropolis/street.ts');

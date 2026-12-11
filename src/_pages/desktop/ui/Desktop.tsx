@@ -8,13 +8,13 @@ import Minesweeper from "./Minesweeper";
 import Paint from "./Paint";
 import RecentPostsExplorer, { type RecentPost } from "./RecentPostsExplorer";
 import {
-  desktopAppTitles,
-  desktopPageShortcuts,
+  bringToFront,
   DesktopWindowsContext,
   type DesktopAppId,
   type DesktopWindowId,
   type OpenWindow,
 } from "../model/desktop-windows";
+import { desktopAppTitles, desktopPageShortcuts, postsHref } from "../model/shortcuts";
 
 const taskbarOrder: DesktopWindowId[] = ["recent-posts", "page", "minesweeper", "paint"];
 
@@ -23,26 +23,48 @@ type DesktopState = {
   windows: OpenWindow[];
 };
 
+function navigateDesktop(previous: DesktopState, pathname: string, pageTitle?: string): DesktopState {
+  const apps = previous.windows.filter(({ id }) => id !== "page");
+  if (pathname === postsHref) {
+    return { pathname, windows: bringToFront(apps, "recent-posts") };
+  }
+  if (pageTitle) {
+    return { pathname, windows: bringToFront(apps, "page") };
+  }
+  if (previous.pathname === postsHref) {
+    return { pathname, windows: apps.filter(({ id }) => id !== "recent-posts") };
+  }
+  return { pathname, windows: apps };
+}
+
 export default function Desktop({ posts, children }: { posts: RecentPost[]; children: ReactNode }) {
-  const pathname = usePathname().replace(/\/$/, "") || "/";
+  const rawPath = usePathname();
+  const pathname = rawPath.replace(/\/index\.html$|\.html$|\/$/, "") || "/";
   const shortcutTitle = desktopPageShortcuts.find(({ href }) => href === pathname)?.title;
   const pageTitle = shortcutTitle
     ?? posts.find((post) => `/${post.path}` === pathname)?.title;
 
-  const [desktop, setDesktop] = useState<DesktopState>(() => ({
-    pathname,
-    windows: pageTitle ? [{ id: "page", minimized: false }] : [],
-  }));
+  // Match the exported HTML on the first render, then clean up the address without reloading.
+  useEffect(() => {
+    if (!rawPath.endsWith(".html") || (!pageTitle && pathname !== "/")) {
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (url.pathname.endsWith(rawPath)) {
+      url.pathname = url.pathname.slice(0, -rawPath.length) + pathname;
+      window.history.replaceState(null, "", url);
+    }
+  }, [rawPath, pathname, pageTitle]);
 
-  let { windows } = desktop;
+  const [desktop, setDesktop] = useState(() =>
+    navigateDesktop({ pathname: "/", windows: [] }, pathname, pageTitle),
+  );
 
-  // Navigating to a document opens it in front while leaving desktop apps in place.
   if (pathname !== desktop.pathname) {
-    const apps = windows.filter(({ id }) => id !== "page");
-    windows = pageTitle ? [...apps, { id: "page", minimized: false }] : apps;
-    setDesktop({ pathname, windows });
+    setDesktop(navigateDesktop(desktop, pathname, pageTitle));
   }
 
+  const { windows } = desktop;
   const activeWindowId = windows.findLast(({ minimized }) => !minimized)?.id;
   const previousActiveId = useRef(activeWindowId);
   useEffect(() => {
@@ -77,7 +99,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
 
     setDesktop((current) => ({
       ...current,
-      windows: [...current.windows.filter((entry) => entry.id !== id), { id, minimized: false }],
+      windows: bringToFront(current.windows, id),
     }));
   };
 
@@ -101,8 +123,20 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
     }
   };
 
+  function openShortcut(href: string, event: { preventDefault(): void }) {
+    // Keep an open document (including its running timer) mounted behind the explorer.
+    if (href === postsHref && pageTitle) {
+      event.preventDefault();
+      activateWindow("recent-posts");
+      return;
+    }
+    restorePage(href);
+  }
+
   const explorerWindow = windows.find(({ id }) => id === "recent-posts");
-  const isExplorerVisible = Boolean(explorerWindow && !explorerWindow.minimized);
+  const closeExplorer = pathname === postsHref
+    ? { href: "/" }
+    : { onClick: () => closeWindow("recent-posts") };
   const hasMinesweeperWindow = windows.some(({ id }) => id === "minesweeper");
   const hasPaintWindow = windows.some(({ id }) => id === "paint");
 
@@ -120,18 +154,6 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
     <DesktopWindowsContext value={{ windows, activeWindowId, activateWindow, minimizeWindow }}>
       <main className="win98-desktop-area" aria-label="Blog desktop">
         <div className="win98-desktop-icons">
-          <button
-            type="button"
-            className="win98-desktop-shortcut"
-            onClick={() => activateWindow("recent-posts")}
-            aria-expanded={isExplorerVisible}
-          >
-            <span aria-hidden="true" className="win98-folder-icon">
-              <span />
-            </span>
-            <span className="win98-shortcut-label">Recent Posts</span>
-          </button>
-
           {desktopPageShortcuts.map(({ href, icon, title }) => {
             const ariaCurrent = pathname === href ? "page" : undefined;
 
@@ -141,7 +163,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
                 href={href}
                 className="win98-desktop-shortcut"
                 aria-current={ariaCurrent}
-                onNavigate={() => restorePage(href)}
+                onNavigate={(event) => openShortcut(href, event)}
               >
                 <span aria-hidden="true" className={`win98-${icon}-icon`}>
                   <span />
@@ -155,7 +177,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
         {explorerWindow && (
           <RecentPostsExplorer
             posts={posts}
-            onClose={() => closeWindow("recent-posts")}
+            closeAction={closeExplorer}
             onOpenPost={restorePage}
           />
         )}
@@ -167,7 +189,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
           <Paint onClose={() => closeWindow("paint")} />
         )}
       </main>
-      <Header tasks={tasks} onOpenPage={restorePage} />
+      <Header tasks={tasks} onOpenPage={openShortcut} />
     </DesktopWindowsContext>
   );
 }

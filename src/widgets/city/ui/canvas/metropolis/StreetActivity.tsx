@@ -174,7 +174,7 @@ export function StreetActivity(props: StreetProps) {
     const occupied = occupiedApartments(frame.residents, frame.trafficSeconds, localHour, weekend);
     const preparing = preparingApartments(frame.residents, frame.trafficSeconds);
     windows.update({
-      hour: solarHour,
+      hour: localHour,
       seconds: frame.trafficSeconds,
       occupied,
       preparing,

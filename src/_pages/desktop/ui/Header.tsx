@@ -4,19 +4,19 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "react-feather";
 import {
-  desktopPageShortcuts,
   type DesktopAppId,
   type DesktopWindowId,
   useDesktopWindows,
 } from "../model/desktop-windows";
+import { desktopPageShortcuts } from "../model/shortcuts";
 import Win98Clock from "./Win98Clock";
 
 const locationDisclaimer =
-  "Your location is requested to load local weather visuals. This site rounds your coordinates to two decimal places and sends them to Open-Meteo without saving them. If your location is unavailable, it uses Prague weather.";
+  "To show local weather, this site checks your location when refreshing the forecast. It rounds coordinates to two decimal places and sends them to Open-Meteo. If your location is unavailable, it uses Prague weather.";
 
 type HeaderProps = {
   tasks: { id: DesktopWindowId; title: string }[];
-  onOpenPage: (href: string) => void;
+  onOpenPage: (href: string, event: { preventDefault(): void }) => void;
 };
 
 type TaskbarPopup = "start" | "location";
@@ -119,24 +119,13 @@ export default function Header({ tasks, onOpenPage }: HeaderProps) {
             </div>
 
             <div className="win98-start-menu-items">
-              <button
-                type="button"
-                className="win98-start-menu-item"
-                onClick={() => openApp("recent-posts")}
-              >
-                <span aria-hidden="true" className="win98-menu-folder" />
-                <span>
-                  <strong>Recent Posts</strong>
-                  <small>Browse the latest blog entries</small>
-                </span>
-              </button>
               {desktopPageShortcuts.map(({ href, icon, title, description }) => (
                 <Link
                   key={href}
                   href={href}
                   className="win98-start-menu-item"
-                  onNavigate={() => {
-                    onOpenPage(href);
+                  onNavigate={(event) => {
+                    onOpenPage(href, event);
                     setPopup(null);
                   }}
                 >

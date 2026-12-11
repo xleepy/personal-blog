@@ -6,37 +6,32 @@ import { Button } from "./Button";
 import { Timer } from "./Timer";
 
 // https://reactpractice.dev/exercise/build-a-pomodoro-app
-const MAX_SESSIONS = 4;
+const focusTime = { label: "focus time", timeInMinutes: 25 };
+const shortBreak = { label: "short break", timeInMinutes: 5 };
+const longBreak = { label: "long break", timeInMinutes: 20 };
 
-const STAGES = [
-  {
-    label: "focus time",
-    timeInMinutes: 25,
-  },
-  {
-    label: "short break",
-    timeInMinutes: 5,
-  },
-  {
-    label: "long break",
-    timeInMinutes: 20,
-  },
+const sessions = [
+  [focusTime, shortBreak],
+  [focusTime, shortBreak],
+  [focusTime, shortBreak],
+  [focusTime, longBreak],
 ];
+const stages = sessions.flatMap((session, index) =>
+  session.map((stage) => ({ ...stage, sessionNumber: index + 1 })),
+);
 
 export default function Pomodoro() {
   const [step, setStep] = useState(0);
-
-  const sessionNumber = Math.floor(step / STAGES.length) + 1;
-  const { label, timeInMinutes } = STAGES[step % STAGES.length];
+  const { label, timeInMinutes, sessionNumber } = stages[step];
 
   function advanceStage() {
-    setStep((current) => (current + 1) % (MAX_SESSIONS * STAGES.length));
+    setStep((current) => (current + 1) % stages.length);
   }
 
   return (
     <section className="win98-panel flex flex-col items-center gap-y-2 p-4">
       <h1 className="text-[var(--text-primary)]">
-        {`Session ${sessionNumber} of ${MAX_SESSIONS} (${label})`}
+        {`Session ${sessionNumber} of ${sessions.length} (${label})`}
       </h1>
       <Timer
         key={step}

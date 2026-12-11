@@ -106,6 +106,7 @@ export default function Paint({ onClose }: PaintProps) {
       label="Paint"
       titleIcon={<span aria-hidden="true">🎨</span>}
       className="win98-app-window win98-paint-window"
+      maximizable
       minWidth={480}
       minHeight={360}
       closeAction={{ onClick: onClose }}

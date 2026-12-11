@@ -26,7 +26,7 @@ export type SocialLife = {
 type Context = {
   seed: number;
   time: number;
-  solarHour: number;
+  localHour: number;
   weekend: boolean;
   parkActivity: number;
   raining: boolean;
@@ -92,7 +92,7 @@ function closeEnough(first: Candidate, second: Candidate, range: number) {
 }
 
 function propose(a: Candidate, b: Candidate, context: Context): Interaction | undefined {
-  const { seed, time, solarHour, weekend, raining, parkActivity } = context;
+  const { seed, time, localHour, weekend, raining, parkActivity } = context;
   const { place } = a;
   const first = a.person.id;
   const second = b.person.id;
@@ -113,7 +113,7 @@ function propose(a: Candidate, b: Candidate, context: Context): Interaction | un
     return;
   }
 
-  const rushed = commuting(solarHour, weekend);
+  const rushed = commuting(localHour, weekend);
   const leisurely = !rushed && !raining && parkActivity > 0.6;
   const chatChance = leisurely ? 0.3 + interest * 0.6 : 0.12;
   const wave = place === 'street' && preference(seed, pair, moment, 'talk') >= chatChance;

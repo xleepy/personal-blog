@@ -7,6 +7,7 @@ type DraggableWindowOptions = {
   minWidth?: number;
   minHeight?: number;
   initialHeight?: CSSProperties["height"];
+  maximized?: boolean;
 };
 
 type Gesture = {
@@ -21,6 +22,7 @@ export function useDraggableWindow({
   minWidth = 280,
   minHeight = 180,
   initialHeight,
+  maximized = false,
 }: DraggableWindowOptions = {}) {
   const windowRef = useRef<HTMLElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
@@ -50,7 +52,7 @@ export function useDraggableWindow({
       return;
     }
 
-    const canStartGesture = !gestureRef.current
+    const canStartGesture = !maximized && !gestureRef.current
       && event.button === 0
       && !(event.target as Element).closest(".win98-titlebar-actions");
     if (!canStartGesture) {
@@ -113,7 +115,16 @@ export function useDraggableWindow({
   }
 
   let windowStyle: CSSProperties = { height: initialHeight };
-  if (preferredRect && desktopBounds) {
+  if (maximized) {
+    windowStyle = {
+      position: "absolute",
+      inset: 0,
+      width: "100%",
+      height: "100%",
+      maxHeight: "100%",
+      transform: "none",
+    };
+  } else if (preferredRect && desktopBounds) {
     windowStyle = {
       ...fitWindow(preferredRect, desktopBounds),
       position: "absolute",
@@ -127,6 +138,7 @@ export function useDraggableWindow({
   return {
     windowRef,
     windowStyle,
+    gestureActive: action !== undefined,
     resizeHandleProps: {
       ...pointerEvents,
       onPointerDown: (event: PointerEvent<HTMLElement>) => begin(event, "resize"),
@@ -137,6 +149,7 @@ export function useDraggableWindow({
       ...pointerEvents,
       onPointerDown: (event: PointerEvent<HTMLElement>) => begin(event, "move"),
       className: `win98-titlebar${action === "move" ? " is-dragging" : ""}`,
+      style: maximized ? { cursor: "default" } : undefined,
     },
   };
 }
