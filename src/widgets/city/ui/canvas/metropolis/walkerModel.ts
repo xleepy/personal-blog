@@ -133,6 +133,33 @@ function drawArm(part: AddPart, start: Position, { swing, sit, lift, grip, reach
   return palm;
 }
 
+const ANKLE_HEIGHT = 0.028;
+
+function kneePosition(ankle: Position, hips: number, legLength: number, sit: number): Position {
+  const [along, height, across] = ankle;
+  const drop = hips - height;
+  const reach = Math.hypot(along, drop);
+  // Equal thigh and shin lengths put the knee on the perpendicular bisector.
+  // Ease through full extension so a long step doesn't snap the knee straight.
+  const slack = legLength - reach;
+  const flex = (slack + Math.hypot(slack, 0.008)) / 2;
+  const bend = Math.sqrt(flex * (legLength + reach)) / 2;
+  return [
+    MathUtils.lerp(along / 2 + bend * drop / reach, 0.13, sit),
+    MathUtils.lerp((hips + height) / 2 + bend * along / reach, hips, sit),
+    across,
+  ];
+}
+
+function drawShoe(part: AddPart, [x, y, z]: Position, pitch: number) {
+  const sin = Math.sin(pitch);
+  const cos = Math.cos(pitch);
+  // Rotate the upper and sole about the same ankle.
+  const centre = (below: number): Position => [x + 0.02 * cos + below * sin, y + 0.02 * sin - below * cos, z];
+  part(centre(0.006), [0.073, 0.028, 0.045], '#303945', pitch);
+  part(centre(0.023), [0.074, 0.009, 0.046], '#e4d8ba', pitch);
+}
+
 export function drawWalker(part: AddPart, {
   phase, stride, index, outfit, umbrella, sit = 0, gesture, carrying, running, walkingDog,
 }: Pose) {
@@ -145,14 +172,15 @@ export function drawWalker(part: AddPart, {
   const width = look.width + padding;
   const effort = running ? 1.24 : 0.72;
   const swing = Math.cos(phase) * effort * stride;
-  const rise = running ? 0.018 : 0.006;
+  const rise = running ? 0.018 : 0.011;
   const bounce = (1 - Math.cos(phase * 2)) * rise;
-  const hips = MathUtils.lerp(0.25 * look.height + (bounce - 0.02) * stride, 0.156, sit);
+  const standingHips = 0.25 * look.height;
+  const hips = MathUtils.lerp(standingHips + (bounce - 0.02) * stride, 0.156, sit);
   const shoulder = hips + 0.12 * look.height;
   const coatLength = short ? 0 : 0.044 * (1 - sit);
   const hem = hips - coatLength;
   const depth = short ? 0.085 : 0.106;
-  const lean = running ? 0.19 : 0.055;
+  const lean = running ? 0.19 : 0.015;
   part([0, (shoulder + hem) / 2, 0], [depth, shoulder - hem + 0.035, width], clothing, -stride * lean);
   if (!short) {
     part([0, hem + 0.014, 0], [depth + 0.012, 0.063, width + 0.012], clothing);
@@ -170,19 +198,24 @@ export function drawWalker(part: AddPart, {
   }
 
   const across = width / 2 + 0.01;
-  const footLift = running ? 1.85 : 1;
+  // Leave a slight bend in the knee at rest.
+  const legLength = standingHips - ANKLE_HEIGHT + 0.003;
+  const step = stride * (1 - sit);
+  const footLift = running ? 2.3 : 1;
   const gesturingSide = gesture?.leftHand ? -1 : 1;
   const gestureLift = gesture?.lift ?? 0;
   for (const side of [-1, 1] as const) {
     const placement = walkingFoot(phase, side);
-    const lift = placement.lift * stride * (1 - sit) * footLift;
-    const foot: Position = [MathUtils.lerp(placement.along * stride + 0.014, 0.17, sit), 0.028 + lift, side * 0.035];
-    const knee: Position = [MathUtils.lerp(foot[0] * 0.54 + 0.024 + lift * 0.35, 0.13, sit),
-      MathUtils.lerp((hips + foot[1]) * 0.50, hips, sit), foot[2]];
-    limb(part, [0, hips, foot[2]], knee, 0.048, wardrobe.trousers);
-    limb(part, knee, foot, 0.04, wardrobe.trousers);
-    part([foot[0] + 0.02, foot[1] - 0.006, foot[2]], [0.073, 0.028, 0.045], '#303945');
-    part([foot[0] + 0.02, foot[1] - 0.023, foot[2]], [0.074, 0.009, 0.046], '#e4d8ba');
+    const ankle: Position = [
+      MathUtils.lerp(placement.along * stride, 0.17, sit),
+      ANKLE_HEIGHT + placement.lift * step * footLift,
+      side * 0.035,
+    ];
+    const knee = kneePosition(ankle, hips, legLength, sit);
+    limb(part, [0, hips, ankle[2]], knee, 0.048, wardrobe.trousers);
+    limb(part, knee, ankle, 0.04, wardrobe.trousers);
+    drawShoe(part, ankle, placement.pitch * step);
+
     const canopy = side === 1 ? umbrella : undefined;
     let grip: Position | undefined;
     if (carrying) {

@@ -85,18 +85,24 @@ export function frameCity(
   view: CityFraming,
 ) {
   const closeUp = positionCity(street, view);
-  scenery.position.copy(street.position);
-  scenery.quaternion.copy(street.quaternion);
-  scenery.scale.copy(street.scale);
-  scenery.matrixAutoUpdate = false;
-  scenery.updateMatrix();
+  street.matrixAutoUpdate = false;
+  street.updateMatrix();
 
-  // Straighten the skyline by reducing how much height changes depth.
-  // Pedestrians keep the street group's natural perspective.
-  scenery.matrix.elements[6] *= closeUp;
+  // Straighten the skyline and street together by fading out the depth
+  // change along the up axis in the overview.
+  const matrix = street.matrix.elements;
+  const depthPerHeight = matrix[6];
+  matrix[6] *= closeUp;
+  scenery.matrixAutoUpdate = false;
+  scenery.matrix.copy(street.matrix);
+  scenery.matrixWorldNeedsUpdate = true;
+
+  // Removing depth alone shortens pedestrians. Convert it to vertical travel
+  // along the sightline to the street origin, keeping the ground plane fixed.
+  const removedDepth = depthPerHeight - matrix[6];
+  matrix[5] -= removedDepth * street.position.y / street.position.z;
 
   // Match the road's projection for car and bus bodies in street-local space.
-  street.updateMatrix();
   vehicleBodies.matrixAutoUpdate = false;
   vehicleBodies.matrix.copy(street.matrix).invert().multiply(scenery.matrix);
   vehicleBodies.matrixWorldNeedsUpdate = true;

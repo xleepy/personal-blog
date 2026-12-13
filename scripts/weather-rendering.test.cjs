@@ -340,8 +340,8 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
         const feet = project(district, x, 0.035, benchDepth(x));
         assert.ok((1 - feet.y) * height / 2 < height - 44);
       }
-      const doorHeight = () => project(street, BUS_STOP.x, 0.6, curbPose(BUS_STOP.x).z).y
-        - project(street, BUS_STOP.x, 0, curbPose(BUS_STOP.x).z).y;
+      const doorHeight = () => project(vehicleBodies, BUS_STOP.x, 0.6, curbPose(BUS_STOP.x).z).y
+        - project(vehicleBodies, BUS_STOP.x, 0, curbPose(BUS_STOP.x).z).y;
       const initialHeight = doorHeight();
       for (const [focus, points] of Object.entries(subjects)) {
         for (let zoom = 1.25; zoom <= 6; zoom += 0.25) {
@@ -380,10 +380,18 @@ test('city close-ups keep people above the taskbar and reset to the night skylin
   }
 });
 
+// Reconstruct the camera view before the overview straightens verticals.
+function perspectiveView(street) {
+  const view = new THREE.Group();
+  view.position.copy(street.position);
+  view.quaternion.copy(street.quaternion);
+  view.scale.copy(street.scale);
+  return view;
+}
+
 test('city overview straightens distant facades without moving the ground plane', () => {
   const { frameCity } = load('metropolis/framing.ts');
   const { STREET_BLOCKS, streetFootprint } = load('metropolis/buildings.ts');
-  const { gardenPathDepth, PARK_WALKWAY_Y } = load('metropolis/parkRoutes.ts');
   const scenery = new THREE.Group();
   const street = new THREE.Group();
   const vehicleBodies = new THREE.Group();
@@ -395,12 +403,13 @@ test('city overview straightens distant facades without moving the ground plane'
     const project = (group, x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
     for (const zoom of [1, 1.5, 2.5, 1]) {
       frameCity({ scenery, street, vehicleBodies }, { ...view, zoom });
+      const original = perspectiveView(street);
       for (const index of [0, STREET_BLOCKS.length - 1]) {
         const { x, front } = streetFootprint(index);
         const ground = project(scenery, x, 0, front);
         const facade = project(scenery, x, 1.9, front);
-        const originalGround = project(street, x, 0, front);
-        const originalFacade = project(street, x, 1.9, front);
+        const originalGround = project(original, x, 0, front);
+        const originalFacade = project(original, x, 1.9, front);
         assert.ok(ground.distanceTo(originalGround) < 1e-10, 'the ground plane keeps its projection');
         if (zoom === 1) {
           assert.ok(Math.abs(ground.x - facade.x) < 1e-10, 'overview keeps facades vertical');
@@ -411,14 +420,44 @@ test('city overview straightens distant facades without moving the ground plane'
             'the correction fades while zooming');
         }
       }
-      if (width < height && zoom === 1) {
-        const path = gardenPathDepth(0);
-        const feet = project(street, 0, PARK_WALKWAY_Y, path);
-        const head = project(street, 0, PARK_WALKWAY_Y + 0.5, path);
-        const heightInScenery = project(scenery, 0, PARK_WALKWAY_Y + 0.5, path).y
-          - project(scenery, 0, PARK_WALKWAY_Y, path).y;
-        assert.ok(head.y - feet.y > heightInScenery, 'the foreground pedestrian keeps its perspective');
-        assert.ok((1 - feet.y) * height / 2 < height - 44, 'the feet clear the taskbar');
+    }
+  }
+});
+
+test('walkers stay upright across the overview and retain their apparent height at different depths', () => {
+  const { frameCity } = load('metropolis/framing.ts');
+  const { gardenPathDepth, parkPathDepth, PARK_WALKWAY_Y } = load('metropolis/parkRoutes.ts');
+  const scenery = new THREE.Group();
+  const street = new THREE.Group();
+  const vehicleBodies = new THREE.Group();
+  street.add(vehicleBodies);
+  for (const [width, height] of [[1440, 900], [844, 390], [390, 844], [390, 710]]) {
+    const aspect = width / height;
+    const camera = new THREE.PerspectiveCamera(60, aspect);
+    const projectionX = camera.projectionMatrix.elements[0];
+    const path = width < height ? gardenPathDepth : parkPathDepth;
+    for (const zoom of [1, 1.5, 2.5, 1]) {
+      frameCity({ scenery, street, vehicleBodies }, { aspect, height, taskbarHeight: 44, projectionX, zoom, focus: 'park' });
+      const original = perspectiveView(street);
+      for (const x of [-9, 0, 5]) {
+        for (const z of [0, path(x)]) {
+          const project = (group, y) => group.localToWorld(new THREE.Vector3(x, y, z)).project(camera);
+          const feet = project(street, PARK_WALKWAY_Y);
+          const head = project(street, PARK_WALKWAY_Y + 0.5);
+          const oldFeet = project(original, PARK_WALKWAY_Y);
+          const oldHead = project(original, PARK_WALKWAY_Y + 0.5);
+          assert.ok(project(street, 0).distanceTo(project(scenery, 0)) < 1e-10);
+          if (zoom === 1) {
+            assert.ok(Math.abs(head.x - feet.x) < 1e-10, 'verticals through the feet align with the skyline');
+            const heightRatio = (head.y - feet.y) / (oldHead.y - oldFeet.y);
+            assert.ok(Math.abs(heightRatio - 1) < 0.03, 'straightening preserves the walker’s proportions');
+            assert.ok((1 - feet.y) * height / 2 < height - 44, 'the feet clear the taskbar');
+          } else if (zoom === 2.5) {
+            assert.ok(head.distanceTo(oldHead) < 1e-10 && feet.distanceTo(oldFeet) < 1e-10);
+          } else {
+            assert.ok(Math.abs(head.x - feet.x) < Math.abs(oldHead.x - oldFeet.x));
+          }
+        }
       }
     }
   }
@@ -443,6 +482,7 @@ test('the overview straightens vehicle bodies on both sides of the street', () =
 
   for (const zoom of [1, 1.5, 2.5, 1]) {
     frameCity({ scenery, street, vehicleBodies }, { ...view, zoom });
+    const original = perspectiveView(street);
     for (const x of [-20, 7]) {
       for (const { direction, lower, upper } of samples) {
         const pose = boulevardVehiclePose(x, direction);
@@ -450,11 +490,11 @@ test('the overview straightens vehicle bodies on both sides of the street', () =
         const top = project(vehicleBodies, pose, pose.height + upper);
         const roadContact = project(scenery, pose, pose.height);
         assert.ok(project(vehicleBodies, pose, pose.height).distanceTo(roadContact) < 1e-10);
-        const naturalBottom = project(street, pose, pose.height + lower);
-        const naturalTop = project(street, pose, pose.height + upper);
+        const naturalBottom = project(original, pose, pose.height + lower);
+        const naturalTop = project(original, pose, pose.height + upper);
         if (zoom === 1) {
           assert.ok(Math.abs(top.x - bottom.x) < 1e-10, 'the body edge is vertical on screen');
-          assert.ok(Math.abs(naturalTop.x - naturalBottom.x) > 1e-4, 'street actors retain their perspective');
+          assert.ok(Math.abs(naturalTop.x - naturalBottom.x) > 1e-4, 'the original camera tilts the body');
         } else if (zoom === 1.5) {
           const correctedShift = Math.abs(top.x - bottom.x);
           assert.ok(correctedShift > 1e-8 && correctedShift < Math.abs(naturalTop.x - naturalBottom.x));

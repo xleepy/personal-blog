@@ -43,6 +43,55 @@ test('a sole on the ground stays in place as the walker advances', () => {
   assert.ok(longestStep < uprightHeight * 2 / 3, 'a walker keeps a compact stride at full pace');
 });
 
+test('knees bend through the swing without shortening the legs or snapping straight', () => {
+  for (const index of [0, 2, 3]) {
+    const lengths = [];
+    let previousKnee;
+    for (let frame = 0; frame <= 120; frame++) {
+      const { parts } = draw({ index, phase: frame * Math.PI / 60, stride: 1 });
+      const [thigh, shin] = parts.filter(({ size }) => size[0] === 0.048 || size[0] === 0.04);
+      lengths.push(thigh.size[1], shin.size[1]);
+      // Follow the painted end of the thigh as it rotates about the hip.
+      const knee = [
+        thigh.position[0] - Math.sin(thigh.lean) * thigh.size[1] / 2,
+        thigh.position[1] + Math.cos(thigh.lean) * thigh.size[1] / 2,
+      ];
+      if (previousKnee) {
+        assert.ok(Math.hypot(knee[0] - previousKnee[0], knee[1] - previousKnee[1]) < 0.012);
+      }
+      previousKnee = knee;
+    }
+    assert.ok(Math.min(...lengths) > 0.86 * Math.max(...lengths), 'the thigh and shin keep their length');
+  }
+});
+
+test('shoes roll through the air and land flat without clipping the path', () => {
+  const pitches = [];
+  for (let frame = 0; frame <= 120; frame++) {
+    const { parts } = draw({ phase: frame * Math.PI / 60, stride: 1 });
+    const [shoe, sole] = parts.filter(({ paint }) => paint === '#303945' || paint === '#e4d8ba');
+    assert.equal(shoe.lean, sole.lean);
+    const { size, position, lean } = sole;
+    const bottom = position[1] - (Math.abs(Math.sin(lean)) * size[0] + Math.cos(lean) * size[1]) / 2;
+    assert.ok(bottom >= 0);
+    if (frame >= 60) {
+      assert.ok(lean === 0, 'the planted sole stays flat');
+    }
+    pitches.push(lean);
+  }
+  assert.ok(pitches[15] < 0 && pitches[45] > 0, 'toe down after lift-off, heel first on approach');
+});
+
+test('standing still and sitting are independent of the last step', () => {
+  for (const sit of [0, 1]) {
+    const rest = draw({ sit }).parts;
+    for (const [index, part] of draw({ sit, phase: 4.5 }).parts.entries()) {
+      assert.deepEqual(part.position, rest[index].position);
+      assert.ok(part.lean === rest[index].lean);
+    }
+  }
+});
+
 test('seasonal layers preserve the auburn walker, tote and signature scarf / umbrella colour', () => {
   const summer = draw({}).parts;
   const winter = draw({ outfit: 'coat' }).parts;
