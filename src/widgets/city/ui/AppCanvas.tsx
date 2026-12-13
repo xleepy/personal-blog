@@ -6,6 +6,7 @@ import { useThree } from '@react-three/fiber';
 import { useWeather } from '@/entities/weather';
 import { Lightning, Rain, SceneBackground, Sky, Snow } from './canvas';
 import { getAtmosphere } from './canvas/atmosphere';
+import { createCitySunlight } from './canvas/citySunlight';
 import {
   cycleInstant,
   DEFAULT_DEBUG_SETTINGS,
@@ -17,6 +18,7 @@ import {
 } from './canvas/debug';
 import type { StreetReading } from './canvas/metropolis/StreetActivity';
 import { Metropolis } from './canvas/Metropolis';
+import { getSkyPixelBudget } from './canvas/skyPass';
 import { getCityTime, getSolarVisuals } from './canvas/solar';
 import { blendColor } from './canvas/utils';
 import { WeatherCanvas } from './canvas/WeatherCanvas';
@@ -87,6 +89,8 @@ export const AppCanvas = () => {
   const lastReading = useRef<StreetReading | null>(null);
   const observer = useRef<((reading: StreetReading) => void) | null>(null);
   const cityTiltRef = useRef(0);
+  const [sunlight] = useState(createCitySunlight);
+  useEffect(() => () => sunlight.dispose(), [sunlight]);
 
   const displayStreet = useCallback((report: typeof observer.current) => {
     observer.current = report;
@@ -143,6 +147,7 @@ export const AppCanvas = () => {
   const surfaceSource = `${forecastSite}/${debug.weatherReset}`;
 
   const { period, timeVisuals } = sky;
+  const skyPixelBudget = getSkyPixelBudget(weather?.condition, visuals, sky.elevation);
   const fallbackTop = blendColor(timeVisuals.zenithColor, timeVisuals.cloudTint, visuals.skyMute);
   const fallbackHorizon = blendColor(timeVisuals.horizonColor, timeVisuals.cloudTint, visuals.skyMute);
   const motionPreferenceKnown = reducedMotion !== null;
@@ -264,6 +269,7 @@ export const AppCanvas = () => {
             {profiler && performanceInputs && (
               <WeatherPerformanceProbe
                 profiler={profiler}
+                skyPixelBudget={skyPixelBudget}
                 sceneInputs={performanceInputs}
                 readSceneState={readPerformanceSceneState}
               />
@@ -271,6 +277,8 @@ export const AppCanvas = () => {
             <SkyFrameBudget reducedMotion={reducedMotion} />
             <SceneBackground timeVisuals={timeVisuals} visuals={visuals} />
             <Sky
+              sunlight={sunlight}
+              skyPixelBudget={skyPixelBudget}
               windSpeed={weather?.windSpeed}
               windDirection={weather?.windDirection}
               visuals={visuals}
@@ -279,6 +287,7 @@ export const AppCanvas = () => {
               cityTiltRef={cityTiltRef}
             />
             <Metropolis
+              sunlight={sunlight}
               sky={sky}
               visuals={visuals}
               weather={weather}

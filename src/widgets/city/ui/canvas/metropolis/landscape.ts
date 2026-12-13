@@ -1,7 +1,10 @@
 import { Color } from 'three';
+import type { Season } from './appearance';
+import { seed } from './buildings';
+import type { CityLights } from './cityLights';
 import type { MeshBuilder, Point } from './meshBuilder';
 import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
-import { buildFlowerBed, buildTree } from './planting';
+import { buildFlowerBed, buildTree, isEvergreen } from './planting';
 import { isNearSideStreet } from './sideStreet';
 import { streetDepth } from './street';
 import { buildBench, buildLitterBin } from './streetFurniture';
@@ -28,26 +31,34 @@ function ridge(body: MeshBuilder, outline: readonly Point[], foothill: string, s
   }
 }
 
-export function buildHills(body: MeshBuilder) {
+const LANDSCAPE = {
+  spring: { lawn: '#8eb862', edge: '#a5c96d', foothill: '#74958c', summit: '#63838a' },
+  summer: { lawn: '#669450', edge: '#83ae58', foothill: '#66887f', summit: '#557c81' },
+  autumn: { lawn: '#999658', edge: '#b3ad68', foothill: '#928479', summit: '#7b8282' },
+  winter: { lawn: '#9eae89', edge: '#b4bd91', foothill: '#849baa', summit: '#708999' },
+};
+
+export function buildHills(body: MeshBuilder, season: Season) {
+  const { foothill, summit } = LANDSCAPE[season];
   ridge(body, FAR_RIDGE, '#79919f', '#8399aa');
-  ridge(body, NEAR_RIDGE, '#6d8392', '#617b89');
+  ridge(body, NEAR_RIDGE, foothill, summit);
 }
 
 const PARK_Y = 0.012;
 const PATH_Y = PARK_WALKWAY_Y;
-const LAWN = new Color('#759455');
-const PARK_EDGE = new Color('#8da864');
-const PAVING = new Color('#baa996');
+const PAVING = new Color('#c7b397');
 const PLAZA = new Color('#cdbba4');
-const LAWN_SHADE = new Color('#597447');
 const SEAT_SHADE = new Color('#887a6b');
 const JOINT = new Color('#a69582');
 const METAL = new Color('#42545a');
-const TIMBER = new Color('#ba8151');
-const BULB = new Color('#ffd094');
+const TIMBER = new Color('#c68750');
+const BULB = new Color('#ffcb80');
 const SNOW_LAWN = new Color('#c6d6e0');
 const SNOW_EDGE = new Color('#dce7ed');
 const SNOW_SHADE = new Color('#9eafb9');
+const LAWN_END = 87;
+const lawnStart = (x: number) => streetDepth(x) + 1.87;
+const FALLEN_LEAVES = ['#d68737', '#bc5930', '#efb447', '#a6532a'].map((hue) => new Color(hue));
 
 function parkStrip(
   body: MeshBuilder,
@@ -64,20 +75,28 @@ function parkStrip(
   }
 }
 
-function groundOval(body: MeshBuilder, x: number, y: number, z: number, radiusX: number, radiusZ: number, color: Color) {
+function groundOval(body: MeshBuilder, x: number, y: number, z: number, radiusX: number, radiusZ: number, color: Color, edge = color) {
   const sides = 12;
   const point = (index: number): Point => {
     const angle = index * 2 * Math.PI / sides;
     return [x + Math.cos(angle) * radiusX, y, z + Math.sin(angle) * radiusZ];
   };
   for (let index = 0; index < sides; index++) {
-    body.triangle([x, y, z], point(index + 1), point(index), color);
+    body.triangle([x, y, z], point(index + 1), point(index), color, edge, edge);
   }
 }
 
-function shadeLawn(body: MeshBuilder, snow: MeshBuilder, x: number, z: number, radiusX: number, radiusZ: number) {
-  groundOval(body, x, PARK_Y + 0.004, z, radiusX, radiusZ, LAWN_SHADE);
-  groundOval(snow, x, PARK_Y + 0.014, z, radiusX, radiusZ, SNOW_SHADE);
+function scatterLeaves(body: MeshBuilder, x: number, z: number, index: number) {
+  // Keep the leaves beneath the snow surface, even where the lawn is shaded.
+  const y = PARK_Y + 0.006;
+  for (let i = 0; i < 12; i++) {
+    const key = index * 64 + i * 4;
+    const px = x + (seed(key) - 0.5) * 1.35;
+    const pz = z + (seed(key + 1) - 0.5) * 0.64;
+    const width = 0.023 + seed(key + 2) * 0.072;
+    const color = FALLEN_LEAVES[i % FALLEN_LEAVES.length];
+    body.triangle([px - width, y, pz], [px, y, pz + width], [px + width, y, pz - 0.04], color);
+  }
 }
 
 function buildPath(body: MeshBuilder, depth: (x: number) => number, halfWidth: number) {
@@ -94,31 +113,39 @@ function buildSeating(body: MeshBuilder, snow: MeshBuilder, x: number, z: number
   // Extend the paving under the seat and its two approach aisles.
   body.quad([x - 0.75, PATH_Y, z + 0.54], [x + 0.75, PATH_Y, z + 0.54],
     [x + 0.75, PATH_Y - 0.001, z - 0.46], [x - 0.75, PATH_Y - 0.001, z - 0.46], PAVING);
-  groundOval(body, x - 0.04, PATH_Y + 0.002, z + 0.03, 0.43, 0.16, SEAT_SHADE);
+  groundOval(body, x - 0.04, PATH_Y + 0.002, z + 0.03, 0.43, 0.16, SEAT_SHADE, PAVING);
   buildBench(body, { position: [x, PARK_Y, z], backDirection: -1, seat: TIMBER, supports: METAL, snow });
 }
 
-function plantBeds(body: MeshBuilder, snow: MeshBuilder) {
-  const beds = [
-    ...[-12.4, -9.7, -7.5, -1.1, 1.75, 5.45, 8.1, 11.2].map((x) => [x, parkPathDepth(x) - 0.94]),
-    [-11, 13.4], [-9.45, 14.3], [-7.7, 14.65], [-3.6, 15.3], [-1.45, 14.4],
-    [-0.62, 14.75], [1.7, 15.2], [2.45, 14.95], [5.5, 15.1], [7.2, 15.95], [9.3, 14.9],
-  ];
-  for (const [index, [x, z]] of beds.entries()) {
-    shadeLawn(body, snow, x, z, 0.71, 0.26);
-    buildFlowerBed(body, snow, [x, PARK_Y, z], index);
-  }
-}
+const FLOWER_BEDS = [
+  ...[-12.4, -9.7, -7.5, -1.1, 1.75, 5.45, 8.1, 11.2].map((x) => [x, parkPathDepth(x) - 0.94]),
+  [-11, 13.4], [-9.45, 14.3], [-7.7, 14.65], [-3.6, 15.3], [-1.45, 14.4],
+  [-0.62, 14.75], [1.7, 15.2], [2.45, 14.95], [5.5, 15.1], [7.2, 15.95], [9.3, 14.9],
+];
 
-function buildPathLight(body: MeshBuilder, lights: MeshBuilder, x: number, z: number) {
+function buildPathLight(body: MeshBuilder, lights: CityLights, x: number, z: number) {
   body.box(x, PARK_Y, z, 0.038, 0.56, 0.038, METAL);
   body.box(x, 0.56, z, 0.13, 0.032, 0.13, METAL);
-  lights.box(x, 0.533, z, 0.079, 0.026, 0.079, BULB);
+  lights.lamp('park', [x, 0.516, z], [0.092, 0.044, 0.092], BULB);
 }
 
-export function buildPark(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
-  parkStrip(body, () => 87, (x) => streetDepth(x) + 1.87, PARK_Y, LAWN, PARK_EDGE);
-  parkStrip(snow, () => 87, (x) => streetDepth(x) + 1.87, PARK_Y + 0.009, SNOW_LAWN, SNOW_EDGE);
+export function buildPark(body: MeshBuilder, lights: CityLights, snow: MeshBuilder, season: Season) {
+  const lawn = new Color(LANDSCAPE[season].lawn);
+  const edge = new Color(LANDSCAPE[season].edge);
+  parkStrip(body, () => LAWN_END, lawnStart, PARK_Y, lawn, edge);
+  parkStrip(snow, () => LAWN_END, lawnStart, PARK_Y + 0.009, SNOW_LAWN, SNOW_EDGE);
+
+  // Match each contact shadow to the underlying grass or snow gradient.
+  function shadeLawn(x: number, z: number, radiusX: number, radiusZ: number) {
+    const start = lawnStart(x);
+    const amount = (z - start) / (LAWN_END - start);
+    const grass = edge.clone().lerp(lawn, amount);
+    const shade = grass.clone().multiplyScalar(0.52);
+    const snowColor = SNOW_EDGE.clone().lerp(SNOW_LAWN, amount);
+    groundOval(body, x, PARK_Y + 0.004, z, radiusX, radiusZ, shade, grass);
+    groundOval(snow, x, PARK_Y + 0.014, z, radiusX, radiusZ, SNOW_SHADE, snowColor);
+  }
+
   buildPath(body, parkPathDepth, 0.51);
   buildPath(body, gardenPathDepth, 0.58);
   for (let far = parkEntranceDepth; far < 46; far += 0.45) {
@@ -145,16 +172,29 @@ export function buildPark(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuil
   ];
   trees.forEach(([x, z, height], index) => {
     if (!isNearSideStreet(x, z, height * 0.56)) {
-      shadeLawn(body, snow, x, z, height * 0.51, height * 0.29);
-      buildTree(body, snow, [x, PARK_Y, z], height * 1.24, index);
+      shadeLawn(x, z, height * 0.34, height * 0.21);
+      buildTree(body, snow, [x, PARK_Y, z], height * 1.24, index, season);
+      if (season === 'autumn' && !isEvergreen(index)) {
+        scatterLeaves(body, x, z, index);
+      }
     }
   });
 
-  plantBeds(body, snow);
+  if (season === 'autumn') {
+    for (let z = parkEntranceDepth + 1; z < 44; z += 1.4) {
+      const side = seed(z) > 0.5 ? 1 : -1;
+      scatterLeaves(body, entrancePathX(z) + side * 0.83, z, z);
+    }
+  }
+  for (const [index, [x, z]] of FLOWER_BEDS.entries()) {
+    shadeLawn(x, z, 0.82, 0.31);
+    buildFlowerBed(body, snow, [x, PARK_Y, z], index, season);
+  }
   for (const x of PARK_BENCHES) {
     // Leave both aisles beside the seats clear for arriving residents.
-    shadeLawn(body, snow, x + 0.94, benchDepth(x), 0.13, 0.10);
+    shadeLawn(x + 0.94, benchDepth(x), 0.15, 0.12);
     buildLitterBin(body, [x + 0.95, PARK_Y, benchDepth(x)], TIMBER, METAL);
+    buildPathLight(body, lights, x - 1.06, benchDepth(x) + 0.38);
   }
   for (const x of [-21, -14.9, ...PARK_BENCHES, 12.3]) {
     const z = benchDepth(x);
@@ -170,6 +210,9 @@ export function buildPark(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuil
   }
   for (const x of [-6.1, 2.9]) {
     buildSeating(body, snow, x, gardenPathDepth(x) + 0.87);
+  }
+  for (const z of [15.9, 21.3, 26.8, 37, 42]) {
+    buildPathLight(body, lights, entrancePathX(z) - 0.78, z);
   }
   for (const x of [-11.4, -5.3, 3.7, 10.6]) {
     buildPathLight(body, lights, x, gardenPathDepth(x) - 0.78);
