@@ -437,9 +437,10 @@ test('side-street walkers stay on the rendered pavement at turns and stops', (t)
   const { SIDE_STREET_WALKS, sideStreetWalkerPose } = load('metropolis/sideStreetWalkers.ts');
   const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const { CityLights } = load('metropolis/cityLights.ts');
   const { WALK_RAMP } = load('metropolis/street.ts');
   const body = new MeshBuilder();
-  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const asphalt = buildRoadNetwork(body, new CityLights(), new MeshBuilder());
   const geometry = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {

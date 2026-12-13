@@ -1,12 +1,14 @@
 import { Color } from 'three';
+import type { Season } from './appearance';
 import { COURTYARD_BLOCKS, STREET_BLOCKS, TOWERS, storefrontSite } from './buildings';
+import type { CityLights } from './cityLights';
 import type { MeshBuilder } from './meshBuilder';
-import { buildTree, foliage } from './planting';
+import { buildTree, foliage, planterColor } from './planting';
 import { SIDEWALK_Y, streetDepth } from './street';
 import { buildCafeFurniture, cafeFurniture } from './streetFurniture';
 import type { WindowLayer } from './windows';
 
-type Layers = { body: MeshBuilder; snow: MeshBuilder; lights: MeshBuilder; windows: WindowLayer };
+type Layers = { body: MeshBuilder; snow: MeshBuilder; lights: CityLights; windows: WindowLayer; season: Season };
 type ShopSite = ReturnType<typeof storefrontSite>;
 type Site = {
   x: number; z: number; width: number; depth: number; front: number; floors: number; style: keyof typeof WALL;
@@ -19,20 +21,19 @@ const GLASS = [new Color('#557582'), new Color('#7795a1'), new Color('#476173')]
 const SHADE = new Color('#847e79');
 const CURTAIN = [new Color('#e2bc88'), new Color('#becac2'), new Color('#b28777')];
 const RAIL = new Color('#64828a');
-const GLOW = new Color('#ffcd83');
+const GLOW = new Color('#ffb26b');
 const SNOW = new Color('#e1eaf0');
-const LEAVES = [new Color('#658347'), new Color('#91ac53'), new Color('#436953')];
 const WALL = { terrace: IVORY, clay: new Color('#c76a50'), timber: new Color('#93a181'), glass: FRAME };
 const DISTANCE = new Color('#8497aa');
 const SHOP_HEIGHT = 0.8;
 const STOREY = 0.71;
 
-function planter({ body, snow }: Layers, x: number, y: number, z: number, width: number) {
+function planter({ body, snow, season }: Layers, x: number, y: number, z: number, width: number) {
   body.box(x, y, z, width, 0.08, 0.12, FRAME);
   for (const [i, height] of [0.12, 0.19, 0.09].entries()) {
     const center = x + (i - 1) * width * 0.29;
     foliage(body, snow, [center, y + 0.07 + height * 0.35, z],
-      [width * 0.25, height * 0.76, 0.095], LEAVES[i], x + i);
+      [width * 0.25, height * 0.76, 0.095], planterColor(season, i), x + i);
   }
 }
 
@@ -137,7 +138,7 @@ function roof(layers: Layers, site: Site, roofFront: number, top: number, slab: 
   body.box(x, top, roofZ, width + 0.06, 0.08, roofDepth + 0.06, slab);
   snow.box(x, top + 0.08, roofZ, width + 0.05, 0.04, roofDepth + 0.05, SNOW);
   planter(layers, x + width * 0.22, top + 0.08, roofFront - 0.18, width * 0.38);
-  buildTree(body, snow, [x + width * 0.28, top + 0.08, roofZ], 0.62, site.floors);
+  buildTree(body, snow, [x + width * 0.28, top + 0.08, roofZ], 0.62, site.floors, layers.season);
   if (style === 'glass' || style === 'terrace') {
     for (const offset of [-0.35, 0.35]) {
       body.box(x - 0.4 + offset, top + 0.08, roofZ, 0.045, 0.39, 0.045, FRAME);
@@ -157,7 +158,7 @@ function storefront(layers: Layers, site: ShopSite) {
   for (const side of [-1, 1]) {
     body.box(door + side * 0.125, SIDEWALK_Y, front, 0.23, 0.58, 0.022, GLASS[0]);
   }
-  lights.box(door, 0.66, front + 0.025, 0.49, 0.025, 0.04, GLOW);
+  lights.lamp('shop', [door, 0.66, front + 0.025], [0.49, 0.025, 0.04], GLOW);
   const pane = span / 3;
   for (let i = 0; i < 3; i++) {
     const px = center + (i - 1) * pane;
@@ -166,7 +167,7 @@ function storefront(layers: Layers, site: ShopSite) {
     lights.quad([px - pane * 0.4, 0.23, front + 0.021], [px + pane * 0.4, 0.23, front + 0.021],
       [px + pane * 0.4, 0.54, front + 0.021], [px - pane * 0.4, 0.54, front + 0.021], new Color('#b76b36'), GLOW);
     body.box(px, 0.20, front + 0.034, pane - 0.07, 0.065, 0.018, FRAME);
-    body.box(px - 0.06, 0.265, front + 0.035, 0.085, 0.10, 0.02, LEAVES[i]);
+    body.box(px - 0.06, 0.265, front + 0.035, 0.085, 0.10, 0.02, planterColor(layers.season, i));
     body.box(px, 0.56, front + 0.025, 0.11, 0.045, 0.05, IVORY);
   }
   if (shop === 'lobby') {
@@ -200,7 +201,7 @@ function buildCourtyards(layers: Layers) {
     const building = TOWERS.length + STREET_BLOCKS.length + index;
     layers.body.box(x, 0, z, width, SHOP_HEIGHT, depth, FRAME);
     layers.body.box(x, 0.04, front, width * 0.68, 0.63, 0.025, GLASS[0]);
-    layers.lights.box(x, 0.68, front + 0.02, 0.62, 0.025, 0.03, GLOW);
+    layers.lights.lamp('shop', [x, 0.68, front + 0.02], [0.62, 0.025, 0.03], GLOW);
     planter(layers, x - width * 0.29, 0, front + 0.14, 0.56);
     apartments(layers, { ...block, depth, front }, building, 'courtyard');
   }
@@ -218,9 +219,9 @@ export function buildStreetBlocks(layers: Layers) {
       const z = site.front - 0.16;
       const height = 1.44 + (block % 3) * 0.24;
       layers.body.box(gap, SIDEWALK_Y, z, 0.67, 0.085, 0.55, SHADE);
-      layers.body.box(gap, SIDEWALK_Y + 0.085, z, 0.58, 0.012, 0.46, LEAVES[2]);
+      layers.body.box(gap, SIDEWALK_Y + 0.085, z, 0.58, 0.012, 0.46, planterColor(layers.season, 2));
       layers.snow.box(gap, SIDEWALK_Y + 0.097, z, 0.65, 0.035, 0.53, SNOW);
-      buildTree(layers.body, layers.snow, [gap, SIDEWALK_Y + 0.097, z], height, block);
+      buildTree(layers.body, layers.snow, [gap, SIDEWALK_Y + 0.097, z], height, block, layers.season);
     }
   }
 }

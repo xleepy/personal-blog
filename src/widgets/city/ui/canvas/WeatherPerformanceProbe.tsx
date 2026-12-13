@@ -11,12 +11,14 @@ import type {
 
 type Props = {
   profiler: WeatherPerformance;
+  skyPixelBudget: number;
   sceneInputs: WeatherPerformanceSceneInputs;
   readSceneState: () => WeatherPerformanceSceneState;
 };
 
 type MeasuredFrame = {
   restoreCounters: () => void;
+  skyPixelBudget: number;
   renderSerial: number;
   root: RootState;
   sceneInputs: WeatherPerformanceSceneInputs;
@@ -45,7 +47,7 @@ function getSceneReader(frame: MeasuredFrame) {
   return {
     key: JSON.stringify([frame.inputsKey, width, height, dpr, drawingBuffer.width, drawingBuffer.height]),
     read: (): WeatherPerformanceScene => {
-      const scale = getSkyTargetScale(width, height);
+      const scale = getSkyTargetScale(width, height, frame.skyPixelBudget);
       return {
         inputs: frame.sceneInputs,
         state: frame.readSceneState(),
@@ -66,10 +68,10 @@ function getSceneReader(frame: MeasuredFrame) {
   };
 }
 
-export function WeatherPerformanceProbe({ profiler, sceneInputs, readSceneState }: Props) {
+export function WeatherPerformanceProbe({ profiler, skyPixelBudget, sceneInputs, readSceneState }: Props) {
   const renderer = useThree((state) => state.gl);
   const measuredFrame = useRef<MeasuredFrame | null>(null);
-  const inputsKey = useMemo(() => JSON.stringify(sceneInputs), [sceneInputs]);
+  const inputsKey = useMemo(() => JSON.stringify([sceneInputs, skyPixelBudget]), [sceneInputs, skyPixelBudget]);
 
   const restoreCounters = useCallback(() => {
     const frame = measuredFrame.current;
@@ -131,9 +133,10 @@ export function WeatherPerformanceProbe({ profiler, sceneInputs, readSceneState 
       return;
     }
 
-    // Count the offscreen sky and main scene together across both renderer calls.
+    // Include the optional sky and shadow passes in the main frame's totals.
     measuredFrame.current = {
       restoreCounters: startFrameCounters(info),
+      skyPixelBudget,
       renderSerial,
       root,
       sceneInputs,

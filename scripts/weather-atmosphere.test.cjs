@@ -7,7 +7,7 @@ const { loadCanvas: load } = require('./load-source.cjs');
 
 const { getSolarPosition, getSolarVisuals } = load('solar');
 const { getAtmosphere } = load('atmosphere');
-const { getStarFrame } = load('celestial');
+const { getSkyView, getStarFrame, NIGHT_PITCH } = load('celestial');
 const { getDebugTime, getTimePresets, DEFAULT_DEBUG_SETTINGS } = load('debug');
 const prague = [50.0755, 14.4378];
 const at = (date, coords = prague) => getSolarPosition(new Date(date), ...coords);
@@ -24,14 +24,28 @@ test('the Sun stays in frame at both horizons and high noon in portrait and land
   ];
   for (const aspect of [16 / 9, 390 / 844]) {
     const camera = new PerspectiveCamera(60, aspect);
-    const projected = scenes.map(({ view, direction }) => {
+    const projected = scenes.map(({ direction, latitude }) => {
+      const view = getSkyView(direction, latitude, camera.projectionMatrix.elements[0]);
       camera.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
       camera.updateMatrixWorld();
       const sun = new Vector3(...direction).multiplyScalar(500).project(camera);
       assert.ok(Math.abs(sun.x) < 0.9 && Math.abs(sun.y) < 0.9 && Math.abs(sun.z) < 1, sun.toArray());
       return sun;
     });
-    assert.ok(projected[0].x < 0 && projected[1].x > 0);
+    assert.ok(projected[0].x < -0.6 && projected[1].x > 0.6);
+    assert.ok(projected[2].y > 0.4, 'summer noon should rise well above the centre of the frame');
+  }
+});
+
+test('the night sky keeps its equator-facing view across screen sizes', () => {
+  for (const latitude of [50, -34]) {
+    const { direction } = at('2026-03-20T00:00:00Z', [latitude, 0]);
+    for (const aspect of [16 / 9, 390 / 844]) {
+      const camera = new PerspectiveCamera(60, aspect);
+      const view = getSkyView(direction, latitude, camera.projectionMatrix.elements[0]);
+      assert.equal(view.yaw, latitude < 0 ? Math.PI : 0);
+      assert.equal(view.pitch, NIGHT_PITCH);
+    }
   }
 });
 

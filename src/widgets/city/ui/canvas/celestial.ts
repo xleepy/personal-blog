@@ -21,7 +21,7 @@ export function getStarFrame(now: Date, latitude: number, longitude: number) {
 
 export type SkyView = { yaw: number; pitch: number };
 
-export function getSkyView(sun: [number, number, number], latitude: number): SkyView {
+export function getSkyView(sun: [number, number, number], latitude: number, projectionX: number): SkyView {
   const [west, up, north] = sun;
   const horizontalLength = Math.hypot(west, north);
   const elevation = Math.atan2(up, horizontalLength);
@@ -30,13 +30,13 @@ export function getSkyView(sun: [number, number, number], latitude: number): Sky
   const hasSolarHeading = horizontalLength > 1e-6;
   const sunYaw = hasSolarHeading ? Math.atan2(-west, -north) : nightYaw;
 
-  // Preserve the east-to-west composition even in a narrow portrait frame.
-  const headingOffset = west * 8 * RAD;
+  // Aim for 65% of the horizontal half-frame on narrow screens.
+  const headingOffset = west * Math.min(35 * RAD, Math.atan(0.65 / projectionX));
   const turn = sunYaw + headingOffset - nightYaw;
   const twilight = Math.max(0, Math.min(1, (elevation / RAD + 12) / 10));
   return {
     yaw: nightYaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * twilight * twilight * (3 - 2 * twilight),
     // Frame the low Sun above the taskbar, and leave room for the zenith in summer.
-    pitch: Math.max(NIGHT_PITCH, Math.min(72 * RAD, elevation * 0.9)),
+    pitch: Math.max(NIGHT_PITCH, elevation * 0.75),
   };
 }

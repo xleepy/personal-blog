@@ -1,4 +1,5 @@
 import { Color, Float32BufferAttribute, type BufferGeometry } from 'three';
+import type { CityLights } from './cityLights';
 import { MeshBuilder, type Point } from './meshBuilder';
 import {
   JUNCTION_LEFT, JUNCTION_RIGHT, JUNCTION_X, SIDE_STREET_HALF_WIDTH, SIDE_STREET_OUTER_EDGE,
@@ -19,7 +20,8 @@ const CURB = new Color('#cac1ae');
 const CURB_HEIGHT = SIDEWALK_Y - STREET_Y;
 
 const LAMP_POST = new Color('#4e616e');
-export const STREET_LAMP_LIGHT = new Color('#ffd292');
+export const STREET_LAMP_LIGHT = new Color('#ffdb9c');
+const SHELTER_LIGHT = new Color('#c5e1f1');
 
 const STOP_BLUE = new Color('#387388');
 const STOP_SIGN = new Color('#dbeaf2');
@@ -121,13 +123,13 @@ function boulevardStrip(body: MeshBuilder, from: number, to: number, pavement: P
   }
 }
 
-function buildStreetLamp(body: MeshBuilder, lights: MeshBuilder, x: number, z: number, ground = STREET_Y) {
+function buildStreetLamp(body: MeshBuilder, lights: CityLights, x: number, z: number, ground = STREET_Y) {
   body.box(x, ground, z, 0.045, 0.79, 0.045, LAMP_POST);
   body.box(x, ground + 0.77, z + 0.07, 0.10, 0.044, 0.18, LAMP_POST);
-  lights.box(x, ground + 0.765, z + 0.11, 0.078, 0.032, 0.12, STREET_LAMP_LIGHT);
+  lights.lamp('street', [x, ground + 0.73, z + 0.11], [0.09, 0.04, 0.13], STREET_LAMP_LIGHT);
 }
 
-function buildBoulevard(body: MeshBuilder, lights: MeshBuilder, road: MeshBuilder, reflections: RoadReflection[]) {
+function buildBoulevard(body: MeshBuilder, lights: CityLights, road: MeshBuilder, reflections: RoadReflection[]) {
   const asphalt = { near: STREET_HALF_WIDTH, far: -STREET_HALF_WIDTH, height: STREET_Y, color: ASPHALT };
   const walkways = [
     { near: SIDEWALK_OUTSIDE, far: STREET_HALF_WIDTH, height: SIDEWALK_Y, color: SIDEWALK },
@@ -222,7 +224,7 @@ function buildSideStreet(body: MeshBuilder, road: MeshBuilder, street: SideStree
   }
 }
 
-function buildShelter(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
+function buildShelter(body: MeshBuilder, lights: CityLights, snow: MeshBuilder) {
   // Keep the roof beside the queue so the camera can see boarding through the open frame.
   const x = queuePosition(QUEUE_CAPACITY - 1) - 0.89;
   const z = streetDepth(x) + 2.57;
@@ -237,7 +239,7 @@ function buildShelter(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder)
   }
   body.box(x, roof, z, 1.25, 0.043, 0.49, LAMP_POST);
   body.box(x, roof + 0.009, z + 0.246, 1.21, 0.024, 0.006, trim);
-  lights.box(x, roof - 0.016, z + 0.22, 0.97, 0.016, 0.024, STREET_LAMP_LIGHT);
+  lights.lamp('shelter', [x, roof - 0.03, z + 0.22], [0.97, 0.03, 0.024], SHELTER_LIGHT);
   snow.box(x, roof + 0.043, z, 1.24, 0.035, 0.48, new Color('#e1eaf0'));
 
   const timetableX = x - 0.48;
@@ -247,7 +249,7 @@ function buildShelter(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder)
   }
 }
 
-function buildBusStop(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
+function buildBusStop(body: MeshBuilder, lights: CityLights, snow: MeshBuilder) {
   const { x, signOffset } = BUS_STOP;
   const z = streetDepth(x) + signOffset;
   body.box(x, SIDEWALK_Y, z, 0.05, 0.93, 0.05, LAMP_POST);
@@ -280,7 +282,7 @@ function buildLoadingBay(body: MeshBuilder) {
   }
 }
 
-export function buildRoadNetwork(body: MeshBuilder, lights: MeshBuilder, snow: MeshBuilder) {
+export function buildRoadNetwork(body: MeshBuilder, lights: CityLights, snow: MeshBuilder) {
   const road = new MeshBuilder();
   const reflections: RoadReflection[] = [];
   buildBoulevard(body, lights, road, reflections);

@@ -15,9 +15,7 @@ test('home routes reach the facade and occupied rooms remain visible behind balc
   const snow = new THREE.Mesh(city.snow, material);
   t.after(() => {
     material.dispose();
-    for (const geometry of [city.body, city.lights, city.windows.geometry, city.snow]) {
-      geometry.dispose();
-    }
+    city.dispose();
   });
 
   const { position, color } = windows.geometry.attributes;
@@ -63,9 +61,7 @@ test('local visits keep to the pavement and the cafe chair supports the visitor 
   const walls = new THREE.Mesh(city.body, material);
   t.after(() => {
     material.dispose();
-    for (const geometry of [city.body, city.lights, city.windows.geometry, city.snow]) {
-      geometry.dispose();
-    }
+    city.dispose();
   });
 
   const furniture = cafeFurniture(storefrontSite(3));
@@ -126,9 +122,7 @@ test('the second row has independent evening lights and snow above its apartment
   const roofs = new THREE.Mesh(city.snow, material);
   t.after(() => {
     material.dispose();
-    for (const geometry of [city.body, city.lights, city.windows.geometry, city.snow]) {
-      geometry.dispose();
-    }
+    city.dispose();
   });
   const { position, color } = city.windows.geometry.attributes;
   const evening = { hour: 19, seconds: 5, darkness: 1, tint: new THREE.Color('#7188ac') };
@@ -162,9 +156,7 @@ test('the tallest stepped office has visible panoramic glazing and keeps its wor
   const windows = new THREE.Mesh(city.windows.geometry, material);
   t.after(() => {
     material.dispose();
-    for (const geometry of [city.body, city.lights, city.windows.geometry, city.snow]) {
-      geometry.dispose();
-    }
+    city.dispose();
   });
 
   const { position, color } = windows.geometry.attributes;

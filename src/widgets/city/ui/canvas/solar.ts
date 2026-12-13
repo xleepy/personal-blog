@@ -3,7 +3,7 @@ import { WEATHER_FALLBACK_LOCATION } from '@/entities/weather';
 import type { TimeOfDay, TimeVisuals } from './types';
 import { blendTimeVisuals } from './utils';
 import { getLunarVisuals } from './lunar';
-import { getSkyView, getStarFrame } from './celestial';
+import { getStarFrame } from './celestial';
 
 const RAD = Math.PI / 180;
 
@@ -170,6 +170,5 @@ export function getSolarVisuals(
     timeVisuals: { ...timeVisuals, sunPosition: solar.direction },
     moon: getLunarVisuals(now, latitude, longitude, solar.direction),
     stars: getStarFrame(now, latitude, longitude),
-    view: getSkyView(solar.direction, latitude),
   };
 }

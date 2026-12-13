@@ -1,6 +1,10 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MathUtils, SphereGeometry } from 'three';
+import {
+  BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MathUtils,
+  type MeshBasicMaterial, SphereGeometry,
+} from 'three';
+import { castSunShadow } from '../citySunlight';
 import { createContactShadowGeometry, sideStreetIncline, vehicleShadow, walkerShadow } from './contactShadows';
 import { gestureFor } from './gestures';
 import { createPartPainter, type Actor } from './actorPainter';
@@ -62,6 +66,7 @@ export type StreetObserver = (elapsed: number, reading: StreetReading) => void;
 export type StreetSurfaces = Pick<StreetSimulation, 'snowCover' | 'roadWetness' | 'puddleRain' | 'trafficSeconds'>;
 
 type StreetProps = {
+  receiveLight: MeshBasicMaterial['onBeforeCompile'];
   vehicleBodiesRef: RefObject<InstancedMesh | null>;
   seed?: number;
   steps: number;
@@ -312,36 +317,39 @@ export function StreetActivity(props: StreetProps) {
       outfit,
       reducedMotion,
     };
-  });
+  }, -0.1);
 
   return (
     <>
       <instancedMesh
         ref={actors}
         name="street-actors"
+        onUpdate={castSunShadow}
         args={[actorGeometry, undefined, MAX_ACTOR_PARTS]}
         count={0}
         frustumCulled={false}
       >
-        <meshBasicMaterial vertexColors toneMapped={false} />
+        <meshBasicMaterial vertexColors toneMapped={false} onBeforeCompile={props.receiveLight} />
       </instancedMesh>
       <instancedMesh
         ref={vehicleBodiesRef}
         name="street-vehicle-bodies"
+        onUpdate={castSunShadow}
         args={[actorGeometry, undefined, MAX_VEHICLE_PARTS]}
         count={0}
         frustumCulled={false}
       >
-        <meshBasicMaterial vertexColors toneMapped={false} />
+        <meshBasicMaterial vertexColors toneMapped={false} onBeforeCompile={props.receiveLight} />
       </instancedMesh>
       <instancedMesh
         ref={umbrellas}
         name="pedestrian-umbrellas"
+        onUpdate={castSunShadow}
         args={[umbrellaGeometry, undefined, MAX_PEDESTRIANS]}
         count={0}
         frustumCulled={false}
       >
-        <meshBasicMaterial vertexColors toneMapped={false} />
+        <meshBasicMaterial vertexColors toneMapped={false} onBeforeCompile={props.receiveLight} />
       </instancedMesh>
       <instancedMesh
         ref={shadows}

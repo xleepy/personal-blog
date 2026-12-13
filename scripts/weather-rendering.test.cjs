@@ -170,8 +170,9 @@ test('puddle impacts stop with the rain and existing ripples finish before the r
 test('lamp reflection anchors are over asphalt and stay constant within each triangle', (t) => {
   const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const { CityLights } = load('metropolis/cityLights.ts');
   const body = new MeshBuilder();
-  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const asphalt = buildRoadNetwork(body, new CityLights(), new MeshBuilder());
   const pavement = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {
@@ -203,8 +204,9 @@ test('lamp reflection anchors are over asphalt and stay constant within each tri
 test('puddles stay inside the asphalt and keep the same patch across triangles', (t) => {
   const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const { CityLights } = load('metropolis/cityLights.ts');
   const body = new MeshBuilder();
-  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const asphalt = buildRoadNetwork(body, new CityLights(), new MeshBuilder());
   const pavement = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {
@@ -267,11 +269,7 @@ test('apartment windows follow their resident and other rooms follow the solar h
   const { occupiedApartments } = load('metropolis/residents.ts');
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const city = createMetropolisGeometry();
-  t.after(() => {
-    for (const mesh of [city.body, city.asphalt, city.lights, city.snow, city.windows.geometry]) {
-      mesh.dispose();
-    }
-  });
+  t.after(city.dispose);
   const tint = new THREE.Color('#7188ac');
   const colors = city.windows.geometry.getAttribute('color');
   function lit(hour, seconds, occupied, darkness = 1) {
@@ -638,6 +636,7 @@ function createSkySimulation(t) {
   });
   let boundTarget = previousTarget;
   const gl = {
+    domElement: new EventTarget(),
     extensions: { has: () => true },
     getDrawingBufferSize: (size) => size.set(3024, 1506),
     getRenderTarget: () => boundTarget,
@@ -651,6 +650,7 @@ function createSkySimulation(t) {
       useRef: (value) => slot(() => ({ current: value })),
       useState: (initialize) => [slot(() => typeof initialize === 'function' ? initialize() : initialize)],
       useMemo: (initialize) => initialize(),
+      useLayoutEffect: (effect) => effect(),
       useEffect: (effect) => {
         if (!mounted) {
           cleanups.push(effect());
@@ -666,8 +666,13 @@ function createSkySimulation(t) {
     },
   });
   const { getAtmosphere } = load('atmosphere.ts');
+  const { getSkyPixelBudget } = load('skyPass.ts');
   const sky = load('solar.ts').getSolarVisuals(new Date('2026-03-20T11:00:00Z'));
-  const state = { size: { width: 1512, height: 753 }, camera: new THREE.PerspectiveCamera() };
+  const state = { size: { width: 1512, height: 753 }, camera: new THREE.PerspectiveCamera(60, 1512 / 753) };
+  const sunlight = load('citySunlight.ts').createCitySunlight();
+  t.after(() => sunlight.dispose());
+  const receiver = { ...THREE.ShaderLib.basic, uniforms: {} };
+  sunlight.receive(receiver, gl);
   const mountMaterials = (node) => {
     if (!node || typeof node !== 'object') {
       return;
@@ -685,8 +690,10 @@ function createSkySimulation(t) {
   };
   const render = (condition, options = {}) => {
     cursor = 0;
-    const visuals = getAtmosphere({ condition, cloudCover: condition === 'fog' ? 100 : 0 });
-    const tree = SkyDome({ sky, visuals, cityTiltRef, reducedMotion: false, ...options });
+    const cloudCover = condition === 'clear' ? 0 : undefined;
+    const visuals = options.visuals ?? getAtmosphere({ condition, cloudCover });
+    const skyPixelBudget = getSkyPixelBudget(condition, visuals, (options.sky ?? sky).elevation);
+    const tree = SkyDome({ sky, sunlight, visuals, skyPixelBudget, cityTiltRef, reducedMotion: false, ...options });
     if (!mounted) {
       mountMaterials(tree);
     }
@@ -704,11 +711,96 @@ function createSkySimulation(t) {
       drawFrame(state, delta);
     }
   }
-  return { render, materials, state, draws, previousTarget, gl, step };
+  return { render, materials, state, draws, previousTarget, gl, step, sunlight, shadows: receiver.uniforms };
 }
 
+test('the Sun crosses the screen and stays visible on the first frame after rotation', (t) => {
+  const { getSolarVisuals } = load('solar.ts');
+  const { render, state, step, shadows } = createSkySimulation(t);
+  const { camera } = state;
+  for (const hour of [7, 11, 15]) {
+    const sky = getSolarVisuals(new Date(Date.UTC(2026, 2, 20, hour)), 50.0755, 14.4378);
+    render('clear', { sky });
+    for (const [width, height] of [[1440, 900], [390, 844], [844, 390]]) {
+      state.size = { width, height };
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      step(0);
+      camera.updateMatrixWorld();
+      const sun = new THREE.Vector3(...sky.direction).multiplyScalar(500).project(camera);
+      const uv = new THREE.Vector2(sun.x, sun.y).multiplyScalar(0.5).addScalar(0.5);
+      assert.ok(shadows.sunUV.value.distanceTo(uv) < 1e-6);
+      assert.ok(Math.abs(sun.x) < 0.8 && Math.abs(sun.y) < 0.9, sun.toArray());
+      if (hour === 11) {
+        assert.ok(Math.abs(sun.x) < 0.05 && sun.y > 0.25, sun.toArray());
+      } else {
+        const side = hour < 11 ? -1 : 1;
+        assert.ok(side * sun.x > 0.3, sun.toArray());
+        assert.ok(side * shadows.shadowSlope.value.x < 0, 'shadows point away from the Sun');
+      }
+    }
+  }
+});
+
+test('small clock changes ease the Sun and shadows together until a reduced-motion redraw', (t) => {
+  const { getSolarVisuals } = load('solar.ts');
+  const { render, step, shadows, materials } = createSkySimulation(t);
+  const sky = getSolarVisuals(new Date('2026-03-20T11:15:00Z'));
+  const target = new THREE.Vector3(...sky.direction);
+  render('clear');
+  step(0);
+  const composite = materials.find((material) => material.uniforms.skyTexture);
+  const direction = composite.uniforms.sunDirection.value;
+  const initialAngle = direction.angleTo(target);
+  const initialSlope = shadows.shadowSlope.value.x;
+  render('clear', { sky });
+  step(1 / 24);
+  const remainingAngle = direction.angleTo(target);
+  assert.ok(remainingAngle > 0 && remainingAngle < initialAngle);
+  const intermediateSlope = shadows.shadowSlope.value.x;
+  assert.ok(intermediateSlope < initialSlope);
+  assert.equal(composite.uniforms.sunUV.value, shadows.sunUV.value);
+  render('clear', { sky, reducedMotion: true });
+  step(0);
+  assert.ok(direction.distanceTo(target) < 1e-6);
+  assert.ok(shadows.shadowSlope.value.x < intermediateSlope);
+});
+
+test('a dark first frame binds depth without drawing and a failed shadow pass restores the view', (t) => {
+  const { getSolarVisuals } = load('solar.ts');
+  const { render, state, step, gl, previousTarget, sunlight, shadows } = createSkySimulation(t);
+  const scene = new THREE.Scene();
+  const { camera } = state;
+  const view = { gl, camera, scene };
+  const mask = camera.layers.mask;
+  let initialized;
+  gl.initRenderTarget = (target) => {
+    initialized = target;
+  };
+  render('clear', { sky: getSolarVisuals(new Date('2026-03-20T23:00:00Z')), reducedMotion: true });
+  step(0);
+  sunlight.render(view);
+  assert.equal(shadows.directLight.value, 0);
+  assert.equal(initialized.depthTexture, shadows.cityDepth.value);
+  assert.equal(gl.getRenderTarget(), previousTarget);
+
+  render('clear', { reducedMotion: true });
+  step(0);
+  assert.ok(shadows.directLight.value > 0.9);
+  gl.render = () => {
+    assert.equal(gl.getRenderTarget(), initialized);
+    assert.notEqual(camera.layers.mask, mask);
+    assert.equal(scene.overrideMaterial.uniforms.shadowSlope.value, shadows.shadowSlope.value);
+    throw new Error('incomplete frame');
+  };
+  assert.throws(() => sunlight.render(view), /incomplete frame/);
+  assert.equal(scene.overrideMaterial, null);
+  assert.equal(camera.layers.mask, mask);
+  assert.equal(gl.getRenderTarget(), previousTarget);
+});
+
 test('solar composite follows clear → fog → clear with independent R3F scalar uniforms', (t) => {
-  const { render, materials, state, draws, previousTarget, gl, step } = createSkySimulation(t);
+  const { render, materials, state, draws, previousTarget, gl, step, shadows } = createSkySimulation(t);
   render('clear');
   const cloud = materials.find((material) => material.uniforms.cloudNoise);
   const composite = materials.find((material) => material.uniforms.skyTexture);
@@ -719,16 +811,76 @@ test('solar composite follows clear → fog → clear with independent R3F scala
       step(1 / 24);
       assert.equal(composite.uniforms.sunVisibility.value, cloud.uniforms.sunVisibility.value,
         `${condition}: solar disc and cloud lighting disagree`);
+      assert.ok(shadows.directLight.value <= composite.uniforms.sunVisibility.value);
     }
     assert.ok(Math.abs(composite.uniforms.sunVisibility.value - visuals.sunVisibility) < 0.000001);
+    assert.equal(shadows.directLight.value === 0, condition === 'fog');
     assert.equal(gl.getRenderTarget(), previousTarget, 'offscreen rendering must restore the caller target');
   }
-  assert.equal(draws.length, 360);
   assert.equal(draws.at(-1).camera, state.camera);
   const target = draws.at(-1).target;
   assert.ok(target.width * target.height <= 640 * 360, 'cloud work must retain its pixel budget');
   assert.equal(composite.uniforms.skyTexture.value, target.texture);
+  assert.equal(shadows.citySky.value, target.texture);
   assert.deepEqual(composite.uniforms.outputResolution.value.toArray(), [3024, 1506]);
+});
+
+test('only clear, settled skies reuse the texture across frames', (t) => {
+  const { getSolarVisuals } = load('solar.ts');
+  const { render, state, draws, gl, step } = createSkySimulation(t);
+  render('clear');
+  step(0);
+  assert.equal(draws.length, 1, 'render even at zero delta');
+  step(5);
+  step(1 / 24);
+  assert.equal(draws.length, 2, 'reuse the settled sky');
+
+  state.size = { width: 320, height: 480 };
+  step(0);
+  assert.equal(draws.at(-1).target.width, 320);
+  assert.equal(draws.length, 3);
+  state.camera.aspect = 320 / 480;
+  state.camera.updateProjectionMatrix();
+  step(0);
+  assert.equal(draws.length, 4, 'reproject the sky on rotation');
+  gl.domElement.dispatchEvent(new Event('webglcontextrestored'));
+  step(0);
+  assert.equal(draws.length, 5, 'rebuild the texture after WebGL restoration');
+
+  render('clear', { sky: getSolarVisuals(new Date('2026-03-20T11:05:00Z')) });
+  step(1 / 24);
+  step(1 / 24);
+  step(60);
+  step(1 / 24);
+  assert.equal(draws.length, 8, 'redraw until the new clock settles, including a resumed frame');
+  render('clear', { reducedMotion: true });
+  step(0);
+  assert.equal(draws.length, 9);
+
+  render('partly-cloudy', { windSpeed: 30 });
+  step(5);
+  step(1 / 24);
+  assert.equal(draws.length, 11, 'moving clouds keep updating sunlight transmission');
+});
+
+test('only broken lower clouds in daylight use the smaller sky texture', (t) => {
+  const { getSolarVisuals } = load('solar.ts');
+  const { getAtmosphere } = load('atmosphere.ts');
+  const { render, state, draws, step } = createSkySimulation(t);
+  state.size = { width: 1280, height: 720 };
+  const targetSize = (condition, options = {}) => {
+    render(condition, { reducedMotion: true, ...options });
+    step(0);
+    const { width, height } = draws.at(-1).target;
+    return [width, height];
+  };
+  const night = getSolarVisuals(new Date('2026-03-20T23:00:00Z'));
+  const cirrus = getAtmosphere({ condition: 'partly-cloudy', cloudCover: 52 }, 'cirrus');
+  assert.deepEqual(targetSize('partly-cloudy'), [576, 324]);
+  assert.deepEqual(targetSize('partly-cloudy', { sky: night }), [640, 360]);
+  assert.deepEqual(targetSize('partly-cloudy', { visuals: cirrus }), [640, 360]);
+  assert.deepEqual(targetSize('overcast'), [640, 360]);
+  assert.deepEqual(targetSize('clear'), [640, 360]);
 });
 
 test('cloud rendering switches between 24 desktop and 22 mobile steps on resize', (t) => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal, useFrame, useThree } from '@react-three/fiber';
 import {
   BackSide,
@@ -6,6 +6,7 @@ import {
   HalfFloatType,
   MathUtils,
   Matrix3,
+  Matrix4,
   Scene,
   ShaderMaterial,
   UnsignedByteType,
@@ -14,7 +15,9 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import type { Atmosphere } from './atmosphere';
+import type { CitySunlight } from './citySunlight';
 import type { getSolarVisuals } from './solar';
+import { getSkyView } from './celestial';
 import { createCloudNoise } from './cloudNoise';
 import { CLOUD_SHADER } from './cloudShader';
 import { DESKTOP_MARCH_STEPS, getSkyMarchSteps, getSkyTargetDimension, getSkyTargetScale } from './skyPass';
@@ -64,9 +67,8 @@ const fragmentShader = `
 
     float sunDot = max(dot(dir, sunDirection), 0.0);
     float aboveHorizon = smoothstep(-0.018, 0.005, sunDirection.y);
-    float halo = pow(sunDot, 12.0) * 0.12 + pow(sunDot, 120.0) * 0.22;
-    // The small solar disc is added at display resolution after the cloud pass.
-    sky += sunColor * halo * aboveHorizon * sunVisibility;
+    float halo = pow(sunDot, 19.0) * 0.14 + pow(sunDot, 296.0) * 0.27;
+    sky += sunColor * vec3(1.0, 0.83, 0.46) * halo * aboveHorizon * sunVisibility;
     float twilight = exp(-abs(sunDirection.y) * 15.0) * (1.0 - haze) * (1.0 - daylight * 0.35);
     sky += sunColor * pow(sunDot, 3.0) * horizon * twilight * 0.12;
 
@@ -130,18 +132,19 @@ const compositeShader = `
   uniform vec2 outputResolution;
   uniform vec3 sunDirection, sunColor;
   uniform float sunVisibility;
-  varying vec3 vDirection;
+  uniform vec2 sunUV;
 
   void main() {
-    vec3 dir = normalize(vDirection);
     vec4 sky = texture2D(skyTexture, gl_FragCoord.xy / outputResolution);
-    // The tangent-plane distance smooths the disc over one display pixel.
-    float sunDot = dot(dir, sunDirection);
-    float radius = length(dir - sunDirection * sunDot);
-    float edge = max(fwidth(radius), 0.000001);
-    float disc = (1.0 - smoothstep(0.00469 - edge * 0.5, 0.00469 + edge * 0.5, radius)) * step(0.0, sunDot);
+    // Keep the disc round even near the edge of a wide view.
+    float sunRadius = 0.0105 * outputResolution.y;
+    float radius = distance(gl_FragCoord.xy, sunUV * outputResolution);
+    float disc = 1.0 - smoothstep(sunRadius - 0.5, sunRadius + 0.5, radius);
+    float innerGlow = 0.39 * (1.0 - smoothstep(0.0, 5.2 * sunRadius, radius));
     float aboveHorizon = smoothstep(-0.018, 0.005, sunDirection.y);
-    vec3 color = sky.rgb + sunColor * disc * 2.8 * aboveHorizon * sunVisibility * sky.a;
+    float transmission = aboveHorizon * sunVisibility * sky.a;
+    vec3 discColor = mix(sunColor, vec3(1.0, 1.0, 0.87), 0.68);
+    vec3 color = mix(sky.rgb, discColor, max(disc, innerGlow) * transmission);
     gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
     #include <colorspace_fragment>
   }
@@ -149,6 +152,8 @@ const compositeShader = `
 
 type SkyDomeProps = {
   sky: ReturnType<typeof getSolarVisuals>;
+  skyPixelBudget: number;
+  sunlight: CitySunlight;
   visuals: Atmosphere;
   reducedMotion: boolean;
   cityTiltRef: RefObject<number>;
@@ -162,18 +167,39 @@ function shaderDaylight(sunHeight: number) {
 
 export function SkyDome({
   sky,
+  skyPixelBudget,
+  sunlight,
   visuals,
   reducedMotion,
   cityTiltRef,
   windSpeed = 0,
   windDirection = 270,
 }: SkyDomeProps) {
-  const { timeVisuals, moon, stars, view } = sky;
+  const { timeVisuals, moon, stars } = sky;
   const gl = useThree((state) => state.gl);
+  const invalidate = useThree((state) => state.invalidate);
 
   const materialRef = useRef<ShaderMaterial>(null);
   const compositeRef = useRef<ShaderMaterial>(null);
-  const cameraView = useRef({ ...view });
+  const lastProjection = useRef(new Matrix4());
+  const clearSkyReady = useRef(false);
+  const transitionRemaining = useRef(1);
+
+  // Apply every new forecast, clock tick or preview before reusing a clear sky.
+  useLayoutEffect(() => {
+    transitionRemaining.current = 1;
+    clearSkyReady.current = false;
+  }, [sky, visuals, reducedMotion]);
+
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const restoreSky = () => {
+      clearSkyReady.current = false;
+      invalidate();
+    };
+    canvas.addEventListener('webglcontextrestored', restoreSky);
+    return () => canvas.removeEventListener('webglcontextrestored', restoreSky);
+  }, [gl, invalidate]);
 
   const [noiseTexture] = useState(createCloudNoise);
   const [skyScene] = useState(() => new Scene());
@@ -239,6 +265,7 @@ export function SkyDome({
   }));
   const [compositeUniforms] = useState(() => ({
     skyTexture: { value: skyTarget.texture },
+    sunUV: sunlight.sunUV,
     outputResolution: { value: new Vector2() },
     sunDirection: uniforms.sunDirection,
     sunColor: uniforms.sunColor,
@@ -252,15 +279,27 @@ export function SkyDome({
       return;
     }
 
-    const alpha = reducedMotion ? 1 : 1 - Math.exp(-Math.max(delta, 0) * 3);
+    // Finish exponential easing at the exact targets before retaining the texture.
+    const decay = reducedMotion ? 0 : Math.exp(-Math.max(delta, 0) * 3);
+    const remaining = transitionRemaining.current * decay;
+    transitionRemaining.current = remaining < 1e-5 ? 0 : remaining;
+    const alpha = transitionRemaining.current === 0 ? 1 : 1 - decay;
 
-    // Jump directly after a large clock or location change, including antipodal positions.
+    // Keep the Sun and camera together on a resize or large clock/location jump.
+    const projection = state.camera.projectionMatrix;
+    const projectionChanged = !projection.equals(lastProjection.current);
+    if (projectionChanged) {
+      lastProjection.current.copy(projection);
+      clearSkyReady.current = false;
+    }
     const sunJumped = uniforms.sunDirection.value.dot(targets.direction) < 0.96;
-    const sunAlpha = sunJumped ? 1 : alpha;
-    const turn = view.yaw - cameraView.current.yaw;
-    cameraView.current.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
-    cameraView.current.pitch += (view.pitch - cameraView.current.pitch) * sunAlpha;
-    state.camera.rotation.set(cameraView.current.pitch, cameraView.current.yaw, 0, 'YXZ');
+    const sunAlpha = projectionChanged || sunJumped ? 1 : alpha;
+    const view = getSkyView(sky.direction, sky.latitude, projection.elements[0]);
+    const rotation = state.camera.rotation;
+    const turn = view.yaw - rotation.y;
+    const yaw = rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
+    const pitch = rotation.x + (view.pitch - rotation.x) * sunAlpha;
+    rotation.set(pitch, yaw, 0, 'YXZ');
 
     uniforms.topColor.value.lerp(targets.top, alpha);
     uniforms.horizonColor.value.lerp(targets.horizon, alpha);
@@ -303,6 +342,13 @@ export function SkyDome({
     const angle = windDirection * Math.PI / 180;
     uniforms.cloudOffset.value.x -= Math.sin(angle) * speed * step;
     uniforms.cloudOffset.value.y += Math.cos(angle) * speed * step;
+
+    sunlight.update({
+      direction: uniforms.sunDirection.value,
+      visibility: uniforms.sunVisibility.value,
+      camera: state.camera,
+      sky: skyTarget.texture,
+    });
   }, -1);
 
   // The city is framed at -0.5 using the camera just set at -1.
@@ -313,11 +359,17 @@ export function SkyDome({
       return;
     }
 
-    const scale = getSkyTargetScale(state.size.width, state.size.height);
+    const scale = getSkyTargetScale(state.size.width, state.size.height, skyPixelBudget);
     const width = getSkyTargetDimension(state.size.width, scale);
     const height = getSkyTargetDimension(state.size.height, scale);
     if (skyTarget.width !== width || skyTarget.height !== height) {
       skyTarget.setSize(width, height);
+      clearSkyReady.current = false;
+    }
+
+    gl.getDrawingBufferSize(composite.outputResolution.value);
+    if (clearSkyReady.current) {
+      return;
     }
 
     const projectionY = state.camera.projectionMatrix.elements[5];
@@ -328,11 +380,12 @@ export function SkyDome({
       height * 0.5 * (1 + projectionY * Math.tan(tilt + HORIZON_FADE_END)),
     );
 
-    gl.getDrawingBufferSize(composite.outputResolution.value);
     const previousTarget = gl.getRenderTarget();
     try {
       gl.setRenderTarget(skyTarget);
       gl.render(skyScene, state.camera);
+      clearSkyReady.current = !reducedMotion && transitionRemaining.current === 0
+        && visuals.lowCloudCover === 0 && visuals.highCloudCover === 0;
     } finally {
       gl.setRenderTarget(previousTarget);
     }
@@ -357,7 +410,8 @@ export function SkyDome({
         </mesh>,
         skyScene,
       )}
-      <mesh renderOrder={-100}>
+      {/* Draw after opaque scenery so its depth can reject hidden sky pixels. */}
+      <mesh renderOrder={100}>
         <sphereGeometry args={[500, 48, 24]} />
         <shaderMaterial
           key={compositeShader}

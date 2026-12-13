@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Node test harness. */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { PerspectiveCamera } = require('three');
 const { WebGLInfo } = require('three/src/renderers/webgl/WebGLInfo.js');
 const { loadCanvas } = require('./load-source.cjs');
 
@@ -8,9 +9,14 @@ function mountProbe() {
   const TRIANGLES = 4;
   const info = WebGLInfo({ TRIANGLES });
   const canvas = new EventTarget();
-  const context = {};
-  const root = { gl: { info, domElement: canvas, getContext: () => context } };
+  const context = { drawingBufferWidth: 2560, drawingBufferHeight: 1440 };
+  const root = {
+    gl: { info, domElement: canvas, getContext: () => context, getPixelRatio: () => 2 },
+    size: { width: 1280, height: 720 },
+    camera: new PerspectiveCamera(60, 1280 / 720),
+  };
   const finishedFrames = [];
+  const scenes = [];
   const contexts = [];
   let beforeFrame;
   let afterFrame;
@@ -41,13 +47,19 @@ function mountProbe() {
   }, { document: new EventTarget() });
 
   WeatherPerformanceProbe({
+    skyPixelBudget: 576 * 324,
     sceneInputs: {},
     readSceneState: () => ({}),
     profiler: {
       setContext: (next) => contexts.push(next),
       resetFrameInterval() {},
       beginFrame: () => monitoring,
-      endFrame: (serial, work) => finishedFrames.push({ serial, ...work, autoReset: info.autoReset }),
+      endFrame: (serial, work, readScene) => {
+        finishedFrames.push({ serial, ...work, autoReset: info.autoReset });
+        if (readScene) {
+          scenes.push(readScene().read());
+        }
+      },
     },
   });
 
@@ -66,6 +78,7 @@ function mountProbe() {
     context,
     contexts,
     finishedFrames,
+    scenes,
     renderPass,
     setMonitoring: (enabled) => {
       monitoring = enabled;
@@ -76,19 +89,21 @@ function mountProbe() {
   };
 }
 
-test('the scene probe accumulates both renderer passes and restores normal counter resets', () => {
+test('the scene probe records the sky budget and counts sky, shadow and city draws together', () => {
   const probe = mountProbe();
   probe.renderPass(90);
 
   probe.beforeFrame();
   assert.equal(probe.info.autoReset, false);
   probe.renderPass(2);
+  probe.renderPass(5);
   probe.renderPass(8, 3);
   probe.afterFrame();
 
   assert.deepEqual(probe.finishedFrames, [
-    { serial: 3, drawCalls: 3, triangles: 13, autoReset: true },
+    { serial: 4, drawCalls: 4, triangles: 18, autoReset: true },
   ]);
+  assert.deepEqual({ ...probe.scenes[0].skyPass }, { width: 576, height: 324, marchSteps: 24 });
 
   probe.setMonitoring(false);
   probe.beforeFrame();

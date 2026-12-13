@@ -195,8 +195,8 @@ export const CLOUD_SHADER = `
         float column = cloudFbm(vec3(p.xz * 0.38 + cloudOffset * 0.7, 22.5));
         // Thick columns receive less diffuse light; this remains visible even
         // when the whole sky is covered and direct sunlight is extinguished.
-        float ambient = mix(mix(0.68, 0.57, deck), 0.8, h) - (column - 0.5) * columnContrast;
-        vec3 lighting = cloudColor * (ambient + sunlight * 0.18) * (1.0 - storm * 0.45);
+        float ambient = mix(mix(0.71, 0.57, deck), 0.81, h) - (column - 0.5) * columnContrast;
+        vec3 lighting = cloudColor * (ambient + sunlight * 0.16) * (1.0 - storm * 0.45);
         lighting += sunColor * sunlight * forwardScatter * daylight * (1.0 - haze) * 0.035;
         if (moonScatter.b > 0.0) {
           // Approximate the remaining path to the cloud top along the lunar direction.

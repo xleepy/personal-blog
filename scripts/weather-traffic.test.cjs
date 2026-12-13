@@ -112,10 +112,11 @@ test('a completed turn stays hidden until both ends of the boulevard entry are c
 test('both mouths meet the boulevard flush and the zebra lies between sidewalks', (t) => {
   const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const { CityLights } = load('metropolis/cityLights.ts');
   const { JUNCTION_X, SIDE_STREET_HALF_WIDTH, boulevardWalkingHeight } = load('metropolis/sideStreet.ts');
   const { SIDEWALK_Y, STREET_HALF_WIDTH, STREET_Y, streetDepth } = load('metropolis/street.ts');
   const body = new MeshBuilder();
-  const asphalt = buildRoadNetwork(body, new MeshBuilder(), new MeshBuilder());
+  const asphalt = buildRoadNetwork(body, new CityLights(), new MeshBuilder());
   const geometry = body.build();
   const material = new THREE.MeshBasicMaterial();
   t.after(() => {

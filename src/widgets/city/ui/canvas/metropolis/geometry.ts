@@ -1,15 +1,20 @@
 import { Color } from 'three';
+import type { Season } from './appearance';
+import { CityLights } from './cityLights';
 import { WindowLayer } from './windows';
 import { buildHills, buildPark } from './landscape';
 import { MeshBuilder } from './meshBuilder';
+import { buildLampHalos } from './nightLighting';
 import { buildRoadNetwork } from './roadGeometry';
 import { buildSkyline } from './skyline';
 import { setSnowCoordinates } from './snowSurface';
 import { buildStreetBlocks } from './streetBlocks';
 import { buildSnowdrifts } from './winterPark';
 
-export function createMetropolisGeometry() {
-  const layers = { body: new MeshBuilder(), lights: new MeshBuilder(), snow: new MeshBuilder(), windows: new WindowLayer() };
+export function createMetropolisGeometry(season: Season = 'summer') {
+  const layers = {
+    body: new MeshBuilder(), lights: new CityLights(), snow: new MeshBuilder(), windows: new WindowLayer(), season,
+  };
   const { body, lights, snow } = layers;
   const terrain = [
     { depth: 125, color: new Color('#3c4c59'), snow: new Color('#96aabb') },
@@ -27,14 +32,33 @@ export function createMetropolisGeometry() {
       near.snow, far.snow);
   }
 
-  buildHills(body);
+  buildHills(body, season);
   buildSkyline(layers);
   buildStreetBlocks(layers);
 
-  buildPark(body, lights, snow);
+  buildPark(body, lights, snow, season);
   const asphalt = buildRoadNetwork(body, lights, snow);
   buildSnowdrifts(snow);
   const snowSurface = snow.build();
   setSnowCoordinates(snowSurface);
-  return { body: body.build(), asphalt, lights: lights.build(), snow: snowSurface, windows: layers.windows.build() };
+  const city = {
+    body: body.build(),
+    asphalt,
+    lights: lights.build(),
+    lamps: lights.lamps,
+    halos: buildLampHalos(lights.lamps),
+    snow: snowSurface,
+    windows: layers.windows.build(),
+  };
+  return {
+    ...city,
+    dispose() {
+      city.body.dispose();
+      city.asphalt.dispose();
+      city.lights.dispose();
+      city.halos.dispose();
+      city.snow.dispose();
+      city.windows.geometry.dispose();
+    },
+  };
 }
