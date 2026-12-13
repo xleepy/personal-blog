@@ -1,7 +1,7 @@
 import { MathUtils } from 'three';
 import type { AddPart, Position } from './actorPainter';
 import type { Outfit } from './appearance';
-import type { gestureFor } from './gestures';
+import type { VisibleResident } from './residentMotion';
 import { walkingFoot } from './walkingGait';
 
 // The same person keeps their silhouette and colours as the weather changes.
@@ -23,13 +23,16 @@ const WARDROBES = [
 ];
 type Look = (typeof LOOKS)[number];
 type Pose = {
-  gesture?: ReturnType<typeof gestureFor>;
+  gesture?: VisibleResident['gesture'];
   sit?: number;
   phase: number;
   stride: number;
   index: number;
   outfit: Outfit;
   umbrella?: { paint: AddPart; opening: number };
+  carrying?: boolean;
+  running?: boolean;
+  walkingDog?: boolean;
 };
 
 // Upper bound for torso, head and winter layers, bag, two articulated
@@ -107,29 +110,32 @@ function drawBag(part: AddPart, bag: Look['bag'], shoulder: number, sit: number,
   }
 }
 
-function drawArm(part: AddPart, start: Position, { swing, sit, lift, grip, sleeve, short, clothing, skin }: {
-  swing: number; sit: number; lift: number; grip?: Position;
+function drawArm(part: AddPart, start: Position, { swing, sit, lift, grip, reach = 1, sleeve, short, clothing, skin }: {
+  swing: number; sit: number; lift: number; grip?: Position; reach?: number;
   sleeve: number; short: boolean; clothing: string; skin: string;
 }) {
   const [, y, z] = start;
-  let elbow: Position;
-  let palm: Position;
+  const rest = MathUtils.lerp(-0.19 - swing * 0.58, -0.24, sit);
+  const angle = rest + lift * 2.55;
+  const forearm = angle + MathUtils.lerp(0.36, 1.27, sit) + lift * 0.6;
+  const elbow: Position = [0.084 * Math.sin(angle), y - 0.084 * Math.cos(angle), z];
+  const palm: Position = [elbow[0] + 0.082 * Math.sin(forearm), elbow[1] - 0.082 * Math.cos(forearm), z];
   if (grip) {
-    elbow = [-0.032, y - 0.084, z];
-    palm = grip;
-  } else {
-    const rest = MathUtils.lerp(-0.19 - swing * 0.58, -0.24, sit);
-    const angle = rest + lift * 2.55;
-    const forearm = angle + MathUtils.lerp(0.36, 1.27, sit) + lift * 0.6;
-    elbow = [0.084 * Math.sin(angle), y - 0.084 * Math.cos(angle), z];
-    palm = [elbow[0] + 0.082 * Math.sin(forearm), elbow[1] - 0.082 * Math.cos(forearm), z];
+    elbow[0] = MathUtils.lerp(elbow[0], -0.032, reach);
+    elbow[1] = MathUtils.lerp(elbow[1], y - 0.084, reach);
+    palm[0] = MathUtils.lerp(palm[0], grip[0], reach);
+    palm[1] = MathUtils.lerp(palm[1], grip[1], reach);
+    palm[2] = grip[2];
   }
   limb(part, start, elbow, sleeve, clothing);
   limb(part, elbow, palm, sleeve * 0.86, short ? skin : clothing);
   part(palm, [0.034, 0.038, 0.034], skin);
+  return palm;
 }
 
-export function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrella, sit = 0, gesture }: Pose) {
+export function drawWalker(part: AddPart, {
+  phase, stride, index, outfit, umbrella, sit = 0, gesture, carrying, running, walkingDog,
+}: Pose) {
   const look = LOOKS[index % LOOKS.length];
   const wardrobe = WARDROBES[index % WARDROBES.length];
   const clothing = wardrobe[outfit];
@@ -137,14 +143,17 @@ export function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrel
   const winter = outfit === 'coat';
   const padding = short ? 0 : 0.016;
   const width = look.width + padding;
-  const swing = Math.cos(phase) * 0.72 * stride;
-  const bounce = (1 - Math.cos(phase * 2)) * 0.006;
+  const effort = running ? 1.24 : 0.72;
+  const swing = Math.cos(phase) * effort * stride;
+  const rise = running ? 0.018 : 0.006;
+  const bounce = (1 - Math.cos(phase * 2)) * rise;
   const hips = MathUtils.lerp(0.25 * look.height + (bounce - 0.02) * stride, 0.156, sit);
   const shoulder = hips + 0.12 * look.height;
   const coatLength = short ? 0 : 0.044 * (1 - sit);
   const hem = hips - coatLength;
   const depth = short ? 0.085 : 0.106;
-  part([0, (shoulder + hem) / 2, 0], [depth, shoulder - hem + 0.035, width], clothing, -stride * 0.055);
+  const lean = running ? 0.19 : 0.055;
+  part([0, (shoulder + hem) / 2, 0], [depth, shoulder - hem + 0.035, width], clothing, -stride * lean);
   if (!short) {
     part([0, hem + 0.014, 0], [depth + 0.012, 0.063, width + 0.012], clothing);
   }
@@ -156,16 +165,17 @@ export function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrel
     shoulder, nod: gesture?.nod ?? 0, hood: outfit === 'raincoat' && !umbrella,
     winter, clothing, accent: wardrobe.accent,
   });
-  drawBag(part, look.bag, shoulder, sit, swing);
+  if (!running && !carrying) {
+    drawBag(part, look.bag, shoulder, sit, swing);
+  }
 
   const across = width / 2 + 0.01;
-  const grip: Position = [0.105, shoulder - 0.034, across];
-  const waveOnLeft = umbrella || (gesture && Math.cos(gesture.heading) < 0);
-  const gesturingSide = waveOnLeft ? -1 : 1;
+  const footLift = running ? 1.85 : 1;
+  const gesturingSide = gesture?.leftHand ? -1 : 1;
   const gestureLift = gesture?.lift ?? 0;
   for (const side of [-1, 1] as const) {
     const placement = walkingFoot(phase, side);
-    const lift = placement.lift * stride * (1 - sit);
+    const lift = placement.lift * stride * (1 - sit) * footLift;
     const foot: Position = [MathUtils.lerp(placement.along * stride + 0.014, 0.17, sit), 0.028 + lift, side * 0.035];
     const knee: Position = [MathUtils.lerp(foot[0] * 0.54 + 0.024 + lift * 0.35, 0.13, sit),
       MathUtils.lerp((hips + foot[1]) * 0.50, hips, sit), foot[2]];
@@ -173,17 +183,25 @@ export function drawWalker(part: AddPart, { phase, stride, index, outfit, umbrel
     limb(part, knee, foot, 0.04, wardrobe.trousers);
     part([foot[0] + 0.02, foot[1] - 0.006, foot[2]], [0.073, 0.028, 0.045], '#303945');
     part([foot[0] + 0.02, foot[1] - 0.023, foot[2]], [0.074, 0.009, 0.046], '#e4d8ba');
-    drawArm(part, [0, shoulder, side * across], {
+    const canopy = side === 1 ? umbrella : undefined;
+    let grip: Position | undefined;
+    if (carrying) {
+      grip = [0.12, shoulder - 0.095, side * across];
+    } else if (walkingDog && side === 1) {
+      grip = [0.105, 0.26, 0.08];
+    } else if (canopy) {
+      grip = [0.105, shoulder - 0.034, across];
+    }
+    const palm = drawArm(part, [0, shoulder, side * across], {
       swing: swing * side, sit, lift: side === gesturingSide ? gestureLift : 0,
-      grip: umbrella && side === 1 ? grip : undefined, sleeve: short ? 0.042 : 0.049,
+      grip, reach: canopy?.opening, sleeve: short ? 0.042 : 0.049,
       short, clothing, skin: look.skin,
     });
-  }
-
-  if (umbrella) {
-    const canopy: Position = [0.049 + swing * 0.024, shoulder + 0.221, across];
-    limb(part, grip, canopy, 0.014, '#3c4752');
-    const diameter = 0.44 * umbrella.opening;
-    umbrella.paint(canopy, [diameter, 0.24, diameter], wardrobe.accent, 0.12);
+    if (canopy) {
+      const top: Position = [0.049 + swing * 0.024, shoulder + 0.221, across];
+      limb(part, palm, top, 0.014, '#3c4752');
+      const diameter = 0.44 * canopy.opening;
+      canopy.paint(top, [diameter, 0.24, diameter], wardrobe.accent, 0.12);
+    }
   }
 }

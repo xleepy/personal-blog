@@ -68,12 +68,9 @@ export const HOME_ROUTES = HOMES.map((home) => ({
 
 export type LocalPlace = 'cafe' | 'market';
 
-const chair = cafeFurniture(storefrontSite(3)).right;
+const chairs = cafeFurniture(storefrontSite(3));
 const market = storefrontSite(4);
-const localStops = {
-  cafe: { ...chair, height: SIDEWALK_Y },
-  market: { x: market.shopCenter - market.shopSpan * 0.25, z: market.front + 0.46, height: SIDEWALK_Y },
-};
+const marketStop = { x: market.shopCenter - market.shopSpan * 0.25, z: market.front + 0.46, height: SIDEWALK_Y };
 
 function frontagePath(from: number, to: number, offset: number) {
   const steps = Math.ceil(Math.abs(to - from));
@@ -129,19 +126,22 @@ export function shortestTurn(from: number, to: number) {
   return MathUtils.euclideanModulo(to - from + Math.PI, 2 * Math.PI) - Math.PI;
 }
 
-function localRoute(home: (typeof HOMES)[number], place: LocalPlace) {
+function localRoute(home: (typeof HOMES)[number], place: LocalPlace, seat = 1) {
   const door = { ...doorway(home), height: SIDEWALK_Y };
-  const stop = localStops[place];
   const cafe = place === 'cafe';
+  const chair = seat === 0 ? chairs.left : chairs.right;
+  const stop = cafe ? { ...chair, height: SIDEWALK_Y } : marketStop;
   // Enter from the pavement between the table and the chair, then back onto the seat.
-  const chairFront = { ...stop, x: stop.x - 0.17 };
+  const facing = Math.sign(chairs.table.x - chair.x);
+  const chairFront = { ...stop, x: stop.x + facing * 0.17 };
   const entranceX = cafe ? chairFront.x : stop.x;
   const approach = [door, ...frontagePath(door.x, entranceX, -2.04)];
   const exit = [...frontagePath(entranceX, door.x, -2.22), door];
   const outward = roundedPavementRoute(cafe ? [...approach, chairFront, stop] : [...approach, stop]);
   const inward = roundedPavementRoute(cafe ? [stop, chairFront, ...exit] : [stop, ...exit]);
   const stopAt = outward.length;
-  const arrivalHeading = cafe ? Math.PI : outward.pose(stopAt).heading;
+  const chairHeading = facing === 1 ? 0 : Math.PI;
+  const arrivalHeading = cafe ? chairHeading : outward.pose(stopAt).heading;
   const departureHeading = inward.pose(0).heading;
   const turn = shortestTurn(arrivalHeading, departureHeading);
   const chairTurnEnd = stopAt - 0.29;
@@ -194,8 +194,12 @@ function localRoute(home: (typeof HOMES)[number], place: LocalPlace) {
 }
 
 export const LOCAL_ROUTES = HOMES.map((home) => ({
-  cafe: localRoute(home, 'cafe'), market: localRoute(home, 'market'),
+  cafe: [localRoute(home, 'cafe', 0), localRoute(home, 'cafe', 1)],
+  market: localRoute(home, 'market'),
 }));
+
+const BENCH_TURN_DISTANCE = 0.56;
+const BENCH_PACE_FACTOR = 0.42;
 
 function parkRoute(bench: number, seatSide: -1 | 1) {
   const benchX = PARK_BENCHES[bench];
@@ -214,21 +218,68 @@ function parkRoute(bench: number, seatSide: -1 | 1) {
   // short segment is walked backwards, facing away from the backrest.
   const front = { ...seat, z: seat.z + 0.36 };
   const aisle = { ...front, x: aisleX };
-  const outward = [fork, ...entrance(-0.18), ...trail(-0.18), aisle, front];
-  const inward = [front, aisle, ...trail(0.18).reverse(), ...entrance(0.18).reverse(), fork];
-  const path = route([...outward, seat, ...inward]);
+  const entranceOut = entrance(-0.18);
+  const entranceBack = entrance(0.18).reverse();
+  const trailOut = trail(-0.18);
+  const trailBack = trail(0.18).reverse();
+  const outward = [fork, ...entranceOut, ...trailOut, aisle, front];
+  const inward = [front, aisle, ...trailBack, ...entranceBack, fork];
+  const points = [...outward, seat, ...inward];
+  const path = route(points);
   const seatAt = path.distanceAt(outward.length);
   const approach = path.distanceAt(outward.length - 1);
   const leave = path.distanceAt(outward.length + 1);
+  // Equal progress on a common path means two companions are abreast, even when
+  // their benches are far apart. Measure the return leg from its shared end.
+  const startOf = (section: Point[]) => path.distanceAt(points.indexOf(section[0]));
+  const endOf = (section: Point[]) => path.distanceAt(points.indexOf(section[section.length - 1]));
+  const plazaOut = endOf(entranceOut);
+  const plazaBack = startOf(entranceBack);
+  const trailStart = startOf(trailOut);
+  const trailEnd = endOf(trailOut);
+  const returnStart = startOf(trailBack);
+  const returnEnd = endOf(trailBack);
   return {
     ...path, bench, seat: seatAt, approach, leave,
-    pose(distance: number) {
+    paceAt(distance: number, pace: number) {
+      const turning = Math.abs(distance - seatAt) < BENCH_TURN_DISTANCE;
+      return turning ? pace * BENCH_PACE_FACTOR : pace;
+    },
+    secondsToSeat(pace: number, delta: number) {
+      // The resident slows down on the first tick that starts inside the turn.
+      const step = pace * delta;
+      const stepsToTurn = Math.floor((seatAt - BENCH_TURN_DISTANCE) / step) + 1;
+      const remaining = seatAt - stepsToTurn * step;
+      const turningSteps = Math.ceil(remaining / (step * BENCH_PACE_FACTOR));
+      return (stepsToTurn + turningSteps) * delta;
+    },
+    sharedPath(distance: number) {
+      if (distance < plazaOut) {
+        return { branch: 0, progress: distance, remaining: plazaOut - distance };
+      }
+      if (distance >= trailStart && distance < trailEnd) {
+        return { branch: side, progress: distance, remaining: trailEnd - distance };
+      }
+      const progress = distance - path.length;
+      if (distance >= returnStart && distance < returnEnd) {
+        return { branch: side, progress, remaining: returnEnd - distance };
+      }
+      if (distance >= plazaBack) {
+        return { branch: 0, progress, remaining: path.length - 1.5 - distance };
+      }
+    },
+    pose(distance: number, alongside = 0) {
       const pose = path.pose(distance);
+      if (alongside) {
+        // Keep the offset perpendicular to the trail, including its diagonal approach.
+        pose.x += Math.sin(pose.heading) * alongside;
+        pose.z += Math.cos(pose.heading) * alongside;
+      }
       const gap = Math.abs(distance - seatAt);
       const sit = 1 - MathUtils.smoothstep(gap, 0, 0.24);
-      const turn = MathUtils.smoothstep(gap, 0.36, 0.56);
+      const turn = MathUtils.smoothstep(gap, 0.36, BENCH_TURN_DISTANCE);
       const along = distance < seatAt ? -seatSide : seatSide;
-      if (gap < 0.56) {
+      if (gap < BENCH_TURN_DISTANCE) {
         pose.heading = -Math.PI / 2 + along * turn * Math.PI / 2;
       }
       return { ...pose, sit };

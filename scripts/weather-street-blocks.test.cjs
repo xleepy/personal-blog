@@ -4,6 +4,28 @@ const test = require('node:test');
 const THREE = require('three');
 const { loadCanvas: load } = require('./load-source.cjs');
 
+test('open umbrellas clear the lamp posts on both home routes and every shop approach', (t) => {
+  const { createMetropolisGeometry } = load('metropolis/geometry.ts');
+  const { HOME_ROUTES, LOCAL_ROUTES } = load('metropolis/residentRoutes.ts');
+  const city = createMetropolisGeometry();
+  t.after(() => city.dispose());
+  const posts = city.lamps.filter(({ kind }) => kind === 'street')
+    .map(({ x, z }) => ({ x, z: z - 0.11 }));
+  assert.ok(posts.length > 0);
+  const paths = [
+    ...HOME_ROUTES.flatMap(({ out, back }) => [out, back]),
+    ...LOCAL_ROUTES.flatMap(({ cafe, market }) => [...cafe, market]),
+  ];
+  for (const route of paths) {
+    for (let distance = 0; distance < route.length; distance += 0.04) {
+      const { x, z } = route.pose(distance);
+      for (const post of posts) {
+        assert.ok(Math.hypot(x - post.x, z - post.z) > 0.42, 'room for the canopy and hand offset');
+      }
+    }
+  }
+});
+
 test('home routes reach the facade and occupied rooms remain visible behind balcony details', (t) => {
   const { createMetropolisGeometry } = load('metropolis/geometry.ts');
   const { HOME_ROUTES } = load('metropolis/residentRoutes.ts');
@@ -66,34 +88,36 @@ test('local visits keep to the pavement and the cafe chair supports the visitor 
 
   const furniture = cafeFurniture(storefrontSite(3));
   for (const routes of LOCAL_ROUTES) {
-    for (const path of Object.values(routes)) {
+    for (const path of [...routes.cafe, routes.market]) {
       for (let distance = 0; distance <= path.length; distance += 0.1) {
         const { x, z } = path.pose(distance);
         assert.ok(z < streetDepth(x) - SIDEWALK_OUTSIDE);
       }
     }
-    const chair = routes.cafe.pose(routes.cafe.stopAt);
-    assert.equal(chair.x, furniture.right.x);
-    assert.equal(chair.z, furniture.right.z);
-    const cushion = new THREE.Raycaster(new THREE.Vector3(chair.x, 0.54, chair.z), new THREE.Vector3(0, -1, 0), 0, 0.45);
-    const [groundContact] = cushion.intersectObject(walls);
-    assert.ok(groundContact && Math.abs(groundContact.point.y - (SIDEWALK_Y + 0.138)) < 1e-6);
+    for (const [seat, route] of routes.cafe.entries()) {
+      const chair = route.pose(route.stopAt);
+      const expected = seat === 0 ? furniture.left : furniture.right;
+      assert.equal(chair.x, expected.x);
+      assert.equal(chair.z, expected.z);
+      const cushion = new THREE.Raycaster(new THREE.Vector3(chair.x, 0.54, chair.z), new THREE.Vector3(0, -1, 0), 0, 0.45);
+      const [groundContact] = cushion.intersectObject(walls);
+      assert.ok(groundContact && Math.abs(groundContact.point.y - (SIDEWALK_Y + 0.138)) < 1e-6);
+      const awning = new THREE.Raycaster(new THREE.Vector3(chair.x, 0.82, chair.z), new THREE.Vector3(0, -1, 0), 0, 0.15);
+      assert.ok(awning.intersectObject(walls).length > 0);
+    }
     const market = routes.market.pose(routes.market.stopAt);
     for (const offset of [-0.10, 0, 0.10]) {
       const ray = new THREE.Raycaster(new THREE.Vector3(market.x + offset, 0.54, market.z), new THREE.Vector3(0, -1, 0), 0, 0.45);
       assert.equal(ray.intersectObject(walls).length, 0);
     }
   }
-  const { cafe } = LOCAL_ROUTES[0];
-  const spot = cafe.pose(cafe.stopAt);
-  const awning = new THREE.Raycaster(new THREE.Vector3(spot.x, 0.82, spot.z), new THREE.Vector3(0, -1, 0), 0, 0.15);
-  assert.ok(awning.intersectObject(walls).length > 0);
 });
 
 test('local routes turn gradually and stop facing the table or market stall', () => {
   const { LOCAL_ROUTES } = load('metropolis/residentRoutes.ts');
   for (const routes of LOCAL_ROUTES) {
-    for (const [place, path] of Object.entries(routes)) {
+    const [left, right] = routes.cafe;
+    for (const [path, heading] of [[left, 0], [right, Math.PI], [routes.market, Math.PI / 2]]) {
       // Sample at the longest distance covered in one tick at ordinary walking pace.
       const ticks = Math.ceil(path.length / 0.016);
       const step = path.length / ticks;
@@ -107,9 +131,8 @@ test('local routes turn gradually and stop facing the table or market stall', ()
         previous = pose;
       }
       const stop = path.pose(path.stopAt);
-      const seating = place === 'cafe';
-      assert.equal(stop.sit, Number(seating));
-      assert.ok(Math.abs(stop.heading - (seating ? Math.PI : Math.PI / 2)) < 0.001);
+      assert.equal(stop.sit, Number(path !== routes.market));
+      assert.ok(Math.abs(stop.heading - heading) < 0.001);
     }
   }
 });

@@ -5,6 +5,11 @@ const THREE = require('three');
 
 const { loadCanvas: load } = require('./load-source.cjs');
 
+const fullTraffic = {
+  density: 1, bicycleAllowed: false,
+  sidewalkWalkers: [], sideStreetWalkers: [], walkingSeconds: 0, walkingRate: 1,
+};
+
 test('both side streets join their own lane and cars yield and recycle with lane clearance', () => {
   const street = load('metropolis/street.ts');
   const { advanceCityTraffic, CAR_CLEARANCE, createCityTraffic } = load('metropolis/traffic.ts');
@@ -32,6 +37,7 @@ test('both side streets join their own lane and cars yield and recycle with lane
       const crossingBusy = time < 28;
       const previous = traffic;
       traffic = advanceCityTraffic(traffic, {
+        ...fullTraffic,
         signal: street.streetSignal(time), delta: 1 / fps, time, grip: 0.78, daylight: 1,
         seed: 0, crossingBusy: { 1: crossingBusy, [-1]: crossingBusy },
       });
@@ -90,6 +96,7 @@ test('a completed turn stays hidden until both ends of the boulevard entry are c
   const [lane] = createCityTraffic();
   const [returning, blocker, ...vehicles] = lane.vehicles;
   const frame = {
+    ...fullTraffic,
     delta: 1 / 24, time: 5, signal: 'green', grip: 1, daylight: 1, seed: 0, crossingBusy: { 1: false, [-1]: false },
   };
 
@@ -188,6 +195,7 @@ test('a driver chooses once on approach and reacts to the queue ahead', () => {
   const [lane] = createCityTraffic();
   const entry = STREET_END + lane.street.startX;
   const frame = {
+    ...fullTraffic,
     delta: 1 / 24, time: 6, signal: 'green', grip: 1, daylight: 1, seed: 0,
     crossingBusy: { 1: false, [-1]: false },
   };
@@ -249,6 +257,7 @@ test('a bus waiting at the red signal keeps its nose clear of the boulevard cros
   const delta = 1 / 24;
   for (let frame = 0; frame < 4 * 24; frame++) {
     traffic = advanceCityTraffic(traffic, {
+      ...fullTraffic,
       delta, time: frame * delta, signal: 'red', grip: 1, daylight: 1, seed: 0, crossingBusy: { 1: false, [-1]: false },
     });
   }
@@ -408,12 +417,10 @@ test('playback uses the solar hour from the first frame when the local hour is u
 test('rush-hour traffic follows the local clock at both weekday boundaries', () => {
   const { createStreetSimulation, advanceStreetSimulation } = load('metropolis/streetSimulation.ts');
   const initial = createStreetSimulation();
-  const [lane, opposite] = initial.traffic;
-  const [car, ...vehicles] = lane.vehicles;
-  const traffic = [{ ...lane, vehicles, parked: [car] }, opposite];
+  const [car] = initial.traffic[0].parked;
 
   function carRejoins(clock) {
-    const next = advanceStreetSimulation({ ...initial, traffic }, {
+    const next = advanceStreetSimulation(initial, {
       delta: 1 / 60, reducedMotion: false, grip: 1, daylight: 1, parkActivity: 1, ...clock,
     });
     return next.traffic[0].vehicles.some(({ id }) => id === car.id);
@@ -435,6 +442,7 @@ test('drivers commit on amber and a car just beyond the line still blocks the ze
   const [lane] = createCityTraffic();
   const stopLine = STREET_END + CROSSING_X - 1.35;
   const frame = {
+    ...fullTraffic,
     signal: 'amber', time: 8, delta: 1 / 60, grip: 1, daylight: 1, seed: 0,
     crossingBusy: { 1: false, '-1': false },
   };

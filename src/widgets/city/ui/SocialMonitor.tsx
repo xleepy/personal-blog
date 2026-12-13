@@ -5,12 +5,20 @@ import type { CityView } from './canvas/Metropolis';
 import type { StreetReading } from './canvas/metropolis/StreetActivity';
 import { INITIAL_TRAFFIC_SECONDS } from './canvas/metropolis/streetSimulation';
 import { partnerOf, type Interaction } from './canvas/metropolis/interactions';
-import { relationship } from './canvas/metropolis/relationships';
+import { pairId, relationship } from './canvas/metropolis/relationships';
 import { speaker } from './canvas/metropolis/gestures';
 import type { Resident } from './canvas/metropolis/residents';
+import { getCarOnSideStreet } from './canvas/metropolis/traffic';
 import styles from './WeatherDebugPanel.module.css';
 
-const places = { bench: 'на скамейке', street: 'на прогулке', stop: 'на остановке' };
+const places = { bench: 'на скамейке', street: 'на прогулке', stop: 'на остановке', cafe: 'в кафе' };
+const occupations = {
+  office: 'Офисный сотрудник',
+  shopkeeper: 'Продавец',
+  night: 'Ночная смена',
+  student: 'Студент',
+  retired: 'Пенсионер',
+};
 const bonds = { friends: 'друзья', neighbors: 'соседи', acquaintances: 'знакомые', strangers: 'незнакомы' };
 const activities = {
   home: 'дома',
@@ -20,6 +28,8 @@ const activities = {
   local: 'по делам',
   park: 'в парке',
   stop: 'идёт на остановку',
+  shelter: 'идёт под навес',
+  commute: 'идёт на работу пешком',
   leaving: 'уходит из очереди',
   returning: 'идёт от автобуса',
   boarding: 'садится в автобус',
@@ -63,10 +73,17 @@ function showsSameSummary(previous: StreetReading | null, next: StreetReading) {
 
 function describe(event: Interaction) {
   const action = event.kind === 'wave' ? 'Приветствие' : 'Разговор';
-  return `${action} ${places[event.place]} · №${event.first + 1} и №${event.second + 1}`;
+  const summary = event.kind === 'walk' ? 'Совместная прогулка' : `${action} ${places[event.place]}`;
+  return `${summary} · №${event.first + 1} и №${event.second + 1}`;
 }
 
-function describeActivity({ activity, purpose }: Resident) {
+function describeActivity({ activity, purpose, routine }: Resident) {
+  if (activity.kind === 'home' && activity.asleep) {
+    return 'спит';
+  }
+  if (activity.kind === 'shelter' && activity.leaving) {
+    return 'идёт из-под навеса в очередь';
+  }
   if (activity.kind === 'stop' && activity.joinedAt !== null) {
     return 'ждёт автобус';
   }
@@ -76,10 +93,45 @@ function describeActivity({ activity, purpose }: Resident) {
   if (activity.kind === 'local' && activity.restUntil !== null) {
     return activity.place === 'cafe' ? 'сидит за столиком' : 'у магазина';
   }
+  const student = routine.occupation === 'student';
+  if (activity.kind === 'commute' && student) {
+    return 'идёт на занятия пешком';
+  }
   if (activity.kind === 'out' && purpose === 'work') {
-    return 'вышел на работу';
+    return student ? 'вышел на занятия' : 'вышел на работу';
+  }
+  if (activity.kind === 'away' && purpose === 'work') {
+    return student ? 'на занятиях' : 'на работе';
   }
   return activities[activity.kind];
+}
+
+function streetSummary(frame: StreetReading['frame']) {
+  const routes = frame.sidewalkWalkers.length + frame.parkWalkers.length + frame.sideStreetWalkers.length;
+  const vehicles = frame.traffic.reduce((count, lane) =>
+    count + lane.vehicles.length + Number(!!getCarOnSideStreet(lane)), 0);
+  const events = [`Транспорт ${vehicles}`, `Фоновые маршруты ${routes}`];
+  for (const visit of frame.parkVisitors) {
+    events.push(visit.kind === 'run' ? 'Пробежка' : 'Прогулка с собакой');
+  }
+  for (const { vehicles, turning } of frame.traffic) {
+    if (turning?.delivery?.phase === 'unloading') {
+      events.push('Курьер с доставкой');
+    }
+    for (const vehicle of vehicles) {
+      if (vehicle.kind === 'car' && vehicle.taxi?.phase === 'stopped') {
+        events.push(vehicle.taxi.fare === 'pickup' ? 'Посадка в такси' : 'Выход из такси');
+      }
+    }
+  }
+  return events.join(' · ');
+}
+
+function markerAction(event: Interaction, time: number) {
+  if (event.kind === 'walk') {
+    return 'идут вместе';
+  }
+  return event.kind === 'wave' ? 'приветствие' : 'говорит №' + (speaker(event, time) + 1);
 }
 
 function eventKey(event: Interaction) {
@@ -111,7 +163,7 @@ function Markers({ snapshot, selected }: { snapshot: Snapshot; selected: number 
         const y = other ? Math.min(top, other.top) : top;
         let label = '№' + (id + 1);
         if (event) {
-          const action = event.kind === 'wave' ? 'приветствие' : 'говорит №' + (speaker(event, frame.trafficSeconds) + 1);
+          const action = markerAction(event, frame.trafficSeconds);
           label += ' и №' + (event.second + 1) + ' · ' + action;
         }
         return (
@@ -158,13 +210,14 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
 
     // Allow the participants to turn before freezing the scene.
     const event = snapshot.frame.social.active.find((item) => {
-      const kind = item.kind === 'wave' ? 'wave' : item.place;
+      const kind = item.kind === 'talk' ? item.place : item.kind;
       if (kind !== selector.value) {
         return false;
       }
 
       const eventAge = snapshot.frame.trafficSeconds - item.start;
-      return eventAge >= 0.35;
+      const settleTime = item.kind === 'walk' ? 1.6 : 0.35;
+      return eventAge >= settleTime;
     });
     if (!event) {
       return;
@@ -181,14 +234,23 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
   }
 
   const { frame, positions } = snapshot;
-  const { active, recent } = frame.social;
+  const { active, recent, memory } = frame.social;
   const person = frame.residents[selected];
   const { routine } = person;
   const meeting = active.find((event) => partnerOf(event, selected) !== undefined);
-  const status = meeting ? describe(meeting) : describeActivity(person);
-  const contacts = frame.residents.filter(
-    ({ id }) => id !== selected && relationship(frame.seed, selected, id) !== 'strangers',
-  );
+  const seatedUnderRoof = person.activity.kind === 'shelter'
+    && frame.walkingResidents.some((walker) => walker.id === selected && walker.pose.sit === 1);
+  const activity = seatedUnderRoof ? 'ждёт под навесом' : describeActivity(person);
+  const status = meeting ? describe(meeting) : activity;
+  const contacts = frame.residents.flatMap(({ id }) => {
+    const bond = relationship(frame.seed, selected, id, memory);
+    if (id === selected || bond === 'strangers') {
+      return [];
+    }
+    const count = memory[pairId(selected, id)]?.encounters;
+    const meetings = count ? ` (встреч — ${count})` : '';
+    return [`№${id + 1} — ${bonds[bond]}${meetings}`];
+  });
   const sociability = Math.round(routine.sociability * 100);
   const friendliness = Math.round(routine.friendliness * 100);
   const patience = Math.round(routine.patience * 100);
@@ -249,16 +311,19 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
             <option value="">Выключено</option>
             <option value="stop">Разговор на остановке</option>
             <option value="bench">Разговор на скамейке</option>
+            <option value="cafe">Разговор в кафе</option>
+            <option value="walk">Совместная прогулка</option>
             <option value="street">Разговор на прогулке</option>
             <option value="wave">Приветствие</option>
           </select>
         </label>
         {markers && <Markers snapshot={snapshot} selected={selected} />}
         <strong>Сейчас</strong>
+        <span>{streetSummary(frame)}</span>
         {!active.length && <span>Пока никто не общается.</span>}
         {active.map((event) => (
           <div key={eventKey(event)} className={styles.encounter}>
-            <span>{describe(event)} · {bonds[relationship(frame.seed, event.first, event.second)]}</span>
+            <span>{describe(event)} · {bonds[relationship(frame.seed, event.first, event.second, memory)]}</span>
             <button
               type="button"
               className="win98-button"
@@ -274,9 +339,9 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
             {frame.residents.map(({ id }) => <option key={id} value={id}>№{id + 1}</option>)}
           </select>
         </label>
-        <span>№{selected + 1} · {status}</span>
+        <span>№{selected + 1} · {occupations[routine.occupation]} · {status}</span>
         <span>Общительность {sociability}% · Дружелюбие {friendliness}% · Терпение {patience}%</span>
-        <span>{contacts.map(({ id }) => '№' + (id + 1) + ' — ' + bonds[relationship(frame.seed, selected, id)]).join(', ')}</span>
+        <span>{contacts.join(', ')}</span>
         <button
           type="button"
           className="win98-button"

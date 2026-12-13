@@ -117,14 +117,16 @@ test('residents face the crossing while yielding and rejoin it when the café vi
 test('a same-home group keeps moving when one resident yields near the doorway', () => {
   const { advanceStreetSimulation, createStreetSimulation } = loadCanvas('metropolis/streetSimulation');
   const settings = { delta: 1 / 30, reducedMotion: false, grip: 1, daylight: 1, solarHour: 12, parkActivity: 1, raining: false, weekend: true };
-  let frame = createStreetSimulation(0, settings);
+  let frame = createStreetSimulation(9, settings);
   let sawYield = false;
   for (let tick = 0; tick < 30 * 75; tick++) {
     frame = advanceStreetSimulation(frame, settings);
     for (const plan of frame.pavementYields) {
-      sawYield = true;
+      const follower = frame.residents[11];
+      sawYield ||= plan.waiter === 10 && follower.activity.kind === 'out' && follower.distance < 2;
       assert.ok(frame.trafficSeconds - plan.startedAt < 5, 'a follower must not freeze the head of the crossing queue');
     }
   }
   assert.ok(sawYield);
+  assert.ok(frame.residents[11].activity.kind !== 'out' || frame.residents[11].distance > 2);
 });

@@ -9,7 +9,7 @@ const { findBus } = loadCanvas('metropolis/traffic');
 const { homeRoutes, localResidentRoute } = loadCanvas('metropolis/residents');
 const { PARK_ROUTES } = loadCanvas('metropolis/residentRoutes');
 const day = { delta: 0.1, daylight: 1, solarHour: 12, grip: 1, parkActivity: 1, raining: false, weekend: true, reducedMotion: false };
-const DEMO_STEPS = 1800;
+const DEMO_STEPS = 3500;
 
 function firstMeeting(place) {
   let frame = createStreetSimulation(42, day);
@@ -52,7 +52,9 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
     const before = frame;
     frame = advanceStreetSimulation(frame, day);
     const busy = new Set();
-    const seats = frame.residents.filter((p) => p.activity.kind === 'park').map((p) => p.activity.seat);
+    const seats = frame.residents
+      .filter((p) => p.activity.kind === 'park' && p.distance < PARK_ROUTES[p.activity.seat].leave)
+      .map((p) => p.activity.seat);
     assert.equal(new Set(seats).size, seats.length);
     for (const event of frame.social.active) {
       seen.add(event.place + '-' + event.kind);
@@ -73,8 +75,11 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
         if (activity.kind === 'back') {
           assert.ok(distance > homeRoutes(id).back.clear);
         }
-        if (activity.kind === 'local') {
-          assert.ok(localResidentRoute(id, activity.place).canStopToTalk(distance));
+        if (event.place === 'cafe') {
+          assert.equal(activity.kind, 'local');
+          assert.notEqual(activity.restUntil, null);
+        } else if (activity.kind === 'local') {
+          assert.ok(localResidentRoute(id, activity.place, activity.seat).canStopToTalk(distance));
           localMeeting = true;
         }
         if (event.place === 'stop') {
@@ -97,7 +102,7 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
       }
     }
   }
-  assert.deepEqual(seen, new Set(['bench-talk', 'street-wave', 'street-talk', 'stop-talk']));
+  assert.deepEqual(seen, new Set(['bench-talk', 'street-wave', 'street-talk', 'stop-talk', 'street-walk', 'cafe-talk']));
   assert.ok(localMeeting);
   assert.ok(meetings.size > 6);
   assert.deepEqual(Array.from(frame.social.recent), Array.from(meetings).reverse().slice(0, 6));
@@ -106,12 +111,15 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
 test('a shared bench conversation alternates gestures, freezes on pause and ends when rain empties the bench', () => {
   const { frame, event } = firstMeeting('bench');
   const walker = frame.walkingResidents.find(({ id }) => id === event.first);
-  const gesture = (time) => gestureFor(walker, frame.walkingResidents, [event], time, false);
+  const gesture = (time) => gestureFor(walker, frame.walkingResidents, [event], time);
   assert.equal(speaker(event, event.start + 0.5), event.first);
   assert.equal(speaker(event, event.start + 1.7), event.second);
   assert.ok(gesture(event.start + 0.5).lift > 0);
   assert.ok(gesture(event.start + 1.7).nod > 0);
   assert.equal(advanceStreetSimulation(frame, { ...day, speed: 0 }).social, frame.social);
+  const speaking = advanceStreetSimulation(frame, { ...day, speed: 5 });
+  const paused = advanceStreetSimulation(speaking, { ...day, reducedMotion: true });
+  assert.equal(paused.walkingResidents, speaking.walkingResidents);
   const wet = advanceStreetSimulation(frame, { ...day, raining: true, parkActivity: 0.52 });
   assert.ok(!wet.social.active.includes(event));
 });

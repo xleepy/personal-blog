@@ -29,13 +29,14 @@ export const PARK_WALKERS: readonly Walk[] = [
   { start: -10.5, end: 9.9, pace: 0.53, rest: 2.6, offset: 18.6, laneOffset: 0.185 },
 ];
 
-export function parkWalkerPose(walk: Walk, time: number) {
+export function parkWalkerPose(walk: Walk, time: number, pathDepth = gardenPathDepth) {
   const { laneOffset } = walk;
   const { position, turnAngle, stride, phase } = walkRoundTrip(walk, time);
-  const depth = gardenPathDepth(position);
+  const depth = pathDepth(position);
   return {
     x: position, z: depth + laneOffset,
-    heading: Math.atan2(depth - gardenPathDepth(position + 0.04), 0.04) + turnAngle,
+    heading: Math.atan2(depth - pathDepth(position + 0.04), 0.04) + turnAngle,
+    turnAngle,
     stride,
     phase,
   };

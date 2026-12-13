@@ -8,12 +8,13 @@ export function speaker(event: Interaction, time: number) {
 }
 
 export function gestureFor(walker: WalkingResident, walkers: readonly WalkingResident[],
-  events: readonly Interaction[], time: number, reducedMotion: boolean) {
+  events: readonly Interaction[], time: number) {
   const event = events.find((item) => partnerOf(item, walker.id) !== undefined);
   if (!event) {
     return;
   }
-  const partner = walkers.find(({ id }) => id === partnerOf(event, walker.id));
+  const partnerId = partnerOf(event, walker.id);
+  const partner = walkers.find(({ id }) => id === partnerId);
   if (!partner) {
     return;
   }
@@ -24,12 +25,12 @@ export function gestureFor(walker: WalkingResident, walkers: readonly WalkingRes
   const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
   const elapsed = time - event.start;
   const edge = Math.min(elapsed, event.end - time);
-  const blend = reducedMotion ? 1 : MathUtils.smoothstep(edge, 0, 0.32);
-  const rhythm = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(elapsed * 8);
+  const blend = MathUtils.smoothstep(edge, 0, 0.32);
+  const rhythm = 0.5 + 0.5 * Math.sin(elapsed * 8);
   const waving = event.kind === 'wave';
   const speaking = speaker(event, time) === walker.id;
-  const seated = event.place === 'bench';
-  const limitedTurn = waving || seated ? MathUtils.clamp(turn, -0.47, 0.47) : turn;
+  const glance = waving || event.place === 'bench' || event.kind === 'walk';
+  const limitedTurn = glance ? MathUtils.clamp(turn, -0.47, 0.47) : turn;
   const heading = pose.heading + limitedTurn * blend;
   if (waving) {
     return { heading, lift: blend * (0.8 + 0.2 * rhythm), nod: 0 };

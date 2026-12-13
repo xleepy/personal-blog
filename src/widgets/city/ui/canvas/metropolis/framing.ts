@@ -15,6 +15,8 @@ const targets = {
   crossing: { x: CROSSING_X, y: 0.25, z: streetDepth(CROSSING_X) },
   park: { x: bench, y: 0.3, z: benchDepth(bench) },
   homes: { x: CROSSING_X, y: 0.95, z: 1.7 },
+  taxi: { x: 8.1, y: 0.33, z: 5.05 },
+  delivery: { x: -13.9, y: 0.33, z: 0.1 },
 };
 
 export type CityFocus = keyof typeof targets;

@@ -132,6 +132,7 @@ test('residents reach the stop on foot, cross safely and board in arrival order 
 });
 
 test('residents reserve the cafe and market, visit on the city side and return home', () => {
+  const { reservedLocalPlace } = load('metropolis/residents.ts');
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const { SIDEWALK_OUTSIDE, streetDepth } = load('metropolis/street.ts');
   const settings = { delta: 1 / 24, reducedMotion: false, grip: 0.78, daylight: 1, solarHour: 12, parkActivity: 0.52, raining: true };
@@ -151,8 +152,12 @@ test('residents reserve the cafe and market, visit on the city side and return h
         continue;
       }
       assert.equal(purpose, activity.place);
-      assert.ok(!booked.has(activity.place), 'only one resident may reserve a place');
-      booked.add(activity.place);
+      const reservation = reservedLocalPlace(frame.residents[id]);
+      if (reservation) {
+        const key = reservation.place === 'market' ? 'market' : `cafe-${reservation.seat}`;
+        assert.ok(!booked.has(key), 'only one resident may reserve the same chair or display');
+        booked.add(key);
+      }
       const { pose } = frame.walkingResidents.find((resident) => resident.id === id);
       assert.ok(pose.z < streetDepth(pose.x) - SIDEWALK_OUTSIDE + 0.2, 'the resident stays on the city side');
       if (activity.restUntil === null) {
@@ -183,7 +188,7 @@ test('a cafe visitor slows down, sits, and stands up before leaving', () => {
   const route = localResidentRoute(resident.id, 'cafe');
   const approaching = {
     ...resident, purpose: 'cafe', distance: route.stopAt - 0.6,
-    activity: { kind: 'local', place: 'cafe', restUntil: null },
+    activity: { kind: 'local', place: 'cafe', seat: 1, restUntil: null },
   };
   let frame = { ...initial, residents: [approaching] };
   const approachSpeeds = [];
@@ -235,6 +240,7 @@ test('a cafe visitor slows down, sits, and stands up before leaving', () => {
 });
 
 test('workers leave once in the morning and a night shift retains its date after midnight', () => {
+  const { BOARD_SECONDS } = load('metropolis/transit.ts');
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const initial = createStreetSimulation(0);
   const [nightWorker, dayWorker] = initial.residents;
@@ -244,26 +250,39 @@ test('workers leave once in the morning and a night shift retains its date after
     const frame = advanceStreetSimulation({ ...initial, residents: [ready] }, { ...settings, ...clock });
     return frame.residents[0];
   }
+  function finishBoarding(person, clock) {
+    const boarding = { ...person, activity: { kind: 'boarding', elapsed: BOARD_SECONDS - settings.delta / 2 } };
+    const frame = advanceStreetSimulation({ ...initial, residents: [boarding] }, { ...settings, ...clock });
+    const passenger = frame.residents[0];
+    assert.equal(passenger.activity.kind, 'away');
+    assert.equal(passenger.pendingShift, undefined);
+    return passenger;
+  }
   const monday = { solarHour: 5.25, localHour: 8.25, localDay: 100 };
   const work = departure(dayWorker, monday);
   assert.equal(work.activity.kind, 'out');
   assert.equal(work.purpose, 'work');
-  assert.equal(work.lastWorkDay, monday.localDay);
-  assert.notEqual(departure(work, monday).purpose, 'work');
+  assert.equal(work.lastWorkDay, undefined);
+  assert.equal(work.pendingShift, monday.localDay);
+  const arrived = finishBoarding(work, monday);
+  assert.equal(arrived.lastWorkDay, monday.localDay);
+  assert.notEqual(departure(arrived, monday).purpose, 'work');
   const evening = departure(dayWorker, { ...monday, solarHour: 9, localHour: 17 });
   assert.notEqual(evening.activity.kind, 'home');
   assert.notEqual(evening.purpose, 'work');
   assert.notEqual(departure(dayWorker, { ...monday, weekend: true }).purpose, 'work');
-  assert.equal(departure(work, { ...monday, localDay: 101 }).purpose, 'work');
+  assert.equal(departure(arrived, { ...monday, localDay: 101 }).purpose, 'work');
 
   const night = { solarHour: 23, localHour: 23, localDay: 100, daylight: 0 };
   const shift = departure(nightWorker, night);
   assert.equal(shift.purpose, 'work');
-  assert.equal(shift.lastWorkDay, night.localDay);
+  assert.equal(shift.pendingShift, night.localDay);
   const earlyMorning = { ...night, solarHour: 3, localHour: 3, localDay: 101 };
-  assert.notEqual(departure(shift, earlyMorning).purpose, 'work');
-  assert.equal(departure(nightWorker, earlyMorning).lastWorkDay, night.localDay);
-  assert.equal(departure(shift, { ...night, localDay: 101 }).purpose, 'work');
+  const overnight = finishBoarding(shift, earlyMorning);
+  assert.equal(overnight.lastWorkDay, night.localDay);
+  assert.notEqual(departure(overnight, earlyMorning).purpose, 'work');
+  assert.equal(departure(nightWorker, earlyMorning).pendingShift, night.localDay);
+  assert.equal(departure(overnight, { ...night, localDay: 101 }).purpose, 'work');
 });
 
 test('residents wait for a clear boulevard and enough red time to reach the opposite sidewalk', () => {
@@ -297,7 +316,7 @@ test('residents walk at sidewalk pace and save their faster pace for the crossin
   const delta = 1 / 60;
   const [person] = initial.residents;
   const home = HOME_ROUTES[0].out;
-  const cafe = LOCAL_ROUTES[0].cafe;
+  const cafe = LOCAL_ROUTES[0].cafe[1];
   const sidewalkPace = Math.max(...WALKERS.map(({ pace }) => pace));
 
   function advance({ activity, distance, grip = 1, traffic = initial.traffic }) {
@@ -310,7 +329,7 @@ test('residents walk at sidewalk pace and save their faster pace for the crossin
   for (const [activity, distance] of [
     [{ kind: 'out' }, home.gate / 2],
     [{ kind: 'out' }, (home.clear + home.length) / 2],
-    [{ kind: 'local', place: 'cafe', restUntil: null }, cafe.stopAt / 2],
+    [{ kind: 'local', place: 'cafe', seat: 1, restUntil: null }, cafe.stopAt / 2],
   ]) {
     const speed = (advance({ activity, distance }) - distance) / delta;
     assert.ok(speed > 0 && speed <= sidewalkPace);

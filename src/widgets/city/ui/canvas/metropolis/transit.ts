@@ -57,6 +57,10 @@ export function queuePosition(place: number) {
   return BUS_STOP.x - 0.72 - place * 0.58;
 }
 
+// Keep the roof beside the queue so the camera can see boarding through the open frame.
+const benchX = queuePosition(QUEUE_CAPACITY - 1) - 0.89;
+export const SHELTER_BENCH = { x: benchX, z: streetDepth(benchX) + 2.57 };
+
 const TURN_SECONDS = 0.22;
 const doorwayWalk = planWalk(curbAcross - insideAcross, 0.88);
 const firstQueuePosition = queuePosition(0);

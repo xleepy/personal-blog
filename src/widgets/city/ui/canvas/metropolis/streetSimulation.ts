@@ -1,8 +1,11 @@
 import { MathUtils } from 'three';
-import { advanceInteractions, stoppedToTalk, type SocialLife } from './interactions';
+import { pedestrianActivity } from './appearance';
+import { advanceInteractions, createSocialLife, stoppedToTalk, type SocialLife } from './interactions';
 import { advancePavementYields, type PavementYield } from './pavementYield';
-import { placeResidents, type WalkingResident } from './pedestrianSpacing';
+import { placeResidents } from './pedestrianSpacing';
+import { faceResidents, type VisibleResident } from './residentMotion';
 import { PARK_WALKERS } from './parkRoutes';
+import { getParkVisitors, type ParkVisitor } from './parkVisitors';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
 import { getSidewalkActivity, type SidewalkWalker } from './sidewalkActivity';
 import { advanceSnow, type SnowConditions } from './snow';
@@ -38,50 +41,60 @@ export type StreetSimulation = {
   traffic: readonly LaneTraffic[];
   sidewalkWalkers: readonly SidewalkWalker[];
   parkWalkers: readonly number[];
+  parkVisitors: readonly ParkVisitor[];
   sideStreetWalkers: readonly number[];
   fraction: number;
   initialized: boolean;
   seed: number;
   residents: readonly Resident[];
   social: SocialLife;
-  walkingResidents: readonly WalkingResident[];
+  walkingResidents: readonly VisibleResident[];
   pavementYields: readonly PavementYield[];
   signal: Signal;
 };
 
 type StreetStart = Partial<Pick<
   StreetConditions,
-  'daylight' | 'parkActivity' | 'raining' | 'solarHour' | 'localHour' | 'weekend'
+  'daylight' | 'parkActivity' | 'raining' | 'grip' | 'snow' | 'solarHour' | 'localHour' | 'localDay' | 'weekend'
 >>;
 
 export function createStreetSimulation(seed = 0, {
   daylight = 1,
   parkActivity = 1,
   raining = false,
+  grip = 1,
+  snow,
   solarHour = 12,
   localHour = solarHour,
+  localDay,
   weekend = false,
 }: StreetStart = {}): StreetSimulation {
+  const snowCover = snow ? advanceSnow(null, snow, 0) : null;
+  const density = trafficDensity(localHour, daylight, weekend);
+  const bicycleAllowed = canCycle({ daylight, raining, grip, snowCover });
   return {
     raining,
     umbrellaOpen: raining ? 1 : 0,
-    snowCover: null,
-    snowSource: null,
+    snowCover,
+    snowSource: snow?.source ?? null,
     roadWetness: null,
     puddleRain: null,
 
     trafficSeconds: INITIAL_TRAFFIC_SECONDS,
     walkingSeconds: 0,
-    traffic: createCityTraffic(),
+    traffic: createCityTraffic({ seed, density, daylight, bicycleAllowed }),
     sidewalkWalkers: [],
     parkWalkers: [],
+    parkVisitors: [],
     sideStreetWalkers: [],
     fraction: 0,
     initialized: false,
 
     seed,
-    social: { active: [], recent: [], availableAt: {} },
-    residents: createResidents(seed, INITIAL_TRAFFIC_SECONDS, daylight, parkActivity, localHour, weekend),
+    social: createSocialLife(),
+    residents: createResidents({
+      seed, time: INITIAL_TRAFFIC_SECONDS, daylight, parkActivity, localHour, weekend, localDay,
+    }),
     walkingResidents: [],
     pavementYields: [],
     signal: streetSignal(INITIAL_TRAFFIC_SECONDS),
@@ -98,6 +111,7 @@ export type SunlightAt = (seconds: number) => {
 
 type StreetConditions = {
   raining: boolean;
+  seekShelter?: boolean;
   reducedMotion: boolean;
   speed?: number;
   snow?: SnowConditions;
@@ -210,6 +224,12 @@ function advanceUmbrellas(previous: StreetSimulation, step: number, { raining, s
   return MathUtils.clamp(previous.umbrellaOpen + change, 0, 1);
 }
 
+function canCycle({ daylight, raining, grip, snowCover }: {
+  daylight: number; raining: boolean; grip: number; snowCover: number | null;
+}) {
+  return daylight >= 0.6 && !raining && grip === 1 && snowCover === 0;
+}
+
 function trafficDensity(hour: number, daylight: number, weekend: boolean) {
   if (commuting(hour, weekend)) {
     return 1;
@@ -248,8 +268,20 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     initial: !previous.initialized,
     walkingRate,
     daylight,
+    localHour,
     parkActivity,
   });
+
+  const attendance = pedestrianActivity(daylight, localHour);
+  const streetActivity = attendance * MathUtils.lerp(0.78, 1, parkActivity);
+  const sideStreetWalkerCount = Math.round(SIDE_STREET_WALKS.length * streetActivity);
+  const sideStreetWalkers = activeWalks(
+    SIDE_STREET_WALKS,
+    previous.sideStreetWalkers,
+    sideStreetWalkerCount,
+    !previous.initialized,
+    (walk) => step > 0 && sideStreetWalkerPose(walk, walkingSeconds).stride === 0,
+  );
 
   const { seed } = previous;
   let { traffic, residents, social, pavementYields } = previous;
@@ -267,16 +299,15 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
       daylight,
       parkActivity,
       walkingRate,
+      seekShelter: conditions.seekShelter,
+      social,
       sidewalkWalkers,
       traffic,
       bus,
     };
 
     const density = trafficDensity(localHour, daylight, weekend);
-    const bicycleAllowed = daylight >= 0.6
-      && !raining
-      && conditions.grip === 1
-      && snowCover === 0;
+    const bicycleAllowed = canCycle({ daylight, raining, grip, snowCover });
     traffic = advanceCityTraffic(traffic, {
       signal,
       delta: step,
@@ -287,6 +318,10 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
       seed,
       density,
       bicycleAllowed,
+      sideStreetWalkers,
+      sidewalkWalkers,
+      walkingSeconds,
+      walkingRate,
     });
     movedBus = findBus(traffic);
 
@@ -309,32 +344,30 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     traffic = applyPassengerVisit(traffic, movedBus, visit);
   }
 
-  const streetActivity = MathUtils.lerp(0.62, 1, daylight) * MathUtils.lerp(0.78, 1, parkActivity);
-  const sideStreetWalkerCount = Math.round(SIDE_STREET_WALKS.length * streetActivity);
-  const sideStreetWalkers = activeWalks(
-    SIDE_STREET_WALKS,
-    previous.sideStreetWalkers,
-    sideStreetWalkerCount,
-    !previous.initialized,
-    (walk) => step > 0 && sideStreetWalkerPose(walk, walkingSeconds).stride === 0,
-  );
   const passing = sidewalkWalkers.map(({ pose, sidewalkOffset }) => ({
     x: pose.x,
     z: streetDepth(pose.x) + sidewalkOffset,
   }));
+  const parkVisitors = getParkVisitors(previous.parkVisitors, attendance * parkActivity, walkingSeconds);
+  for (const { pose, dog } of parkVisitors) {
+    passing.push(pose);
+    if (dog) {
+      passing.push(dog);
+    }
+  }
   for (const index of sideStreetWalkers) {
     const walk = SIDE_STREET_WALKS[index];
     if (walk.route === 'boulevard') {
       passing.push(sideStreetWalkerPose(walk, walkingSeconds));
     }
   }
-  const walkingResidents = placeResidents(residents, passing, previous.walkingResidents, step, {
+  const walkers = placeResidents(residents, passing, previous.walkingResidents, step, {
     plans: pavementYields,
     time: trafficSeconds,
   });
 
   if (movedBus) {
-    social = advanceInteractions(social, residents, walkingResidents, {
+    social = advanceInteractions(social, residents, walkers, {
       seed,
       time: trafficSeconds,
       localHour,
@@ -347,7 +380,10 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     });
   }
 
-  const parkWalkerCount = Math.round(PARK_WALKERS.length * MathUtils.lerp(0.38, 1, daylight) * parkActivity);
+  const walkingResidents = faceResidents(walkers, previous.walkingResidents, {
+    active: social.active, time: trafficSeconds, delta: step, umbrellaOpen,
+  });
+  const parkWalkerCount = Math.round(PARK_WALKERS.length * attendance * parkActivity);
   return {
     raining,
     umbrellaOpen,
@@ -360,6 +396,7 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     walkingSeconds,
     traffic,
     sidewalkWalkers,
+    parkVisitors,
     parkWalkers: activeWalks(
       PARK_WALKERS,
       previous.parkWalkers,

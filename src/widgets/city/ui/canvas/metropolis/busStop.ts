@@ -7,8 +7,12 @@ import { BOARD_SECONDS, BUS_STOP_DISTANCE, DOOR_MARGIN, EXIT_SECONDS, MAX_DWELL_
 
 type Conditions = { seed: number; time: number; localHour: number; weekend: boolean; parkActivity: number };
 
+export function passengerCount(people: readonly Resident[]) {
+  return people.filter(({ activity }) => activity.kind === 'stop' || activity.kind === 'shelter').length;
+}
+
 export function busWeight(person: Resident, people: readonly Resident[], conditions: Conditions & { bus: Bus }) {
-  const queueLength = people.filter(({ activity }) => activity.kind === 'stop').length;
+  const queueLength = passengerCount(people);
   if (queueLength >= QUEUE_CAPACITY) {
     return 0;
   }
@@ -35,7 +39,7 @@ export function queueOrder(people: readonly Resident[]) {
 
 export function tiredOfWaiting(person: Resident, joinedAt: number, conditions: Conditions & { bus: Bus }) {
   const { bus, seed, time, parkActivity } = conditions;
-  if (bus.visit.phase === 'stopped' || secondsToStop(bus) <= 4) {
+  if (person.purpose === 'work' || bus.visit.phase === 'stopped' || secondsToStop(bus) <= 4) {
     return false;
   }
   const patience = (18 + preference(seed, person.id, person.trip, 'patience') * 58) * parkActivity;
@@ -43,6 +47,9 @@ export function tiredOfWaiting(person: Resident, joinedAt: number, conditions: C
 }
 
 function willBoard(person: Resident, joinedAt: number, conditions: Conditions) {
+  if (person.purpose === 'work') {
+    return true;
+  }
   const { time, seed, localHour, parkActivity, weekend } = conditions;
   const rushBonus = commuting(localHour, weekend) ? 0.05 : 0;
   const badWeatherBonus = (1 - parkActivity) * 0.15;

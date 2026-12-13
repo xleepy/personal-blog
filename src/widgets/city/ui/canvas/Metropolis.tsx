@@ -103,12 +103,16 @@ export function Metropolis({
   const darkness = 1 - sky.daylight;
   const lights = useMemo(() => new Color().setScalar(darkness * 0.88), [darkness]);
 
-  const { grip, outfit, minimumHeadlamps, season, winter, holidaySeason, parkActivity } = getCityAppearance({
+  const {
+    grip, outfit, minimumHeadlamps, season, winter, holidaySeason, parkActivity, raining, seekShelter,
+  } = getCityAppearance({
     month: calendarMonth,
     latitude: weather?.latitude ?? latitude,
     temperature: weather?.temperature,
     condition: weather?.condition,
     precipitation: visuals.precipitation,
+    rainRate: visuals.rainRate,
+    windSpeed: weather?.windSpeed,
   });
   const geometry = useMemo(() => createMetropolisGeometry(season), [season]);
   const tint = useMemo(() => cityTint(elevation, visuals.skyMute, winter), [elevation, visuals.skyMute, winter]);
@@ -125,7 +129,6 @@ export function Metropolis({
     intensity: visuals.rainIntensity,
     override: snowOverride,
   });
-  const raining = visuals.precipitation === 'rain' && visuals.rainIntensity > 0;
   const simulationSeed = onSeconds ? view.seed : undefined;
 
   function drawSurfaces({ snowCover, roadWetness, puddleRain, trafficSeconds }: StreetSurfaces) {
@@ -298,6 +301,7 @@ export function Metropolis({
           raining={raining}
           daylight={sky.daylight}
           parkActivity={parkActivity}
+          seekShelter={seekShelter}
           reducedMotion={reducedMotion}
           speed={view.speed}
           snow={snow}

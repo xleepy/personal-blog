@@ -1,28 +1,31 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
-  BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, MathUtils,
+  BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh,
   type MeshBasicMaterial, SphereGeometry,
 } from 'three';
 import { castSunShadow } from '../citySunlight';
 import { createContactShadowGeometry, sideStreetIncline, vehicleShadow, walkerShadow } from './contactShadows';
-import { gestureFor } from './gestures';
+import { DOG_PARTS, drawDog } from './dogModel';
+import { umbrellaOpening, type VisibleResident } from './residentMotion';
 import { createPartPainter, type Actor } from './actorPainter';
 import { drawWalker, WALKER_PARTS } from './walkerModel';
 import type { Outfit } from './appearance';
 import { PARK_WALKERS, PARK_WALKWAY_Y, parkWalkerPose } from './parkRoutes';
+import { PARK_VISITS } from './parkVisitors';
 import { boulevardWalkingHeight } from './sideStreet';
 import { SIDE_STREET_WALKS, sideStreetWalkerPose } from './sideStreetWalkers';
-import { CROSSING_X, STREET_Y, WALKERS, boulevardVehiclePose, streetDepth, streetHeading } from './street';
+import { CROSSING_X, STREET_Y, WALKERS, streetDepth, streetHeading } from './street';
+import { drawStreetServices, SERVICE_PEDESTRIANS, PARCEL_PARTS } from './streetServices';
 import { createStreetPlayback, isStreetPaused, type StreetSimulation, type SunlightAt } from './streetSimulation';
-import { CITY_VEHICLE_COUNT, getCarOnSideStreet, signalsTurn, vehicleX } from './traffic';
+import { CITY_VEHICLE_COUNT, getCarOnSideStreet, signalsTurn, vehiclePose } from './traffic';
 import { occupiedApartments, preparingApartments } from './residents';
 import { RESIDENT_COUNT } from './buildings';
 import type { WindowLayer } from './windows';
 import type { SnowConditions } from './snow';
 import type { RoadWeather } from './roadWetness';
 import { BICYCLE_PARTS } from './bicycleModel';
-import { BUS_PARTS, CAR_PARTS, CARGO_PARTS, drawDeliveryCargo, drawVehicle } from './vehicleModels';
+import { BUS_PARTS, CAR_PARTS, drawVehicle } from './vehicleModels';
 
 const HEADLAMP_OFF = new Color('#a4b7c1');
 const HEADLAMP_ON = new Color('#ffebbe');
@@ -31,9 +34,10 @@ const SIGNAL_BULB = {
   amber: { offset: 0, paint: '#efb678' },
   red: { offset: 0.045, paint: '#e66c64' },
 };
-const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + RESIDENT_COUNT;
-const MAX_VEHICLE_PARTS = (CITY_VEHICLE_COUNT - 1) * CAR_PARTS + BUS_PARTS + CARGO_PARTS;
-const MAX_ACTOR_PARTS = MAX_PEDESTRIANS * WALKER_PARTS + BICYCLE_PARTS + 6;
+const MAX_PEDESTRIANS = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length + RESIDENT_COUNT
+  + SERVICE_PEDESTRIANS + PARK_VISITS.length;
+const MAX_VEHICLE_PARTS = (CITY_VEHICLE_COUNT - 1) * CAR_PARTS + BUS_PARTS;
+const MAX_ACTOR_PARTS = MAX_PEDESTRIANS * WALKER_PARTS + BICYCLE_PARTS + PARCEL_PARTS + DOG_PARTS + 6;
 
 // The unlit material keeps the city's time-of-day tint. Shade the faces of the
 // shared box once so even small, single-colour parts have a readable silhouette.
@@ -87,6 +91,7 @@ type StreetProps = {
   raining: boolean;
   daylight: number;
   parkActivity: number;
+  seekShelter?: boolean;
   reducedMotion: boolean;
   speed: number;
 };
@@ -164,6 +169,7 @@ export function StreetActivity(props: StreetProps) {
       grip,
       daylight,
       parkActivity,
+      seekShelter: props.seekShelter,
       solarHour,
       localDay,
       localHour,
@@ -217,7 +223,7 @@ export function StreetActivity(props: StreetProps) {
     for (const lane of frame.traffic) {
       const { vehicles } = lane;
       for (const vehicle of vehicles) {
-        const pose = boulevardVehiclePose(vehicleX(vehicle), vehicle.direction);
+        const pose = vehiclePose(vehicle);
         vehicleShadow(contacts.place(pose), vehicle);
         const parts = vehicle.kind === 'bicycle' ? place(pose) : vehicleParts.place(pose);
         drawVehicle(parts, vehicle, headlamps, lampPaint, blink && signalsTurn(vehicle));
@@ -227,33 +233,27 @@ export function StreetActivity(props: StreetProps) {
         continue;
       }
 
-      const { pose, car, distance, delivery } = sideStreetCar;
+      const { pose, car, distance } = sideStreetCar;
       vehicleShadow(contacts.place(pose), car, sideStreetIncline(lane.street, distance));
       const part = vehicleParts.place(pose);
       drawVehicle(part, car, headlamps, lampPaint, blink && distance < 6);
-      if (delivery?.phase === 'unloading') {
-        drawDeliveryCargo(part);
-      }
     }
+    drawStreetServices(frame.traffic, frame.trafficSeconds, { place, shadow: contacts.place, outfit, reducedMotion });
 
     const paintPedestrian = (
       actor: Actor,
       pose: { phase: number; stride: number; sit?: number },
       index: number,
       canopy = 1,
-      gesture?: ReturnType<typeof gestureFor>,
+      gesture?: VisibleResident['gesture'],
     ) => {
-      const delay = (index % 5) * 0.15;
-      const opening = canopy * MathUtils.smoothstep(frame.umbrellaOpen, delay, delay + 0.4);
-      const facing = gesture ? { ...actor, heading: gesture.heading } : actor;
-      const carriesUmbrella = index % 3 !== 1;
-      const showUmbrella = carriesUmbrella && opening > 0;
-      const umbrella = showUmbrella && canopies
-        ? { paint: canopies.place(facing), opening }
+      const opening = umbrellaOpening(index, frame.umbrellaOpen, canopy);
+      const umbrella = opening > 0 && canopies
+        ? { paint: canopies.place(actor), opening }
         : undefined;
 
-      walkerShadow(contacts.place(facing), pose.sit);
-      drawWalker(place(facing), {
+      walkerShadow(contacts.place(actor), pose.sit);
+      drawWalker(place(actor), {
         gesture,
         sit: pose.sit,
         phase: pose.phase,
@@ -285,10 +285,25 @@ export function StreetActivity(props: StreetProps) {
       paintPedestrian(pose, pose, sideStreetIndex + index);
     }
 
-    for (const walker of frame.walkingResidents) {
-      const { id, pose } = walker;
-      const gesture = gestureFor(walker, frame.walkingResidents, frame.social.active, frame.trafficSeconds, reducedMotion);
-      paintPedestrian(pose, pose, sideStreetIndex + SIDE_STREET_WALKS.length + id, pose.umbrella, gesture);
+    for (const { lookIndex, pose, facing, gesture } of frame.walkingResidents) {
+      paintPedestrian({ ...pose, heading: facing }, pose, lookIndex, pose.umbrella, gesture);
+    }
+
+    for (const { pose, kind, dog } of frame.parkVisitors) {
+      const running = kind === 'run';
+      walkerShadow(contacts.place(pose));
+      drawWalker(place(pose), {
+        index: running ? 31 : 30,
+        phase: pose.phase,
+        stride: reducedMotion ? 0 : pose.stride,
+        running,
+        walkingDog: !!dog,
+        outfit,
+      });
+      if (dog) {
+        contacts.place(dog)([0, 0.012, 0], [0.36, 1, 0.18], '#000000');
+        drawDog(place, dog, frame.walkingSeconds);
+      }
     }
 
     const { offset, paint } = SIGNAL_BULB[frame.signal];
@@ -354,7 +369,7 @@ export function StreetActivity(props: StreetProps) {
       <instancedMesh
         ref={shadows}
         name="street-contact-shadows"
-        args={[shadowGeometry, undefined, CITY_VEHICLE_COUNT + MAX_PEDESTRIANS]}
+        args={[shadowGeometry, undefined, CITY_VEHICLE_COUNT + MAX_PEDESTRIANS + 1]}
         count={0}
         frustumCulled={false}
       >

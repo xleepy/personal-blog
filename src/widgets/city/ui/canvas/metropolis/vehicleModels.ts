@@ -2,6 +2,7 @@ import type { Color } from 'three';
 import type { AddPart } from './actorPainter';
 import { carBody, type Bus, type Car, type CarBody, type Vehicle } from './traffic';
 import { drawBicycle } from './bicycleModel';
+import { taxiFare } from './taxi';
 import { BUS_DOOR, BUS_HALF_LENGTH, BUS_WIDTH } from './transit';
 
 const CAR_PAINT = ['#68878d', '#a16b62', '#aab4ba', '#747b9c', '#9d8d72', '#59747b'];
@@ -15,20 +16,25 @@ const TURN_SIGNAL_PAINT = '#ffb452';
 const DOOR_REAR_X = BUS_DOOR.along - BUS_DOOR.width / 2;
 const DOOR_FRONT_X = BUS_DOOR.along + BUS_DOOR.width / 2;
 
-export const CAR_PARTS = 15;
+// A sedan with a roof sign and checkered panels is the largest part count.
+export const CAR_PARTS = 21;
 export const BUS_PARTS = 31;
-export const CARGO_PARTS = 3;
 
-export function drawDeliveryCargo(part: AddPart) {
-  part([-0.84, 0.042, 0], [0.29, 0.061, 0.33], '#7a6450');
-  part([-0.85, 0.152, -0.07], [0.23, 0.17, 0.15], '#c89562');
-  part([-0.77, 0.126, 0.098], [0.13, 0.118, 0.13], '#d4af7e');
+function drawTaxiSign(part: AddPart, width: number, roof: number, available: boolean) {
+  const trim = '#39363a';
+  part([-0.04, roof + 0.012, 0], [0.19, 0.026, 0.16], trim);
+  part([-0.04, roof + 0.056, 0], [0.16, 0.065, 0.14], available ? '#fff1aa' : '#dc8c28', 0, available);
+  for (const side of [-1, 1]) {
+    for (const offset of [-0.12, 0, 0.12]) {
+      part([offset, 0.171, side * width / 2], [0.06, 0.054, 0.008], trim);
+    }
+  }
 }
 
 function drawCar(part: AddPart, car: Car, headlamps: number, lampPaint: Color, indicating = false) {
   const body = carBody(car);
   const { length, width, cabinX, cabinLength, cabinHeight, glassLength, lean } = CAR_BODIES[body];
-  const paint = CAR_PAINT[car.paint];
+  const paint = car.taxi ? '#ffc03a' : CAR_PAINT[car.paint];
   const upperPaint = body === 'van' ? '#e5e3d4' : paint;
   const cabinBase = 0.21;
   const roof = cabinBase + cabinHeight;
@@ -37,6 +43,11 @@ function drawCar(part: AddPart, car: Car, headlamps: number, lampPaint: Color, i
   part([0, 0.154, 0], [length, 0.145, width], paint);
   part([cabinX, cabinBase + cabinHeight / 2, 0], [cabinLength, cabinHeight, width - 0.052], upperPaint);
   part([cabinFront - 0.013, roof - glassHeight * 0.64, 0], [0.054, glassHeight, width - 0.11], '#3c596c', lean);
+  if (car.taxi) {
+    const pickup = taxiFare(car.trip) === 'pickup';
+    const available = car.taxi.phase === 'departed' ? !pickup : pickup;
+    drawTaxiSign(part, width, roof, available);
+  }
   for (const side of [-1, 1]) {
     const windowSide = side * (width - 0.05) / 2;
     part([cabinFront - 0.053 - glassLength / 2, roof - glassHeight * 0.64, windowSide],

@@ -7,6 +7,8 @@ const { loadCanvas: load } = require('./load-source.cjs');
 const TICK = 1 / 60;
 const DAY = {
   delta: TICK, signal: 'green', time: 5, grip: 1, daylight: 1, seed: 0,
+  density: 1, bicycleAllowed: false,
+  sidewalkWalkers: [], sideStreetWalkers: [], walkingSeconds: 0, walkingRate: 1,
   crossingBusy: { 1: false, [-1]: false },
 };
 

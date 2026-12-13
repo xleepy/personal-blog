@@ -57,11 +57,57 @@ test('seasonal layers preserve the auburn walker, tote and signature scarf / umb
   assert.notDeepEqual(summer, draw({ index: 1 }).parts);
 });
 
+test('a speaker lowers the right hand, grips an opening umbrella and keeps gesturing on the left', () => {
+  const { createStreetSimulation, advanceStreetSimulation } = loadCanvas('metropolis/streetSimulation');
+  const { umbrellaOpening } = loadCanvas('metropolis/residentMotion');
+  const day = {
+    delta: 1 / 60, solarHour: 13, daylight: 1, weekend: true, reducedMotion: false,
+    grip: 1, parkActivity: 1, raining: false, outfit: 'shirt',
+  };
+  const rain = { ...day, grip: 0.78, parkActivity: 0.52, raining: true, outfit: 'raincoat' };
+  let frame = createStreetSimulation(42, day);
+  let previous;
+  let raisedRight = false;
+  let raisedLeft = false;
+  let opened = false;
+  let opening;
+  for (let tick = 0; tick < 300; tick++) {
+    const weather = tick >= 102 && tick < 204 ? rain : day;
+    frame = advanceStreetSimulation(frame, weather);
+    const { pose, lookIndex, gesture } = frame.walkingResidents.find(({ id }) => id === 9);
+    opening = umbrellaOpening(lookIndex, frame.umbrellaOpen, pose.umbrella);
+    const { parts, canopies } = draw({ ...pose, index: lookIndex, gesture, outfit: weather.outfit }, opening);
+    const hands = parts.filter(({ size }) => size[0] === 0.034 && size[1] === 0.038);
+    assert.equal(hands.length, 2);
+    if (previous) {
+      for (const [side, { position }] of hands.entries()) {
+        const change = position.map((value, axis) => value - previous[side].position[axis]);
+        assert.ok(Math.hypot(...change) < 0.04, `hand ${side} jumped at tick ${tick}`);
+      }
+    }
+    previous = hands;
+    const [left, right] = hands;
+    raisedRight ||= opening === 0 && right.position[0] > 0.12;
+    raisedLeft ||= opening > 0 && left.position[0] > 0.12;
+    opened ||= opening === 1;
+    if (opening > 0) {
+      const shaft = parts.find(({ paint }) => paint === '#3c4752');
+      const top = canopies[0].position;
+      const handle = shaft.position.map((center, axis) => 2 * center - top[axis]);
+      assert.ok(handle.every((value, axis) => Math.abs(value - right.position[axis]) < 1e-8));
+    }
+  }
+  assert.ok(raisedRight, 'the right hand first gestures in clear weather');
+  assert.ok(raisedLeft, 'the left hand takes over during the shower');
+  assert.ok(opened, 'the umbrella opens fully');
+  assert.equal(opening, 0, 'the umbrella closes again');
+});
+
 test('walking, sitting and waving through weather transitions stay inside the shared instance budget', () => {
   for (let index = 0; index < 35; index++) {
     for (const outfit of ['shirt', 'coat', 'raincoat']) {
       for (const sit of [0, 0.5, 1]) {
-        const pose = { index, outfit, sit, phase: 1, stride: 1 - sit, gesture: { heading: 1, lift: 1, nod: 0 } };
+        const pose = { index, outfit, sit, phase: 1, stride: 1 - sit, gesture: { leftHand: false, lift: 1, nod: 0 } };
         for (const opening of [0, 0.4, 1]) {
           const { parts, canopies } = draw(pose, opening);
           assert.ok(parts.length <= WALKER_PARTS);
@@ -80,7 +126,7 @@ test('a forward spacing adjustment keeps a planted sole in place', () => {
   const { createResidents, residentPose } = loadCanvas('metropolis/residents.ts');
   const { placeResidents } = loadCanvas('metropolis/pedestrianSpacing.ts');
   const { walkingFoot, walkingPhase } = loadCanvas('metropolis/walkingGait.ts');
-  const [resident] = createResidents(0, 5, 1, 1, 12, false);
+  const [resident] = createResidents({ seed: 0, time: 5, daylight: 1, parkActivity: 1, localHour: 12, weekend: false });
   const person = {
     ...resident, distance: 2, phase: walkingPhase(0.10), stride: 1,
     activity: { kind: 'local', place: 'cafe', restUntil: null },

@@ -1,4 +1,5 @@
 import { Color, Float32BufferAttribute, type BufferGeometry } from 'three';
+import { STREET_BLOCKS } from './buildings';
 import type { CityLights } from './cityLights';
 import { MeshBuilder, type Point } from './meshBuilder';
 import {
@@ -9,7 +10,7 @@ import {
   CROSSING_X, LANE_OFFSET, PARK_APRON_OUTSIDE, SIDEWALK_OFFSET, SIDEWALK_OUTSIDE, SIDEWALK_Y,
   STREET_HALF_WIDTH, STREET_Y, streetDepth,
 } from './street';
-import { BUS_STOP, QUEUE_CAPACITY, queuePosition } from './transit';
+import { BUS_STOP, SHELTER_BENCH } from './transit';
 import { buildBench } from './streetFurniture';
 
 const ASPHALT = new Color('#465360');
@@ -171,8 +172,13 @@ function buildBoulevard(body: MeshBuilder, lights: CityLights, road: MeshBuilder
       { near: center + 0.065, far: center - 0.065, height: STREET_Y + 0.004, color: ROAD_MARKING });
   }
 
-  for (let x = -25; x < 25; x += 3.8) {
-    const z = streetDepth(x) - SIDEWALK_OFFSET - 1.05;
+  // Place posts in the gaps between shops, clear of the doorway paths and open umbrellas.
+  const gaps = STREET_BLOCKS.slice(1).map(({ x, width }, i) => {
+    const previous = STREET_BLOCKS[i];
+    return (previous.x + previous.width / 2 + x - width / 2) / 2;
+  });
+  for (const x of [-25, -21.2, -17.4, ...gaps, 14.5, 18.3, 22.1]) {
+    const z = streetDepth(x) - 3.15;
     if (!isNearSideStreet(x, z, 0.13)) {
       buildStreetLamp(body, lights, x, z);
       reflections.push({ x, z: streetDepth(x) - 0.43, acrossX: 0, acrossZ: 1 });
@@ -225,9 +231,7 @@ function buildSideStreet(body: MeshBuilder, road: MeshBuilder, street: SideStree
 }
 
 function buildShelter(body: MeshBuilder, lights: CityLights, snow: MeshBuilder) {
-  // Keep the roof beside the queue so the camera can see boarding through the open frame.
-  const x = queuePosition(QUEUE_CAPACITY - 1) - 0.89;
-  const z = streetDepth(x) + 2.57;
+  const { x, z } = SHELTER_BENCH;
   const roof = SIDEWALK_Y + 0.82;
   const timber = new Color('#ba8151');
   const trim = new Color('#82a9af');

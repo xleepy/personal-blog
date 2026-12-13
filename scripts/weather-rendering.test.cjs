@@ -97,7 +97,8 @@ test('settled snow slows cars and walkers even after snowfall stops', () => {
   assert.equal(dry.trafficSeconds, deep.trafficSeconds);
   assert.ok(dry.walkingSeconds > half.walkingSeconds && half.walkingSeconds > deep.walkingSeconds);
   assert.ok(deep.parkWalkers.length < dry.parkWalkers.length);
-  const speed = (frame) => frame.traffic[1].vehicles[0].speed;
+  // The cyclist can enter ahead of the cars once the first dry forecast arrives.
+  const speed = (frame) => frame.traffic[1].vehicles.find((vehicle) => vehicle.taxi).speed;
   assert.ok(speed(dry) > speed(half) && speed(half) > speed(deep));
 });
 
@@ -555,11 +556,16 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   assert.equal(windowUpdates.mock.calls[0].arguments[0].hour, conditions.localHour);
   assert.equal(reading.mesh, actors, 'resident labels use the pedestrian mesh projection');
   assert.equal(drawnSurfaces, frame, 'the clock supplies road and snow values to the painter');
-  const { CITY_VEHICLE_COUNT } = load('metropolis/traffic.ts');
+  const { getCarOnSideStreet } = load('metropolis/traffic.ts');
   const { BUS_PARTS } = load('metropolis/vehicleModels.ts');
   const pedestrians = frame.sidewalkWalkers.length + frame.parkWalkers.length
     + frame.sideStreetWalkers.length + frame.walkingResidents.length;
-  assert.equal(shadows.count, CITY_VEHICLE_COUNT + pedestrians, 'each visible actor has a ground contact');
+  const vehicles = frame.traffic.reduce((count, lane) =>
+    count + lane.vehicles.length + Number(!!getCarOnSideStreet(lane)), 0);
+  assert.equal(vehicles, 10);
+  assert.deepEqual(Array.from(frame.parkVisitors, ({ kind }) => kind), ['dog', 'run']);
+  const parkGroup = frame.parkVisitors.length + 1; // Both people and the dog.
+  assert.equal(shadows.count, vehicles + pedestrians + parkGroup, 'each visible actor has a ground contact');
   assert.ok(actors.count + vehicleBodies.count > 350, 'the full street scene is painted');
   assert.ok(vehicleBodies.count > BUS_PARTS, 'the corrected mesh contains the bus and cars');
   assert.equal(umbrellas.count, 14, 'umbrellas stay open on the way to the bus and in the queue');

@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { pedestrianActivity } from './appearance';
 import { SIDEWALK_OFFSET, STREET_END, WALKERS, walkerPose, type Direction } from './street';
 import type { SidewalkCrossing } from './traffic';
 import { BUS_STOP, busStopPassingOffset } from './transit';
@@ -81,6 +82,7 @@ export function getSidewalkActivity({
   initial,
   walkingRate,
   daylight,
+  localHour = 12,
   parkActivity,
 }: {
   previousWalkers: readonly SidewalkWalker[];
@@ -90,10 +92,11 @@ export function getSidewalkActivity({
   initial: boolean;
   walkingRate: number;
   daylight: number;
+  localHour?: number;
   parkActivity: number;
 }) {
-  const daylightAttendance = MathUtils.lerp(0.65, 1, daylight);
-  const weatherAttendance = MathUtils.lerp(0.90, 1, parkActivity);
+  const daylightAttendance = pedestrianActivity(daylight, localHour);
+  const weatherAttendance = MathUtils.lerp(0.60, 1, parkActivity);
   const targetCount = Math.round(WALKERS.length * daylightAttendance * weatherAttendance);
 
   const walkers: SidewalkWalker[] = [];

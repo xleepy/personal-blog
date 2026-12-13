@@ -104,6 +104,8 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
             <option value="crossing">Переход</option>
             <option value="park">Парк</option>
             <option value="homes">Жилые дома</option>
+            <option value="taxi">Такси</option>
+            <option value="delivery">Доставка</option>
           </select>
         </label>
         <label className={styles.selectField}>
@@ -156,6 +158,14 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
           onClick={() => onChange({ ...city, steps: city.steps + 1 })}
         >
           Шаг +0,1 с
+        </button>
+        <button
+          type="button"
+          className="win98-button"
+          disabled={speed !== 0}
+          onClick={() => onChange({ ...city, steps: city.steps + 50 })}
+        >
+          +5 с
         </button>
       </div>
       {reducedMotion && <p className={styles.note}>Город на паузе. В системе включено уменьшение движения.</p>}

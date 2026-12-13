@@ -107,7 +107,7 @@ function retreatPosition(
   }
 
   const { id, distance } = passerResident;
-  const route = localResidentRoute(id, passerResident.activity.place);
+  const route = localResidentRoute(id, passerResident.activity.place, passerResident.activity.seat);
   const nextStop = distance < route.stopAt ? route.stopAt : route.length;
   const reach = Math.min(nextStop - distance, 2.55);
   const approach = Array.from({ length: 13 }, (_, index) => route.pose(distance + reach * index / 12));

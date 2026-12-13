@@ -1,5 +1,9 @@
 import { MathUtils } from 'three';
 import { APARTMENTS_PER_HOME, RESIDENT_COUNT } from './buildings';
+import { commuteDestination, commutePose, WALK_TO_WORK } from './commute';
+import { walkTogether } from './companions';
+import type { SocialLife } from './interactions';
+import { advanceShelter, shelterPose, stopDestination, type ShelterActivity } from './shelter';
 import { PARK_BENCHES } from './parkRoutes';
 import { relationship } from './relationships';
 import { preference } from './choices';
@@ -18,15 +22,19 @@ import { walkingPhase } from './walkingGait';
 import type { SidewalkWalker } from './sidewalkActivity';
 import { BOARD_SECONDS, EXIT_SECONDS, alightingPose, boardingPose, type BusVisit } from './transit';
 import { busWeight, queueOrder, secondsToStop, serveStop, tiredOfWaiting } from './busStop';
-import { awakeAt, residentRoutine, workShiftDay } from './routines';
+import { awakeAt, residentRoutine, timeAway, workShiftDay } from './routines';
 import { boulevardCrossingClear, type Bus, type LaneTraffic } from './traffic';
+
+type LocalVisit = { place: 'market'; seat?: never } | { place: 'cafe'; seat: 0 | 1 };
 
 type Activity =
   | { kind: 'home'; since: number; until: number; asleep?: boolean }
   | { kind: 'away'; until: number }
+  | { kind: 'commute' }
+  | ShelterActivity
   | { kind: 'out' | 'back' }
-  | { kind: 'local'; place: LocalPlace; restUntil: number | null }
-  | { kind: 'park'; seat: number; restUntil: number | null }
+  | ({ kind: 'local'; restUntil: number | null } & LocalVisit)
+  | { kind: 'park'; seat: number; restUntil: number | null; alongside?: number }
   | { kind: 'stop'; joinedAt: number | null }
   | { kind: 'leaving'; place: number }
   | { kind: 'returning' }
@@ -38,6 +46,7 @@ export type Resident = {
   routine: ReturnType<typeof residentRoutine>;
   purpose: 'walk' | 'errands' | 'work' | LocalPlace;
   lastWorkDay?: number;
+  pendingShift?: number;
   activity: Activity;
   distance: number;
   phase: number;
@@ -53,6 +62,8 @@ type Conditions = {
   weekend: boolean;
   daylight: number;
   parkActivity: number;
+  seekShelter?: boolean;
+  social?: SocialLife;
   walkingRate: number;
   sidewalkWalkers: readonly SidewalkWalker[];
   traffic: readonly LaneTraffic[];
@@ -63,14 +74,11 @@ function start(person: Resident, activity: Activity, distance = 0): Resident {
   return { ...person, activity, distance, stride: 0 };
 }
 
-export function createResidents(
-  seed: number,
-  time: number,
-  daylight: number,
-  parkActivity: number,
-  hour: number,
-  weekend: boolean,
-): Resident[] {
+type InitialConditions = Pick<Conditions, 'seed' | 'time' | 'daylight' | 'parkActivity' | 'localHour' | 'weekend' | 'localDay'>;
+
+export function createResidents({
+  seed, time, daylight, parkActivity, localHour, weekend, localDay,
+}: InitialConditions): Resident[] {
   // Start partway through a day, including people already outside before the first bus.
   const waiting = Math.floor(preference(seed, 0, 0, 'initialQueue') * (2 + 2 * daylight));
   // Vary the first bench by city, filling its two seats before the next bench.
@@ -78,7 +86,8 @@ export function createResidents(
   const strolling = Math.round(PARK_BENCHES.length * daylight * parkActivity);
   const departureSpread = 27 / (0.25 + 0.75 * daylight) / parkActivity;
 
-  let awakeCount = 0;
+  let queued = 0;
+  let walkers = 0;
   return Array.from({ length: RESIDENT_COUNT }, (_, index) => {
     const id = (index + RESIDENT_COUNT - seed % RESIDENT_COUNT) % RESIDENT_COUNT;
     const routine = residentRoutine(seed, id);
@@ -96,24 +105,29 @@ export function createResidents(
         until: time + preference(seed, id, 0, 'departure') * departureSpread,
       },
     };
-    if (!awakeAt(routine, hour, weekend)) {
+    if (!awakeAt(routine, localHour, weekend)) {
       return start(person, { kind: 'home', since: -Infinity, until: time, asleep: true });
     }
 
-    const slot = awakeCount;
-    awakeCount += 1;
-    if (slot < waiting) {
-      return start(person, { kind: 'stop', joinedAt: time }, STOP_ROUTE.queueDistance(slot));
+    const shift = workShiftDay(routine, localHour, weekend, localDay);
+    if (queued < waiting) {
+      const distance = STOP_ROUTE.queueDistance(queued);
+      queued += 1;
+      if (shift !== null) {
+        person.purpose = 'work';
+        person.pendingShift = shift;
+      }
+      return start(person, { kind: 'stop', joinedAt: time }, distance);
     }
 
-    const walker = slot - waiting;
-    if (walker < strolling) {
-      const bench = (firstBench + PARK_BENCHES.length - Math.floor(walker / 2)) % PARK_BENCHES.length;
-      const seat = bench * 2 + walker % 2;
-      const distance = PARK_ROUTES[seat].seat * (0.35 + preference(seed, id, 0, 'initialWalk') * 0.62);
-      return start({ ...person, purpose: 'walk' }, { kind: 'park', seat, restUntil: null }, distance);
+    if (shift !== null || walkers >= strolling) {
+      return person;
     }
-    return person;
+    const bench = (firstBench + PARK_BENCHES.length - Math.floor(walkers / 2)) % PARK_BENCHES.length;
+    const seat = bench * 2 + walkers % 2;
+    walkers += 1;
+    const distance = PARK_ROUTES[seat].seat * (0.35 + preference(seed, id, 0, 'initialWalk') * 0.62);
+    return start({ ...person, purpose: 'walk' }, { kind: 'park', seat, restUntil: null }, distance);
   }).sort((a, b) => a.id - b.id);
 }
 
@@ -121,8 +135,9 @@ export function homeRoutes(id: number) {
   return HOME_ROUTES[Math.floor(id / APARTMENTS_PER_HOME)];
 }
 
-export function localResidentRoute(id: number, place: LocalPlace) {
-  return LOCAL_ROUTES[Math.floor(id / APARTMENTS_PER_HOME)][place];
+export function localResidentRoute(id: number, place: LocalPlace, seat = 1) {
+  const routes = LOCAL_ROUTES[Math.floor(id / APARTMENTS_PER_HOME)];
+  return place === 'cafe' ? routes.cafe[seat] : routes.market;
 }
 
 export function residentPose({ id, activity, distance, phase, stride }: Resident) {
@@ -135,13 +150,17 @@ export function residentPose({ id, activity, distance, phase, stride }: Resident
     case 'back':
       return { ...homeRoutes(id)[activity.kind].pose(distance), ...step };
     case 'local': {
-      const pose = localResidentRoute(id, activity.place).pose(distance);
+      const pose = localResidentRoute(id, activity.place, activity.seat).pose(distance);
       return { ...step, ...pose, stride: stride * (1 - pose.sit) };
     }
     case 'park': {
-      const pose = PARK_ROUTES[activity.seat].pose(distance);
+      const pose = PARK_ROUTES[activity.seat].pose(distance, activity.alongside);
       return { ...step, ...pose, stride: stride * (1 - pose.sit), umbrella: 1 - pose.sit };
     }
+    case 'shelter':
+      return shelterPose(activity, distance, phase, stride);
+    case 'commute':
+      return { ...commutePose(distance), ...step };
     case 'stop':
       return { ...STOP_ROUTE.pose(distance), ...step };
     case 'leaving':
@@ -186,39 +205,56 @@ export function preparingApartments(people: readonly Resident[], time: number) {
 function homeStay(person: Resident, { seed, time, localHour, parkActivity }: Conditions) {
   const night = localHour < 5.5 || localHour > 22.5;
   const delay = 7 + preference(seed, person.id, person.trip, 'stay') * 45;
-  const restFactor = night && !person.routine.nightShift ? 4 : 1;
+  const restFactor = night && person.routine.occupation !== 'night' ? 4 : 1;
   const until = time + delay * restFactor / parkActivity;
   return start({ ...person, trip: person.trip + 1 }, { kind: 'home', since: time, until });
 }
 
 function parkWeight(person: Resident, hasBench: boolean, { daylight, parkActivity }: Conditions) {
-  if (!hasBench || person.activity.kind === 'park' || person.purpose === 'work') {
+  if (!hasBench || person.activity.kind === 'park') {
     return 0;
   }
   return (0.8 + person.routine.outdoors) * daylight * parkActivity ** 2;
 }
 
-function availableSeats(person: Resident, people: readonly Resident[], seed: number) {
+export function reservedParkSeat({ activity, distance }: Resident) {
+  if (activity.kind === 'park' && distance < PARK_ROUTES[activity.seat].leave) {
+    return activity.seat;
+  }
+}
+
+function availableSeats(person: Resident, people: readonly Resident[], conditions: Conditions) {
   const reserved = new Set<number>();
   const companions = new Map<number, Resident>();
   for (const other of people) {
-    if (other.activity.kind === 'park') {
-      reserved.add(other.activity.seat);
-      companions.set(PARK_ROUTES[other.activity.seat].bench, other);
+    const seat = reservedParkSeat(other);
+    if (seat === undefined) {
+      continue;
+    }
+    reserved.add(seat);
+    const route = PARK_ROUTES[seat];
+    if (other.distance <= route.seat) {
+      companions.set(route.bench, other);
     }
   }
   const open: number[] = [];
   const preferred: number[] = [];
+  const pace = walkingPace(person, conditions);
   for (const [seat, route] of PARK_ROUTES.entries()) {
     if (reserved.has(seat)) {
       continue;
     }
     open.push(seat);
     const companion = companions.get(route.bench);
-    if (!companion) {
+    if (!companion || companion.activity.kind !== 'park') {
       continue;
     }
-    const bond = relationship(seed, person.id, companion.id);
+    const { restUntil } = companion.activity;
+    const arrival = conditions.time + route.secondsToSeat(pace, conditions.delta);
+    if (restUntil !== null && restUntil <= arrival) {
+      continue;
+    }
+    const bond = relationship(conditions.seed, person.id, companion.id, conditions.social?.memory);
     const prefersCompany = bond === 'friends' || (bond !== 'strangers' && person.routine.sociability > 0.35);
     if (prefersCompany) {
       preferred.push(seat);
@@ -228,10 +264,13 @@ function availableSeats(person: Resident, people: readonly Resident[], seed: num
 }
 
 function chooseDestination(person: Resident, people: readonly Resident[], conditions: Conditions) {
+  if (person.purpose === 'work') {
+    return start(person, commuteDestination(people, conditions));
+  }
   const { seed, daylight } = conditions;
   const { id, trip } = person;
   const visitedPark = person.activity.kind === 'park';
-  const seats = availableSeats(person, people, seed);
+  const seats = availableSeats(person, people, conditions);
   const walkWeight = parkWeight(person, seats.length > 0, conditions);
   const rideWeight = busWeight(person, people, conditions);
   const baseHomeWeight = visitedPark ? 0.65 : 0.06;
@@ -245,7 +284,7 @@ function chooseDestination(person: Resident, people: readonly Resident[], condit
     return start({ ...person, purpose: 'walk' }, { kind: 'park', seat, restUntil: null });
   }
   if (draw < walkWeight + rideWeight) {
-    return start(person, { kind: 'stop', joinedAt: null });
+    return start(person, stopDestination(people, conditions));
   }
   return start(person, { kind: 'back' });
 }
@@ -372,12 +411,10 @@ function visitPark(
 
   const returning = person.distance >= path.seat;
   const limit = returning ? approachFork(path.length, people) : path.seat;
-  const nearSeat = Math.abs(person.distance - path.seat) < 0.56;
-  const seatPace = nearSeat ? pace * 0.42 : pace;
-  const next = walk(person, limit, seatPace, delta);
+  const next = walk(person, limit, path.paceAt(person.distance, pace), delta);
 
   const reachedApproach = person.distance <= path.approach && next.distance >= path.approach;
-  if (reachedApproach && parkActivity <= 0.6) {
+  if (reachedApproach && !goodWeatherForRest) {
     return { ...next, distance: path.leave };
   }
   if (next.distance >= path.length) {
@@ -400,7 +437,7 @@ function visitLocalPlace(person: Resident, activity: Extract<Activity, { kind: '
     return person;
   }
 
-  const path = localResidentRoute(person.id, activity.place);
+  const path = localResidentRoute(person.id, activity.place, activity.seat);
   const approaching = person.distance < path.stopAt;
   const from = approaching ? 0 : path.stopAt;
   const limit = approaching ? path.stopAt : path.length;
@@ -496,21 +533,66 @@ function approachStop(
   return { ...next, activity: { kind: 'stop', joinedAt } };
 }
 
-function chooseLocalPlace(person: Resident, people: readonly Resident[], conditions: Conditions): LocalPlace | undefined {
+export function reservedLocalPlace({ id, activity, distance }: Resident) {
+  if (activity.kind !== 'local') {
+    return;
+  }
+  const route = localResidentRoute(id, activity.place, activity.seat);
+  // Keep the space until the departing visitor has stepped clear of the chair or display.
+  if (distance >= route.stopAt + 0.46) {
+    return;
+  }
+  if (activity.place === 'market') {
+    return { place: 'market' } as const;
+  }
+  return { place: 'cafe', seat: activity.seat, leaving: distance > route.stopAt } as const;
+}
+
+const CAFE_SEATS = [1, 0] as const;
+
+function localAvailability(people: readonly Resident[]) {
+  const chairs = new Set<number>();
+  let marketBusy = false;
+  let companion: number | undefined;
+  for (const other of people) {
+    const reservation = reservedLocalPlace(other);
+    if (!reservation) {
+      continue;
+    }
+    if (reservation.place === 'market') {
+      marketBusy = true;
+      continue;
+    }
+    chairs.add(reservation.seat);
+    if (!reservation.leaving) {
+      companion = other.id;
+    }
+  }
+  const seat = CAFE_SEATS.find((chair) => !chairs.has(chair));
+  return { marketBusy, seat, companion };
+}
+
+function chooseLocalPlace(person: Resident, people: readonly Resident[], conditions: Conditions): LocalVisit | undefined {
   const { seed, parkActivity, localHour } = conditions;
   if (localHour < 8 || localHour >= 19) {
     return;
   }
-  const draw = preference(seed, person.id, person.trip, 'localVisit');
-  const cafeWeight = 0.16 + (1 - parkActivity) * 0.4;
+
+  const { marketBusy, seat, companion } = localAvailability(people);
+  const canJoin = seat !== undefined && companion !== undefined
+    && relationship(seed, person.id, companion, conditions.social?.memory) !== 'strangers';
+  const invitation = canJoin ? 0.25 : 0;
+  const cafeWeight = 0.16 + (1 - parkActivity) * 0.4 + invitation;
   const marketOpen = localHour >= 9 && localHour < 18;
   const marketWeight = marketOpen ? 0.24 * parkActivity : 0;
+  const draw = preference(seed, person.id, person.trip, 'localVisit');
   if (draw >= cafeWeight + marketWeight) {
     return;
   }
-  const place = draw < cafeWeight ? 'cafe' : 'market';
-  const reserved = people.some(({ activity }) => activity.kind === 'local' && activity.place === place);
-  return reserved ? undefined : place;
+  if (draw >= cafeWeight) {
+    return marketBusy ? undefined : { place: 'market' };
+  }
+  return seat === undefined ? undefined : { place: 'cafe', seat };
 }
 
 function doorwayBusy(id: number, people: readonly Resident[]) {
@@ -526,7 +608,7 @@ function doorwayBusy(id: number, people: readonly Resident[]) {
       case 'back':
         return routes.back.length - distance < 0.45;
       case 'local':
-        return Math.min(distance, localResidentRoute(other.id, activity.place).length - distance) < 0.45;
+        return Math.min(distance, localResidentRoute(other.id, activity.place, activity.seat).length - distance) < 0.45;
       default:
         return false;
     }
@@ -560,11 +642,11 @@ function planDeparture(
   const shift = workShiftDay(routine, localHour, weekend, localDay);
   const newShift = shift !== null && (person.lastWorkDay === undefined || shift > person.lastWorkDay);
   if (newShift) {
-    return start({ ...person, purpose: 'work', lastWorkDay: shift }, { kind: 'out' });
+    return start({ ...person, purpose: 'work', pendingShift: shift }, { kind: 'out' });
   }
-  const place = chooseLocalPlace(person, people, conditions);
-  if (place) {
-    return start({ ...person, purpose: place }, { kind: 'local', place, restUntil: null });
+  const visit = chooseLocalPlace(person, people, conditions);
+  if (visit) {
+    return start({ ...person, purpose: visit.place }, { kind: 'local', ...visit, restUntil: null });
   }
   if (preference(seed, id, trip, 'purpose') > parkActivity) {
     return { ...person, trip: trip + 1, activity: { ...activity, until: time + 20 } };
@@ -572,9 +654,21 @@ function planDeparture(
   return start({ ...person, purpose: 'errands' }, { kind: 'out' });
 }
 
+function arriveAway(person: Resident, { time, seed }: Conditions) {
+  const minimumStay = timeAway(person);
+  const duration = minimumStay + preference(seed, person.id, person.trip, 'tripDuration') * 45;
+  const away = start(person, { kind: 'away', until: time + duration });
+  // Keep the original shift date even if the traveller crossed midnight on the way.
+  if (away.pendingShift !== undefined) {
+    away.lastWorkDay = away.pendingShift;
+    delete away.pendingShift;
+  }
+  return away;
+}
+
 function advancePerson(person: Resident, people: readonly Resident[], conditions: Conditions): Resident {
-  const { activity, id, trip } = person;
-  const { time, delta, seed } = conditions;
+  const { activity } = person;
+  const { delta } = conditions;
   switch (activity.kind) {
     case 'away':
       return person;
@@ -587,6 +681,12 @@ function advancePerson(person: Resident, people: readonly Resident[], conditions
       return visitLocalPlace(person, activity, conditions);
     case 'park':
       return visitPark(person, activity, people, conditions);
+    case 'commute': {
+      const next = walk(person, WALK_TO_WORK, walkingPace(person, conditions), delta);
+      return next.distance >= WALK_TO_WORK ? arriveAway(next, conditions) : next;
+    }
+    case 'shelter':
+      return advanceShelter(person, activity, people, conditions, walkingPace(person, conditions));
     case 'stop':
       return approachStop(person, activity.joinedAt, people, conditions);
     case 'leaving': {
@@ -603,9 +703,7 @@ function advancePerson(person: Resident, people: readonly Resident[], conditions
       if (elapsed < BOARD_SECONDS) {
         return { ...person, activity: { ...activity, elapsed } };
       }
-      const minimumStay = person.purpose === 'work' ? 95 : 20;
-      const duration = minimumStay + preference(seed, id, trip, 'tripDuration') * 45;
-      return start(person, { kind: 'away', until: time + duration });
+      return arriveAway(person, conditions);
     }
     case 'alighting': {
       const elapsed = activity.elapsed + delta;
@@ -636,5 +734,6 @@ export function advanceResidents(
     people[index] = advancePerson(person, people, conditions);
   }
 
+  walkTogether(people, previous, conditions.social?.active ?? [], conditions);
   return { people, visit: serveStop(people, visit, conditions) };
 }
