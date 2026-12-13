@@ -4,7 +4,9 @@ import { seed } from './buildings';
 import type { CityLights } from './cityLights';
 import type { MeshBuilder, Point } from './meshBuilder';
 import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
-import { buildFlowerBed, buildTree, isEvergreen } from './planting';
+import { buildTree, isEvergreen } from './planting';
+import type { PlantedSurfaces } from './plantingVisibility';
+import { buildGardenBed, type ShrubBed } from './shrubBeds';
 import { isNearSideStreet } from './sideStreet';
 import { streetDepth } from './street';
 import { buildBench, buildLitterBin } from './streetFurniture';
@@ -117,10 +119,27 @@ function buildSeating(body: MeshBuilder, snow: MeshBuilder, x: number, z: number
   buildBench(body, { position: [x, PARK_Y, z], backDirection: -1, seat: TIMBER, supports: METAL, snow });
 }
 
-const FLOWER_BEDS = [
-  ...[-12.4, -9.7, -7.5, -1.1, 1.75, 5.45, 8.1, 11.2].map((x) => [x, parkPathDepth(x) - 0.94]),
-  [-11, 13.4], [-9.45, 14.3], [-7.7, 14.65], [-3.6, 15.3], [-1.45, 14.4],
-  [-0.62, 14.75], [1.7, 15.2], [2.45, 14.95], [5.5, 15.1], [7.2, 15.95], [9.3, 14.9],
+type GardenBed = [x: number, z: number, planting: ShrubBed];
+
+function pathBed(x: number, planting: ShrubBed): GardenBed {
+  return [x, parkPathDepth(x) - 0.94, planting];
+}
+
+const GARDEN_BEDS: GardenBed[] = [
+  pathBed(-12.4, 'juniper'), pathBed(-9.7, 'grasses'), pathBed(-7.5, 'holly'), pathBed(-1.1, 'fir'),
+  pathBed(1.75, 'dogwood'), pathBed(5.45, 'grasses'), pathBed(8.1, 'juniper'), pathBed(11.2, 'holly'),
+  [-11, 13.4, 'fir'], [-9.45, 14.3, 'dogwood'], [-7.7, 14.65, 'juniper'], [-3.6, 15.3, 'holly'],
+  [-1.45, 14.4, 'dogwood'], [-0.62, 14.75, 'grasses'], [1.7, 15.2, 'juniper'], [2.45, 14.95, 'fir'],
+  [5.5, 15.1, 'holly'], [7.2, 15.95, 'grasses'], [9.3, 14.9, 'dogwood'],
+  // Stagger the islands on the lawn, leaving a gap along the entrance path.
+  [-10.8, 17.7, 'heather'], [-8.4, 18.45, 'juniper'], [-4.6, 18.25, 'dogwood'], [-0.85, 17.75, 'grasses'],
+  [-11.2, 21.55, 'dogwood'], [-5.3, 22.8, 'heather'], [-1.4, 21.25, 'juniper'], [5.2, 22.1, 'thicket'],
+  [-9.7, 25.7, 'holly'], [-4.9, 26.4, 'fir'], [-4.1, 26.1, 'juniper'], [1.65, 24.9, 'dogwood'],
+  [6.8, 27.1, 'grasses'], [-5.75, 30.15, 'juniper'], [-0.75, 29.5, 'holly'], [4.1, 31.0, 'heather'],
+  // Frame the near garden walk without planting in front of its benches.
+  [-4.55, 34.6, 'grasses'], [1.35, 36.1, 'juniper'], [-2.9, 38.6, 'dogwood'],
+  [-4.95, 41.8, 'thicket'], [-0.45, 41.25, 'heather'], [2.4, 43.1, 'fir'],
+  [-3.35, 46.7, 'juniper'], [1.35, 48.8, 'grasses'],
 ];
 
 function buildPathLight(body: MeshBuilder, lights: CityLights, x: number, z: number) {
@@ -129,7 +148,9 @@ function buildPathLight(body: MeshBuilder, lights: CityLights, x: number, z: num
   lights.lamp('park', [x, 0.516, z], [0.092, 0.044, 0.092], BULB);
 }
 
-export function buildPark(body: MeshBuilder, lights: CityLights, snow: MeshBuilder, season: Season) {
+type ParkLayers = PlantedSurfaces & { lights: CityLights; season: Season };
+
+export function buildPark({ body, lights, snow, season, plantings }: ParkLayers) {
   const lawn = new Color(LANDSCAPE[season].lawn);
   const edge = new Color(LANDSCAPE[season].edge);
   parkStrip(body, () => LAWN_END, lawnStart, PARK_Y, lawn, edge);
@@ -186,9 +207,11 @@ export function buildPark(body: MeshBuilder, lights: CityLights, snow: MeshBuild
       scatterLeaves(body, entrancePathX(z) + side * 0.83, z, z);
     }
   }
-  for (const [index, [x, z]] of FLOWER_BEDS.entries()) {
-    shadeLawn(x, z, 0.82, 0.31);
-    buildFlowerBed(body, snow, [x, PARK_Y, z], index, season);
+  for (const [x, z, planting] of GARDEN_BEDS) {
+    plantings.push(() => {
+      shadeLawn(x, z, 0.82, 0.31);
+      buildGardenBed(body, snow, [x, PARK_Y, z], planting, season);
+    });
   }
   for (const x of PARK_BENCHES) {
     // Leave both aisles beside the seats clear for arriving residents.

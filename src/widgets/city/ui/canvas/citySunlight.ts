@@ -7,6 +7,8 @@ import {
 const SHADOW_LAYER = 1;
 const SHADOW_PIXEL_BUDGET = 800 * 1120;
 const EDGE_FADE = 0.04;
+const MIN_SHADOW_ELEVATION = 0.34;
+export const MAX_SHADOW_SLOPE = 1 / MIN_SHADOW_ELEVATION;
 
 // Keep a city unit of padding at either end inside the fade. Allocate in
 // blocks so small changes to the view can reuse the same depth texture.
@@ -128,6 +130,7 @@ export function createCitySunlight() {
     const density = Math.min(32, Math.floor(Math.sqrt(SHADOW_PIXEL_BUDGET / (width * length))));
     target.setSize(width * density, length * density);
     groundBounds.value.set(width / 2 - center, 1 + Math.round(length * EDGE_FADE), 1 / width, 1 / length);
+    return clip;
   }
 
   function update({ direction, visibility, camera, sky }: SunFrame) {
@@ -147,7 +150,7 @@ export function createCitySunlight() {
     shadowSlope.value.set(
       cos * direction.x - sin * direction.z,
       sin * direction.x + cos * direction.z,
-    ).multiplyScalar(-1 / Math.hypot(direction.y, 0.34));
+    ).multiplyScalar(-1 / Math.hypot(direction.y, MIN_SHADOW_ELEVATION));
 
     // Sample the same moving cloud as the full-resolution solar disc.
     inverse.copy(camera.quaternion).invert();

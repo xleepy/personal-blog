@@ -6,6 +6,10 @@ export class MeshBuilder {
   private readonly positions: number[] = [];
   private readonly colors: number[] = [];
 
+  get vertexCount() {
+    return this.positions.length / 3;
+  }
+
   triangle(a: Point, b: Point, c: Point, first: Color, second = first, third = first) {
     this.positions.push(...a, ...b, ...c);
     this.colors.push(first.r, first.g, first.b, second.r, second.g, second.b, third.r, third.g, third.b);

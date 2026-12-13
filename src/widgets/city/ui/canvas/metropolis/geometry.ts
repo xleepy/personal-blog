@@ -5,6 +5,7 @@ import { WindowLayer } from './windows';
 import { buildHills, buildPark } from './landscape';
 import { MeshBuilder } from './meshBuilder';
 import { buildLampHalos } from './nightLighting';
+import { buildPlantedSurfaces } from './plantingVisibility';
 import { buildRoadNetwork } from './roadGeometry';
 import { buildSkyline } from './skyline';
 import { setSnowCoordinates } from './snowSurface';
@@ -14,6 +15,7 @@ import { buildSnowdrifts } from './winterPark';
 export function createMetropolisGeometry(season: Season = 'summer') {
   const layers = {
     body: new MeshBuilder(), lights: new CityLights(), snow: new MeshBuilder(), windows: new WindowLayer(), season,
+    plantings: [] as Array<() => void>,
   };
   const { body, lights, snow } = layers;
   const terrain = [
@@ -36,18 +38,17 @@ export function createMetropolisGeometry(season: Season = 'summer') {
   buildSkyline(layers);
   buildStreetBlocks(layers);
 
-  buildPark(body, lights, snow, season);
+  buildPark(layers);
   const asphalt = buildRoadNetwork(body, lights, snow);
   buildSnowdrifts(snow);
-  const snowSurface = snow.build();
-  setSnowCoordinates(snowSurface);
+  const surfaces = buildPlantedSurfaces(layers);
+  setSnowCoordinates(surfaces.snow);
   const city = {
-    body: body.build(),
+    ...surfaces,
     asphalt,
     lights: lights.build(),
     lamps: lights.lamps,
     halos: buildLampHalos(lights.lamps),
-    snow: snowSurface,
     windows: layers.windows.build(),
   };
   return {

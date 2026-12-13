@@ -188,7 +188,8 @@ export function Metropolis({
       focus: view.focus,
       target: view.target,
     });
-    sunlight.frameGround(scenery.current.matrix, camera.projectionMatrix);
+    const clip = sunlight.frameGround(scenery.current.matrix, camera.projectionMatrix);
+    geometry.framePlantings(clip, taskbarHeight.current / size.height);
     cityTiltRef.current = street.current.rotation.x;
   }, -0.5);
 
@@ -198,7 +199,11 @@ export function Metropolis({
   return (
     <group ref={composition} name="metropolis">
       <group ref={scenery}>
-        <mesh geometry={geometry.body} onUpdate={castSunShadow}>
+        <mesh
+          geometry={geometry.body}
+          onUpdate={castSunShadow}
+          onBeforeRender={geometry.selectPlantings}
+        >
           <meshBasicMaterial
             vertexColors
             color={tint}

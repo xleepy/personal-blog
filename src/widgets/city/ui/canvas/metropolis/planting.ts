@@ -1,5 +1,6 @@
 import { Color } from 'three';
 import type { Season } from './appearance';
+import { seed } from './buildings';
 import type { MeshBuilder, Point } from './meshBuilder';
 
 function palette(...colors: string[]) {
@@ -17,11 +18,16 @@ const SHRUBS = {
   autumn: palette('#a9683e', '#c99751', '#825b40'),
   winter: palette('#42685d', '#688573', '#395d57'),
 };
+const PLANTER_PROFILES = [
+  [0.12, 0.19, 0.09],
+  [0.16, 0.10],
+  [0.07, 0.12, 0.18],
+  [0.12, 0.08, 0.10, 0.13],
+];
 const BLOOMS = {
   spring: palette('#fff4d5', '#ffdb4f'),
   summer: palette('#ef7079', '#ffcd54', '#bf8dec', '#fff5dc'),
 };
-const BERRIES = new Color('#df4541');
 const STRAW = new Color('#deb26b');
 const FIR = new Color('#32695e');
 const BARK = new Color('#735542');
@@ -65,7 +71,20 @@ export function foliage(body: MeshBuilder, snow: MeshBuilder, center: Point, rad
   }
 }
 
-function fir(body: MeshBuilder, snow: MeshBuilder, [x, y, z]: Point, height: number, turn: number) {
+export function fillPlanter(body: MeshBuilder, snow: MeshBuilder, rim: Point, width: number, season: Season) {
+  const [x, y, z] = rim;
+  // Include elevation so stacked balconies can have different silhouettes.
+  const profile = PLANTER_PROFILES[Math.floor(seed(x + y) * PLANTER_PROFILES.length)];
+  const spacing = width / profile.length;
+  const firstColor = Math.floor(seed(z + y) * SHRUBS[season].length);
+  for (const [i, height] of profile.entries()) {
+    const center = x + (i - (profile.length - 1) / 2) * spacing * 0.82;
+    foliage(body, snow, [center, y + height * 0.35, z],
+      [spacing * 0.68, height * 0.76, 0.095], planterColor(season, firstColor + i), x + i);
+  }
+}
+
+export function fir(body: MeshBuilder, snow: MeshBuilder, [x, y, z]: Point, height: number, turn = x) {
   body.box(x, y, z, 0.075, height * 0.55, 0.074, BARK);
   for (let tier = 0; tier < 3; tier++) {
     const radius = height * (0.32 - tier * 0.065);
@@ -186,7 +205,7 @@ function blossoms(body: MeshBuilder, snow: MeshBuilder, [x, y, z]: Point, color:
   }
 }
 
-function dryGrass(body: MeshBuilder, [x, y, z]: Point, height: number) {
+export function dryGrass(body: MeshBuilder, [x, y, z]: Point, height: number) {
   for (let blade = -3; blade <= 3; blade++) {
     const root = x + blade * 0.017;
     const reach = height * (1.2 - Math.abs(blade) * 0.16);
@@ -195,36 +214,36 @@ function dryGrass(body: MeshBuilder, [x, y, z]: Point, height: number) {
   }
 }
 
-export function buildFlowerBed(body: MeshBuilder, snow: MeshBuilder, base: Point, index: number, season: Season) {
+export function buildFlowerBed(
+  body: MeshBuilder, snow: MeshBuilder, base: Point, season: Exclude<Season, 'winter'>,
+) {
   const [x, y, z] = base;
-  for (let i = 0; i < 5; i++) {
-    const px = x + (i - 2) * 0.23;
-    const pz = z + 0.065 * Math.sin(i * 2 + index);
-    const height = 0.15 + 0.068 * Math.cos(i + index);
-    const leaves = planterColor(season, i + index);
-    if (season === 'winter') {
-      if ((i + index) % 2 === 0) {
-        dryGrass(body, [px, y, pz], height);
-      } else {
-        foliage(body, snow, [px, y + 0.06, pz], [0.17, 0.09, 0.15], leaves, i);
-        blossoms(body, snow, [px, y + 0.13, pz + 0.066], BERRIES);
-      }
-      continue;
-    }
-
+  const count = 3 + Math.floor(3 * seed(x + z));
+  const spacing = 0.19 + seed(x) * 0.07;
+  const firstColor = Math.floor(seed(x - z) * SHRUBS[season].length);
+  const firstBloom = Math.floor(seed(z) * count);
+  for (let i = 0; i < count; i++) {
+    const px = x + (i - (count - 1) / 2) * spacing;
+    const pz = z + 0.09 * Math.sin(i * 2 + x);
+    const height = 0.09 + 0.13 * seed(z + i);
+    const spread = 0.16 + 0.1 * seed(x + i + 1);
+    const leaves = planterColor(season, firstColor + i);
     const growth = season === 'summer' ? height : height * 0.7;
-    foliage(body, snow, [px, y + growth * 0.6, pz], [0.22, growth, 0.18], leaves, i);
+    foliage(body, snow, [px, y + growth * 0.6, pz], [spread, growth, 0.18], leaves, i);
     if (season === 'autumn') {
       if (i % 2 === 1) {
         dryGrass(body, [px, y + growth, pz], height);
       }
       continue;
     }
-    if (i % 2 === 0) {
-      const flowers = BLOOMS[season];
-      const color = flowers[(index + i / 2) % flowers.length];
-      blossoms(body, snow, [px - 0.058, y + growth * 1.43, pz + 0.028], color);
-      blossoms(body, snow, [px + 0.052, y + growth * 1.56, pz], color);
+    if (i !== firstBloom && seed(px) < 0.6) {
+      continue;
     }
+    const flowers = BLOOMS[season];
+    const color = flowers[Math.floor(seed(z + x + i) * flowers.length)];
+    if (seed(pz) > 0.5) {
+      blossoms(body, snow, [px - 0.058, y + growth * 1.43, pz + 0.028], color);
+    }
+    blossoms(body, snow, [px + 0.052, y + growth * 1.56, pz], color);
   }
 }

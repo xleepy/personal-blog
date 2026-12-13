@@ -4,6 +4,15 @@ const test = require('node:test');
 const THREE = require('three');
 const { loadCanvas: load } = require('./load-source.cjs');
 
+function parkLayers(season) {
+  const { MeshBuilder } = load('metropolis/meshBuilder.ts');
+  const { CityLights } = load('metropolis/cityLights.ts');
+  const { buildPark } = load('metropolis/landscape.ts');
+  const layers = { body: new MeshBuilder(), snow: new MeshBuilder(), lights: new CityLights(), season, plantings: [] };
+  buildPark(layers);
+  return layers;
+}
+
 test('planting turns with the local calendar while holiday decorations stay in December and January', () => {
   const { getSolarVisuals } = load('solar.ts');
   const { getCityAppearance } = load('metropolis/appearance.ts');
@@ -26,16 +35,10 @@ test('planting turns with the local calendar while holiday decorations stay in D
 });
 
 test('the park cherry blossoms, fills out, turns gold and sheds its crown, while firs stay green', (t) => {
-  const { MeshBuilder } = load('metropolis/meshBuilder.ts');
-  const { CityLights } = load('metropolis/cityLights.ts');
-  const { buildPark } = load('metropolis/landscape.ts');
+  const { buildPlantedSurfaces } = load('metropolis/plantingVisibility.ts');
 
   function planting(season) {
-    const body = new MeshBuilder();
-    const snow = new MeshBuilder();
-    buildPark(body, new CityLights(), snow, season);
-    const park = body.build();
-    const cover = snow.build();
+    const { body: park, snow: cover } = buildPlantedSurfaces(parkLayers(season));
     t.after(() => {
       park.dispose();
       cover.dispose();
@@ -76,21 +79,59 @@ test('the park cherry blossoms, fills out, turns gold and sheds its crown, while
   assert.ok(winter.width < summer.width && winter.paint.r < autumn.paint.r);
 });
 
-test('park planting and the shelter leave seated residents and the bus queue visible', (t) => {
-  const { MeshBuilder } = load('metropolis/meshBuilder.ts');
-  const { CityLights } = load('metropolis/cityLights.ts');
-  const { buildPark } = load('metropolis/landscape.ts');
+test('the holly by the plaza shows separate berry clusters below the snow line', (t) => {
+  const { buildPlantedSurfaces } = load('metropolis/plantingVisibility.ts');
+  const { body, snow } = buildPlantedSurfaces(parkLayers('winter'));
+  const material = new THREE.MeshBasicMaterial();
+  const shrubs = new THREE.Mesh(body, material);
+  const cover = new THREE.Mesh(snow, material);
+  t.after(() => {
+    body.dispose();
+    snow.dispose();
+    material.dispose();
+  });
+
+  // Sample visible red faces, not just vertices that might be hidden behind leaves or snow.
+  const { color, position } = body.attributes;
+  const visibleFruit = [];
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), 0, 1);
+  for (let i = 0; i < position.count; i += 3) {
+    const x = position.getX(i);
+    if (Math.abs(x + 3.6) > 0.6 || Math.abs(position.getZ(i) - 15.3) > 0.31 || color.getX(i) < 5 * color.getY(i)) {
+      continue;
+    }
+    const face = new THREE.Triangle().setFromAttributeAndIndices(position, i, i + 1, i + 2);
+    face.getMidpoint(ray.ray.origin);
+    ray.ray.origin.z = 16;
+    const hit = ray.intersectObjects([shrubs, cover])[0];
+    if (hit?.object === shrubs && hit.face.a === i) {
+      visibleFruit.push(hit.point.x);
+      assert.ok(hit.point.y < 0.35);
+    }
+  }
+  // Neighbouring clusters have a gap of at least one berry diameter.
+  visibleFruit.sort((a, b) => a - b);
+  const gaps = visibleFruit.filter((x, i) => i > 0 && x - visibleFruit[i - 1] > 0.045);
+  assert.ok(gaps.length >= 2);
+});
+
+for (const season of ['summer', 'winter']) {
+  test(`park planting and the shelter leave seated residents and the bus queue visible in ${season}`, (t) => {
+    checkSightLines(t, season);
+  });
+}
+
+function checkSightLines(t, season) {
+  const { buildPlantedSurfaces } = load('metropolis/plantingVisibility.ts');
   const { buildRoadNetwork } = load('metropolis/roadGeometry.ts');
   const { frameCity } = load('metropolis/framing.ts');
   const { PARK_ROUTES } = load('metropolis/residentRoutes.ts');
   const { QUEUE_CAPACITY, queuePosition, curbPose } = load('metropolis/transit.ts');
-  const body = new MeshBuilder();
-  const lights = new CityLights();
-  const snow = new MeshBuilder();
-  buildPark(body, lights, snow, 'summer');
-  const asphalt = buildRoadNetwork(body, lights, snow);
+  const layers = parkLayers(season);
+  const asphalt = buildRoadNetwork(layers.body, layers.lights, layers.snow);
+  const { body, snow } = buildPlantedSurfaces(layers);
   const material = new THREE.MeshBasicMaterial();
-  const scenery = [body.build(), snow.build(), asphalt].map((layer) => new THREE.Mesh(layer, material));
+  const scenery = [body, snow, asphalt].map((layer) => new THREE.Mesh(layer, material));
   t.after(() => {
     for (const mesh of scenery) {
       mesh.geometry.dispose();
@@ -124,7 +165,7 @@ test('park planting and the shelter leave seated residents and the bus queue vis
       }
     }
   }
-});
+}
 
 test('full snow cover is visible on the upper edges of bare boughs and leaves the fork dark', (t) => {
   const { MeshBuilder } = load('metropolis/meshBuilder.ts');

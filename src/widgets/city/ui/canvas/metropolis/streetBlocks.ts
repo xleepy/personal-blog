@@ -3,12 +3,13 @@ import type { Season } from './appearance';
 import { COURTYARD_BLOCKS, STREET_BLOCKS, TOWERS, storefrontSite } from './buildings';
 import type { CityLights } from './cityLights';
 import type { MeshBuilder } from './meshBuilder';
-import { buildTree, foliage, planterColor } from './planting';
+import { buildTree, fillPlanter, planterColor } from './planting';
+import type { PlantedSurfaces } from './plantingVisibility';
 import { SIDEWALK_Y, streetDepth } from './street';
 import { buildCafeFurniture, cafeFurniture } from './streetFurniture';
 import type { WindowLayer } from './windows';
 
-type Layers = { body: MeshBuilder; snow: MeshBuilder; lights: CityLights; windows: WindowLayer; season: Season };
+type Layers = PlantedSurfaces & { lights: CityLights; windows: WindowLayer; season: Season };
 type ShopSite = ReturnType<typeof storefrontSite>;
 type Site = {
   x: number; z: number; width: number; depth: number; front: number; floors: number; style: keyof typeof WALL;
@@ -28,13 +29,9 @@ const DISTANCE = new Color('#8497aa');
 const SHOP_HEIGHT = 0.8;
 const STOREY = 0.71;
 
-function planter({ body, snow, season }: Layers, x: number, y: number, z: number, width: number) {
+function planter({ body, snow, season, plantings }: Layers, x: number, y: number, z: number, width: number) {
   body.box(x, y, z, width, 0.08, 0.12, FRAME);
-  for (const [i, height] of [0.12, 0.19, 0.09].entries()) {
-    const center = x + (i - 1) * width * 0.29;
-    foliage(body, snow, [center, y + 0.07 + height * 0.35, z],
-      [width * 0.25, height * 0.76, 0.095], planterColor(season, i), x + i);
-  }
+  plantings.push(() => fillPlanter(body, snow, [x, y + 0.08, z], width, season));
 }
 
 function balcony(layers: Layers, x: number, y: number, front: number, width: number, slab: Color) {
