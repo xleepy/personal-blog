@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { parkPathDepth, parkWalkerPose, PARK_WALKWAY_Y } from './parkRoutes';
-import { walkingPhase } from './walkingGait';
+import { DOG_STRIDE_SCALE, walkingPhase } from './walkingGait';
 
 // Use the central path, where the runner can pass the dog and its owner on the far side.
 export const PARK_VISITS = [
@@ -31,7 +31,7 @@ export function parkVisitor(index: number, time: number) {
     heading: heading + pivot * Math.atan2(closeLead, side),
     height,
     hand: { x: x + 0.105 * cos + side * sin, z: z - 0.105 * sin + side * cos },
-    phase: 2 * (phase + walkingPhase(radius * turnAngle + lead - closeLead)),
+    phase: (phase + walkingPhase(radius * turnAngle + lead - closeLead)) / DOG_STRIDE_SCALE,
     stride: stride || Math.sqrt(Math.abs(Math.sin(turnAngle))),
   };
   return { kind: walk.kind, pose, dog };

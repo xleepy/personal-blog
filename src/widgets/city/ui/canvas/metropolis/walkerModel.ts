@@ -1,8 +1,8 @@
 import { MathUtils } from 'three';
-import type { AddPart, Position } from './actorPainter';
+import { limb, type AddPart, type Position } from './actorPainter';
 import type { Outfit } from './appearance';
 import type { VisibleResident } from './residentMotion';
-import { walkingFoot } from './walkingGait';
+import { legJoint, walkingFoot } from './walkingGait';
 
 // The same person keeps their silhouette and colours as the weather changes.
 const LOOKS = [
@@ -38,13 +38,6 @@ type Pose = {
 // Upper bound for torso, head and winter layers, bag, two articulated
 // arms and legs, and the shaft while a canopy is folding.
 export const WALKER_PARTS = 32;
-
-function limb(part: AddPart, start: Position, end: Position, width: number, paint: string) {
-  const dx = end[0] - start[0];
-  const dy = end[1] - start[1];
-  part([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, start[2]],
-    [width, Math.hypot(dx, dy) + 0.009, width], paint, Math.atan2(-dx, dy));
-}
 
 function drawHead(part: AddPart, look: Look, { shoulder, nod, hood, winter, clothing, accent }: {
   shoulder: number; nod: number; hood: boolean; winter: boolean; clothing: string; accent: string;
@@ -135,22 +128,6 @@ function drawArm(part: AddPart, start: Position, { swing, sit, lift, grip, reach
 
 const ANKLE_HEIGHT = 0.028;
 
-function kneePosition(ankle: Position, hips: number, legLength: number, sit: number): Position {
-  const [along, height, across] = ankle;
-  const drop = hips - height;
-  const reach = Math.hypot(along, drop);
-  // Equal thigh and shin lengths put the knee on the perpendicular bisector.
-  // Ease through full extension so a long step doesn't snap the knee straight.
-  const slack = legLength - reach;
-  const flex = (slack + Math.hypot(slack, 0.008)) / 2;
-  const bend = Math.sqrt(flex * (legLength + reach)) / 2;
-  return [
-    MathUtils.lerp(along / 2 + bend * drop / reach, 0.13, sit),
-    MathUtils.lerp((hips + height) / 2 + bend * along / reach, hips, sit),
-    across,
-  ];
-}
-
 function drawShoe(part: AddPart, [x, y, z]: Position, pitch: number) {
   const sin = Math.sin(pitch);
   const cos = Math.cos(pitch);
@@ -211,8 +188,11 @@ export function drawWalker(part: AddPart, {
       ANKLE_HEIGHT + placement.lift * step * footLift,
       side * 0.035,
     ];
-    const knee = kneePosition(ankle, hips, legLength, sit);
-    limb(part, [0, hips, ankle[2]], knee, 0.048, wardrobe.trousers);
+    const hip: Position = [0, hips, ankle[2]];
+    const knee = legJoint(hip, ankle, legLength);
+    knee[0] = MathUtils.lerp(knee[0], 0.13, sit);
+    knee[1] = MathUtils.lerp(knee[1], hips, sit);
+    limb(part, hip, knee, 0.048, wardrobe.trousers);
     limb(part, knee, ankle, 0.04, wardrobe.trousers);
     drawShoe(part, ankle, placement.pitch * step);
 

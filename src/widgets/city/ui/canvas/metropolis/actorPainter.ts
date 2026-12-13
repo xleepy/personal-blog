@@ -5,6 +5,14 @@ export type Paint = string | Color;
 export type Actor = { x: number; z: number; heading: number; height: number };
 export type AddPart = (position: Position, size: Position, paint: Paint, lean?: number, lamp?: boolean) => void;
 
+// Join two points in the actor's side view, overlapping slightly at the joint.
+export function limb(part: AddPart, start: Position, end: Position, width: number, paint: Paint) {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  part([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, start[2]],
+    [width, Math.hypot(dx, dy) + 0.009, width], paint, Math.atan2(-dx, dy));
+}
+
 export function createPartPainter() {
   const transform = new Object3D();
   const color = new Color();
