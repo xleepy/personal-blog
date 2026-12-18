@@ -2,6 +2,26 @@ import { expect, test } from '@playwright/test';
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'Europe/Prague' });
 
+test.describe('high-density screens', () => {
+  test.use({ deviceScaleFactor: 2, viewport: { width: 390, height: 844 } });
+
+  test('the city fits the viewport at full resolution before and after rotation', async ({ page }) => {
+    await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+    await page.goto('/');
+    const canvas = page.locator('canvas');
+
+    async function expectCitySize(width: number, height: number) {
+      await expect(canvas).toHaveJSProperty('width', width * 2);
+      await expect(canvas).toHaveJSProperty('height', height * 2);
+      await expect.poll(() => canvas.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+    }
+
+    await expectCitySize(390, 844);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expectCitySize(844, 390);
+  });
+});
+
 test('the city demo replays meetings on manual steps and resumes at normal speed', async ({ page }) => {
   await page.route('https://api.open-meteo.com/**', (route) => route.abort());
   await page.goto('/');

@@ -30,7 +30,8 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
 
     // Own the actual render surface so failure can fall back to the enclosing CSS sky.
     const canvas = document.createElement('canvas');
-    canvas.className = 'block';
+    // Fiber sizes the drawing buffer in device pixels. Keep the canvas in CSS pixels.
+    canvas.className = 'block h-full w-full';
     container.append(canvas);
 
     let disposed = false;
