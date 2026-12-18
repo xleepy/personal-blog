@@ -1,4 +1,4 @@
-import { addAfterEffect, useFrame, useThree, type RootState } from '@react-three/fiber';
+import { useFrame, useThree, type RootState } from '@react-three/fiber/legacy';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { WebGLRenderer } from 'three';
 import { getSkyMarchSteps, getSkyTargetDimension, getSkyTargetScale } from './skyPass';
@@ -38,10 +38,10 @@ function startFrameCounters(info: WebGLRenderer['info']) {
 }
 
 function getSceneReader(frame: MeasuredFrame) {
-  const { camera, gl, size } = frame.root;
+  const { camera, renderer, size } = frame.root;
   const { width, height } = size;
-  const context = gl.getContext();
-  const dpr = gl.getPixelRatio();
+  const context = renderer.getContext();
+  const dpr = renderer.getPixelRatio();
   const drawingBuffer = { width: context.drawingBufferWidth, height: context.drawingBufferHeight };
 
   return {
@@ -69,7 +69,7 @@ function getSceneReader(frame: MeasuredFrame) {
 }
 
 export function WeatherPerformanceProbe({ profiler, skyPixelBudget, sceneInputs, readSceneState }: Props) {
-  const renderer = useThree((state) => state.gl);
+  const renderer = useThree((state) => state.renderer);
   const measuredFrame = useRef<MeasuredFrame | null>(null);
   const inputsKey = useMemo(() => JSON.stringify([sceneInputs, skyPixelBudget]), [sceneInputs, skyPixelBudget]);
 
@@ -98,30 +98,20 @@ export function WeatherPerformanceProbe({ profiler, skyPixelBudget, sceneInputs,
       profiler.setContext(null);
     };
     const onVisibilityChange = () => profiler.resetFrameInterval();
-    const removeAfterEffect = addAfterEffect(() => {
-      const measured = restoreCounters();
-      if (!measured) {
-        return;
-      }
-
-      const { calls, triangles, frame } = renderer.info.render;
-      profiler.endFrame(frame, { drawCalls: calls, triangles }, () => getSceneReader(measured));
-    });
 
     connect();
     canvas.addEventListener('webglcontextlost', disconnect);
     canvas.addEventListener('webglcontextrestored', connect);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      removeAfterEffect();
       canvas.removeEventListener('webglcontextlost', disconnect);
       canvas.removeEventListener('webglcontextrestored', connect);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       disconnect();
     };
-  }, [discardFrame, profiler, renderer, restoreCounters]);
+  }, [discardFrame, profiler, renderer]);
 
-  // A render exception can skip the after-effect. Close that sample before the next frame.
+  // A render exception can skip the finish phase. Close that sample before the next frame.
   useFrame((root) => {
     if (measuredFrame.current) {
       discardFrame();
@@ -143,7 +133,17 @@ export function WeatherPerformanceProbe({ profiler, skyPixelBudget, sceneInputs,
       inputsKey,
       readSceneState,
     };
-  }, -2);
+  }, { phase: 'start' });
+
+  useFrame(() => {
+    const measured = restoreCounters();
+    if (!measured) {
+      return;
+    }
+
+    const { calls, triangles, frame } = renderer.info.render;
+    profiler.endFrame(frame, { drawCalls: calls, triangles }, () => getSceneReader(measured));
+  }, { phase: 'finish' });
 
   return null;
 }

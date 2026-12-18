@@ -1,9 +1,10 @@
-import { createRoot, extend } from '@react-three/fiber';
+import { createRoot, extend } from '@react-three/fiber/legacy';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BufferAttribute, CircleGeometry, Color, Fog, Group, InstancedBufferAttribute, InstancedBufferGeometry,
   InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, WebGLRenderer,
 } from 'three';
+import { CityFrames } from './cityFrame';
 
 extend({
   BufferAttribute, CircleGeometry, Color, Fog, Group, InstancedBufferAttribute, InstancedBufferGeometry,
@@ -50,9 +51,8 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
       }
       surface?.unmount();
       renderer?.dispose();
-      if (!surface) {
-        context?.getExtension('WEBGL_lose_context')?.loseContext();
-      }
+      // Fiber leaves the context of a caller-supplied renderer to its owner.
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     };
 
@@ -110,7 +110,7 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    root?.render(children);
+    root?.render(<CityFrames>{children}</CityFrames>);
   }, [root, children]);
 
   return <div className="absolute inset-0" ref={containerRef} />;

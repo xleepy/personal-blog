@@ -1,11 +1,12 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber/legacy';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AdditiveBlending, Color, MathUtils, type BufferGeometry, type Group, type InstancedMesh, type Mesh, type MeshBasicMaterial,
 } from 'three';
 import type { WeatherData } from '@/entities/weather';
 import type { Atmosphere } from './atmosphere';
-import { castSunShadow, type CitySunlight } from './citySunlight';
+import { CITY_FRAME_PRIORITY } from './cityFrame';
+import { shadowCasterLayers, type CitySunlight } from './citySunlight';
 import { getCityAppearance } from './metropolis/appearance';
 import { createAsphaltShader } from './metropolis/asphaltMaterial';
 import { frameCity, type CityFocus } from './metropolis/framing';
@@ -193,7 +194,7 @@ export function Metropolis({
     const clip = sunlight.frameGround(scenery.current.matrix, camera.projectionMatrix);
     geometry.framePlantings(clip, taskbarHeight.current / size.height);
     cityTiltRef.current = street.current.rotation.x;
-  }, -0.5);
+  }, { priority: CITY_FRAME_PRIORITY.cityFraming });
 
   // Capture this frame's actors after StreetActivity has positioned them.
   useFrame(sunlight.render);
@@ -203,7 +204,7 @@ export function Metropolis({
       <group ref={scenery}>
         <mesh
           geometry={geometry.body}
-          onUpdate={castSunShadow}
+          layers={shadowCasterLayers}
           onBeforeRender={geometry.selectPlantings}
         >
           <meshBasicMaterial
@@ -253,7 +254,7 @@ export function Metropolis({
           geometry={winterPark.tree}
           name="holiday-tree"
           visible={holidaySeason}
-          onUpdate={castSunShadow}
+          layers={shadowCasterLayers}
         >
           <meshBasicMaterial
             vertexColors
@@ -269,7 +270,7 @@ export function Metropolis({
           ref={snowman}
           geometry={winterPark.snowman}
           name="snowman"
-          onUpdate={castSunShadow}
+          layers={shadowCasterLayers}
         >
           <meshBasicMaterial
             vertexColors

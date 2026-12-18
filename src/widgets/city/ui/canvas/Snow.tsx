@@ -1,6 +1,6 @@
-import { useFrame } from '@react-three/fiber';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { InstancedMesh, Object3D } from 'three';
+import { useCityFrame } from './cityFrame';
 import { getPrecipitationStep, placePrecipitation, projectWind } from './precipitationFrame';
 
 const snowDrawAttribute = 'data-snow-drawn';
@@ -58,7 +58,7 @@ export function Snow({
     }
   }, [count, onAfterRender]);
 
-  useFrame((state, delta) => {
+  useCityFrame((state, delta) => {
     const mesh = meshRef.current;
     const positions = positionsRef.current;
     const velocities = velocitiesRef.current;

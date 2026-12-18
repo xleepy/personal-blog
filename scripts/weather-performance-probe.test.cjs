@@ -11,7 +11,7 @@ function mountProbe() {
   const canvas = new EventTarget();
   const context = { drawingBufferWidth: 2560, drawingBufferHeight: 1440 };
   const root = {
-    gl: { info, domElement: canvas, getContext: () => context, getPixelRatio: () => 2 },
+    renderer: { info, domElement: canvas, getContext: () => context, getPixelRatio: () => 2 },
     size: { width: 1280, height: 720 },
     camera: new PerspectiveCamera(60, 1280 / 720),
   };
@@ -24,15 +24,14 @@ function mountProbe() {
   let monitoring = true;
 
   const { WeatherPerformanceProbe } = loadCanvas('WeatherPerformanceProbe', {
-    '@react-three/fiber': {
-      addAfterEffect(callback) {
+    '@react-three/fiber/legacy': {
+      useFrame(callback, { phase }) {
+        if (phase === 'start') {
+          beforeFrame = callback;
+          return;
+        }
+        assert.equal(phase, 'finish');
         afterFrame = callback;
-        return () => {
-          afterFrame = undefined;
-        };
-      },
-      useFrame(callback) {
-        beforeFrame = callback;
       },
       useThree: (select) => select(root),
     },

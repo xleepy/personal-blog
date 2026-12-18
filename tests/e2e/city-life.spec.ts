@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'Europe/Prague' });
 
-test('the city demo replays a group, a bench and a café on manual steps', async ({ page }) => {
+test('the city demo replays meetings on manual steps and resumes at normal speed', async ({ page }) => {
   await page.route('https://api.open-meteo.com/**', (route) => route.abort());
   await page.goto('/');
   await page.getByText(/^Общение жителей · сейчас/).click();
@@ -29,4 +29,12 @@ test('the city demo replays a group, a bench and a café on manual steps', async
   await page.getByRole('button', { name: 'Начать заново' }).click();
   await expect(clock).toHaveText('Город 4470 · 0 с');
   await expect(page.getByText('Разговор в кафе · №4 и №6 · друзья')).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const speed = page.getByRole('combobox', { name: 'Скорость города' });
+  await expect(speed).toHaveValue('0');
+  await speed.selectOption('1');
+  await expect(clock).toHaveText(/^Город 4470 · [1-9]\d* с$/);
+  const messages = await page.consoleMessages();
+  expect(messages.map((message) => message.text())).not.toContainEqual(expect.stringContaining('THREE.Clock:'));
 });

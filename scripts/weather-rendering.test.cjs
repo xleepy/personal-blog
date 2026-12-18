@@ -1,10 +1,37 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Exercise the frame callback with real R3F uniform handling. */
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { createElement } = require('react');
 const THREE = require('three');
-const { applyProps } = require('@react-three/fiber');
+const { applyProps } = require('@react-three/fiber/legacy');
 
 const { loadCanvas: load } = require('./load-source.cjs');
+const { setupFiber } = require('./setup-fiber.cjs');
+
+const root = setupFiber();
+
+test('city animations share the elapsed time between draws, including after a pause', (t) => {
+  const { CITY_FRAME_PRIORITY, CityFrames, useCityFrame } = load('cityFrame.tsx');
+  let now = 100;
+  t.mock.method(performance, 'now', () => now);
+  const street = [], rain = [];
+  function Animations() {
+    useCityFrame((_, delta) => {
+      street.push(delta);
+      now += 2;
+    }, { priority: CITY_FRAME_PRIORITY.streetActivity });
+    useCityFrame((_, delta) => rain.push(delta));
+    return null;
+  }
+
+  const store = root.render(createElement(CityFrames, null, createElement(Animations)));
+  for (const timestamp of [142, 184, 1484]) {
+    now = timestamp;
+    store.getState().advance(timestamp);
+  }
+  assert.deepEqual(street, [0.042, 0.042, 1.3]);
+  assert.deepEqual(rain, street);
+});
 
 test('city outfits and the winter season follow forecasts and the local hemisphere', () => {
   const { getCityAppearance } = load('metropolis/appearance.ts');
@@ -580,9 +607,13 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
         slots[cursor++] ??= cleanups.push(effect());
       },
     },
-    '@react-three/fiber': { useFrame: (callback) => {
-      step = callback;
-    } },
+    '../cityFrame': {
+      ...load('cityFrame.tsx'),
+      useCityFrame(callback, { priority }) {
+        assert.ok(priority > 0, 'actors are positioned before the shadow pass');
+        step = callback;
+      },
+    },
   });
   const { WindowLayer } = load('metropolis/windows.ts');
   const windows = new WindowLayer().build();
@@ -716,8 +747,12 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
 });
 
 function createSkySimulation(t) {
+  const { CITY_FRAME_PRIORITY } = load('cityFrame.tsx');
   let cursor = 0, mounted = false;
   const frames = new Map();
+  function registerFrame(callback, { priority }) {
+    frames.set(priority, callback);
+  }
   const cityTiltRef = { current: 0 };
   const slots = [], materials = [], cleanups = [], draws = [];
   const slot = (initialize) => {
@@ -760,11 +795,10 @@ function createSkySimulation(t) {
         }
       },
     },
-    '@react-three/fiber': {
-      useThree: (select) => select({ gl, invalidate: () => {} }),
-      useFrame: (callback, priority) => {
-        frames.set(priority, callback);
-      },
+    './cityFrame': { CITY_FRAME_PRIORITY, useCityFrame: registerFrame },
+    '@react-three/fiber/legacy': {
+      useThree: (select) => select({ renderer: gl, invalidate: () => {} }),
+      useFrame: registerFrame,
       createPortal: (children) => children,
     },
   });
@@ -806,11 +840,11 @@ function createSkySimulation(t) {
 
   function step(delta, frameCity) {
     if (frameCity) {
-      frames.set(-0.5, () => {
+      frames.set(CITY_FRAME_PRIORITY.cityFraming, () => {
         cityTiltRef.current = frameCity();
       });
     }
-    for (const [, drawFrame] of [...frames].sort(([first], [second]) => first - second)) {
+    for (const [, drawFrame] of [...frames].sort(([first], [second]) => second - first)) {
       drawFrame(state, delta);
     }
   }
@@ -821,6 +855,8 @@ test('the Sun crosses the screen and stays visible on the first frame after rota
   const { getSolarVisuals } = load('solar.ts');
   const { render, state, step, shadows } = createSkySimulation(t);
   const { camera } = state;
+  // Fiber attaches the camera to the city, outside the sky pass's scene.
+  new THREE.Scene().add(camera);
   for (const hour of [7, 11, 15]) {
     const sky = getSolarVisuals(new Date(Date.UTC(2026, 2, 20, hour)), 50.0755, 14.4378);
     render('clear', { sky });
@@ -829,7 +865,6 @@ test('the Sun crosses the screen and stays visible on the first frame after rota
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       step(0);
-      camera.updateMatrixWorld();
       const sun = new THREE.Vector3(...sky.direction).multiplyScalar(500).project(camera);
       const uv = new THREE.Vector2(sun.x, sun.y).multiplyScalar(0.5).addScalar(0.5);
       assert.ok(shadows.sunUV.value.distanceTo(uv) < 1e-6);
@@ -874,7 +909,7 @@ test('a dark first frame binds depth without drawing and a failed shadow pass re
   const { render, state, step, gl, previousTarget, sunlight, shadows } = createSkySimulation(t);
   const scene = new THREE.Scene();
   const { camera } = state;
-  const view = { gl, camera, scene };
+  const view = { renderer: gl, camera, scene };
   const mask = camera.layers.mask;
   let initialized;
   gl.initRenderTarget = (target) => {

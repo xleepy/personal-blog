@@ -1,6 +1,6 @@
-import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { AdditiveBlending, ShaderMaterial } from 'three';
+import { useCityFrame } from './cityFrame';
 
 const nextInterval = () => 8 + Math.random() * 17;
 
@@ -18,7 +18,7 @@ export function Lightning({ active }: { active: boolean }) {
     }
   }, [active]);
 
-  useFrame((_, delta) => {
+  useCityFrame((_, delta) => {
     if (!material.current) {
       return;
     }

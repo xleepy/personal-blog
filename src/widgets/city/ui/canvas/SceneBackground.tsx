@@ -1,4 +1,4 @@
-import { useThree } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber/legacy';
 import { Color, MathUtils } from 'three';
 import type { Atmosphere } from './atmosphere';
 import type { TimeVisuals } from './types';

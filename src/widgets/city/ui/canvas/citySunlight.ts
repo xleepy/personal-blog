@@ -1,7 +1,7 @@
 import {
-  DepthTexture, DoubleSide, LessEqualCompare, LinearFilter, MathUtils, Matrix4, Quaternion, RedFormat,
+  DepthTexture, DoubleSide, Layers, LessEqualCompare, LinearFilter, MathUtils, Matrix4, Quaternion, RedFormat,
   ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget,
-  type Camera, type MeshBasicMaterial, type Object3D, type Scene, type Texture, type WebGLRenderer,
+  type Camera, type MeshBasicMaterial, type Scene, type Texture, type WebGLRenderer,
 } from 'three';
 
 const SHADOW_LAYER = 1;
@@ -17,9 +17,8 @@ function mapExtent(visible: number) {
   return 8 * Math.ceil(padded / 8);
 }
 
-export function castSunShadow(object: Object3D) {
-  object.layers.enable(SHADOW_LAYER);
-}
+export const shadowCasterLayers = new Layers();
+shadowCasterLayers.enable(SHADOW_LAYER);
 
 // Project the city onto the park along the sunlight. Store the highest point
 // on each ray so raised paths, asphalt and snow can share the same shadow map.
@@ -174,23 +173,23 @@ export function createCitySunlight() {
     `);
   };
 
-  function render({ gl, scene, camera }: { gl: WebGLRenderer; scene: Scene; camera: Camera }) {
+  function render({ renderer, scene, camera }: { renderer: WebGLRenderer; scene: Scene; camera: Camera }) {
     if (!directLight.value) {
       // Even on a night-time first frame WebGL requires a valid shadow sampler.
-      gl.initRenderTarget(target);
+      renderer.initRenderTarget(target);
       return;
     }
 
-    const previousTarget = gl.getRenderTarget();
+    const previousTarget = renderer.getRenderTarget();
     const previousMaterial = scene.overrideMaterial;
     const previousLayers = camera.layers.mask;
     try {
       camera.layers.set(SHADOW_LAYER);
       scene.overrideMaterial = caster;
-      gl.setRenderTarget(target);
-      gl.render(scene, camera);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
     } finally {
-      gl.setRenderTarget(previousTarget);
+      renderer.setRenderTarget(previousTarget);
       scene.overrideMaterial = previousMaterial;
       camera.layers.mask = previousLayers;
     }

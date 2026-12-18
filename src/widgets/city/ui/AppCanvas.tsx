@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { useThree } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber/legacy';
 import { useWeather } from '@/entities/weather';
 import { Lightning, Rain, SceneBackground, Sky, Snow } from './canvas';
 import { getAtmosphere } from './canvas/atmosphere';

@@ -1,10 +1,13 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Exercise the real frame callback without WebGL. */
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { applyProps } = require('@react-three/fiber');
+const { applyProps } = require('@react-three/fiber/legacy');
 const { Group, MathUtils, Matrix4, PerspectiveCamera, ShaderMaterial, Vector3 } = require('three');
 
 const { loadCanvas } = require('./load-source.cjs');
+const { setupFiber } = require('./setup-fiber.cjs');
+
+setupFiber();
 
 function simulate(precipitation, amount, windSpeed = 0, windDirection = 0, {
   yaw = 0, pitch = 14, reducedMotion = false, zoom = 1, random = () => 0.5,
@@ -34,7 +37,7 @@ function simulate(precipitation, amount, windSpeed = 0, windDirection = 0, {
   const source = isSnow ? 'Snow.tsx' : 'Rain.tsx';
   const component = isSnow ? 'Snow' : 'Rain';
   const renderComponent = loadCanvas(source, {
-    '@react-three/fiber': { useFrame: (callback) => {
+    './cityFrame': { useCityFrame: (callback) => {
       frame = callback;
     } },
     react: {
@@ -82,7 +85,7 @@ function simulate(precipitation, amount, windSpeed = 0, windDirection = 0, {
     ];
   }
   return {
-    step: (delta) => frame({ camera, gl }, delta),
+    step: (delta) => frame({ camera, renderer: gl }, delta),
     render,
     position,
     motionSnapshot: () => isSnow ? first.toArray() : position(),

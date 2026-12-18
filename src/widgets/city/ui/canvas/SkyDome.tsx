@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { createPortal, useFrame, useThree } from '@react-three/fiber';
+import { createPortal, useFrame, useThree } from '@react-three/fiber/legacy';
 import {
   BackSide,
   Color,
@@ -15,6 +15,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import type { Atmosphere } from './atmosphere';
+import { CITY_FRAME_PRIORITY, useCityFrame } from './cityFrame';
 import type { CitySunlight } from './citySunlight';
 import type { getSolarVisuals } from './solar';
 import { getSkyView } from './celestial';
@@ -176,7 +177,7 @@ export function SkyDome({
   windDirection = 270,
 }: SkyDomeProps) {
   const { timeVisuals, moon, stars } = sky;
-  const gl = useThree((state) => state.gl);
+  const gl = useThree((state) => state.renderer);
   const invalidate = useThree((state) => state.invalidate);
 
   const materialRef = useRef<ShaderMaterial>(null);
@@ -272,7 +273,7 @@ export function SkyDome({
     sunVisibility: { value: visuals.sunVisibility },
   }));
 
-  useFrame((state, delta) => {
+  useCityFrame((state, delta) => {
     const uniforms = materialRef.current?.uniforms;
     const composite = compositeRef.current?.uniforms;
     if (!uniforms || !composite) {
@@ -300,6 +301,8 @@ export function SkyDome({
     const yaw = rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
     const pitch = rotation.x + (view.pitch - rotation.x) * sunAlpha;
     rotation.set(pitch, yaw, 0, 'YXZ');
+    // Fiber parents the camera to the city scene. The separate sky scene renders first.
+    state.camera.updateMatrixWorld();
 
     uniforms.topColor.value.lerp(targets.top, alpha);
     uniforms.horizonColor.value.lerp(targets.horizon, alpha);
@@ -349,9 +352,9 @@ export function SkyDome({
       camera: state.camera,
       sky: skyTarget.texture,
     });
-  }, -1);
+  }, { priority: CITY_FRAME_PRIORITY.camera });
 
-  // The city is framed at -0.5 using the camera just set at -1.
+  // Metropolis has now framed the city using the updated camera.
   useFrame((state) => {
     const uniforms = materialRef.current?.uniforms;
     const composite = compositeRef.current?.uniforms;
@@ -389,7 +392,7 @@ export function SkyDome({
     } finally {
       gl.setRenderTarget(previousTarget);
     }
-  }, -0.25);
+  }, { priority: CITY_FRAME_PRIORITY.skyPass });
 
   return (
     <>

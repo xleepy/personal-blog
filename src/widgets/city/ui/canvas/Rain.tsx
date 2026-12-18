@@ -1,6 +1,6 @@
-import { useFrame } from '@react-three/fiber';
 import { useRef, useState } from 'react';
 import { Color, MathUtils, Vector2, type InstancedBufferGeometry, type Mesh, type ShaderMaterial } from 'three';
+import { useCityFrame } from './cityFrame';
 import { getPrecipitationStep, placePrecipitation, projectWind } from './precipitationFrame';
 import { rainFragmentShader, rainVertexShader, RAIN_VOLUME } from './rainShader';
 
@@ -47,7 +47,7 @@ export function Rain({
     tint: { value: new Color('#c7d4df') },
   }));
 
-  useFrame(({ camera, gl }, delta) => {
+  useCityFrame(({ camera, renderer }, delta) => {
     const mesh = meshRef.current;
     if (!mesh) {
       return;
@@ -74,7 +74,7 @@ export function Rain({
     }
 
     placePrecipitation(mesh, camera, zoom);
-    uniforms.drawingBufferHeight.value = Math.max(1, gl.domElement.height);
+    uniforms.drawingBufferHeight.value = Math.max(1, renderer.domElement.height);
 
     const wind = projectWind(windSpeed, windDirection, camera.rotation.y, 0.17);
     uniforms.windVelocity.value.set(wind.x, wind.z);

@@ -34,7 +34,7 @@ test('resizing and zooming keep visible streets and the foreground lawn inside t
         target = buffer;
       },
     };
-    sunlight.render({ gl });
+    sunlight.render({ renderer: gl });
     assert.equal(target.depthTexture, uniforms.cityDepth.value);
     assert.ok(target.width * target.height <= 900000);
     if (zoom === 1) {

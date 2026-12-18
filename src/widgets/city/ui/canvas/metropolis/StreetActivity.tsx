@@ -1,11 +1,11 @@
-import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh,
   type MeshBasicMaterial, SphereGeometry,
 } from 'three';
+import { CITY_FRAME_PRIORITY, useCityFrame } from '../cityFrame';
+import { shadowCasterLayers } from '../citySunlight';
 import { projectWind } from '../precipitationFrame';
-import { castSunShadow } from '../citySunlight';
 import { createContactShadowGeometry, sideStreetIncline, vehicleShadow, walkerShadow } from './contactShadows';
 import { DOG_PARTS } from './dogModel';
 import { residentAction, umbrellaOpening, type VisibleResident } from './residentMotion';
@@ -154,7 +154,7 @@ export function StreetActivity(props: StreetProps) {
     umbrellas.current?.instanceMatrix.setUsage(DynamicDrawUsage);
   }, [vehicleBodiesRef]);
 
-  useFrame((state, delta) => {
+  useCityFrame((state, delta) => {
     const mesh = actors.current;
     const vehicleBodies = vehicleBodiesRef.current;
     const shadowMesh = shadows.current;
@@ -364,14 +364,14 @@ export function StreetActivity(props: StreetProps) {
       outfit,
       reducedMotion,
     };
-  }, -0.1);
+  }, { priority: CITY_FRAME_PRIORITY.streetActivity });
 
   return (
     <>
       <instancedMesh
         ref={actors}
         name="street-actors"
-        onUpdate={castSunShadow}
+        layers={shadowCasterLayers}
         args={[actorGeometry, undefined, MAX_ACTOR_PARTS]}
         count={0}
         frustumCulled={false}
@@ -381,7 +381,7 @@ export function StreetActivity(props: StreetProps) {
       <instancedMesh
         ref={vehicleBodiesRef}
         name="street-vehicle-bodies"
-        onUpdate={castSunShadow}
+        layers={shadowCasterLayers}
         args={[actorGeometry, undefined, MAX_VEHICLE_PARTS]}
         count={0}
         frustumCulled={false}
@@ -391,7 +391,7 @@ export function StreetActivity(props: StreetProps) {
       <instancedMesh
         ref={umbrellas}
         name="pedestrian-umbrellas"
-        onUpdate={castSunShadow}
+        layers={shadowCasterLayers}
         args={[umbrellaGeometry, undefined, MAX_PEDESTRIANS]}
         count={0}
         frustumCulled={false}
