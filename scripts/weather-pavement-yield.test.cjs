@@ -3,11 +3,28 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { loadCanvas } = require('./load-source.cjs');
 
+// A café visitor passes three approaching neighbours. Keep their original
+// departure times even now that the two shopkeepers have shifts on Saturday.
+function crossingQueue(createStreetSimulation, conditions) {
+  const { preference } = loadCanvas('metropolis/choices');
+  const frame = createStreetSimulation(59734, conditions);
+  for (const id of [7, 8]) {
+    const until = frame.trafficSeconds + preference(frame.seed, id, 0, 'departure') * 27;
+    // On the first trip resident 7 now visits the market instead of the crossing.
+    const trip = id === 7 ? 1 : 0;
+    frame.residents[id] = {
+      ...frame.residents[id], trip, purpose: 'errands', distance: 0,
+      activity: { kind: 'home', since: -Infinity, until },
+    };
+  }
+  return frame;
+}
+
 test('a resident steps back, waits for a café visitor, then continues to the crossing', () => {
   const { advanceStreetSimulation, createStreetSimulation } = loadCanvas('metropolis/streetSimulation');
   const { streetDepth } = loadCanvas('metropolis/street');
   const conditions = { delta: 1 / 24, grip: 1, daylight: 1, parkActivity: 1, solarHour: 12, localHour: 13, weekend: true };
-  let frame = createStreetSimulation(59734, conditions);
+  let frame = crossingQueue(createStreetSimulation, conditions);
   let initialDistance;
   let sawStep;
   let sawWait;
@@ -69,7 +86,7 @@ test('residents face the crossing while yielding and rejoin it when the café vi
   const { advanceStreetSimulation, createStreetSimulation } = loadCanvas('metropolis/streetSimulation');
   const clock = getCityTime(new Date('2026-06-20T11:00:00Z'), 50.0755, 14.4378, 7200);
   const conditions = { ...clock, delta: 1 / 24, grip: 1, parkActivity: 1, reducedMotion: false, raining: false };
-  let frame = createStreetSimulation(59734, conditions);
+  let frame = crossingQueue(createStreetSimulation, conditions);
   const waiting = new Set();
   const previousHeadings = new Map();
   let startedReturningBeforeSeating = false;

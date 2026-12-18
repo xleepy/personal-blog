@@ -8,7 +8,7 @@ import { SHELTER_BENCH } from './transit';
 import { walkingPhase } from './walkingGait';
 
 export type ShelterActivity = { kind: 'shelter'; leaving: boolean };
-export type StopConditions = { bus: Bus; seekShelter?: boolean };
+export type StopConditions = { bus: Bus; time: number; seekShelter?: boolean };
 
 // Branch before crossing the pavement. Approach the bench from the open front,
 // then retrace the same bend to join the ordinary queue at its entrance.
@@ -24,8 +24,8 @@ const bendLength = bend.getLength();
 const seatDistance = entry + bendLength;
 const entryClearance = 0.48;
 
-export function stopDestination(people: readonly Resident[], { seekShelter, bus }: StopConditions) {
-  const canWait = seekShelter && bus.visit.phase !== 'stopped' && secondsToStop(bus) > 18;
+export function stopDestination(people: readonly Resident[], { seekShelter, bus, time }: StopConditions) {
+  const canWait = seekShelter && bus.visit.phase !== 'stopped' && secondsToStop(bus, time) > 18;
   if (canWait && !people.some(({ activity }) => activity.kind === 'shelter')) {
     return { kind: 'shelter', leaving: false } as const;
   }
@@ -59,7 +59,7 @@ export function advanceShelter(
   person: Resident,
   activity: ShelterActivity,
   people: readonly Resident[],
-  { delta, bus, seekShelter }: StopConditions & { delta: number },
+  { delta, bus, seekShelter, time }: StopConditions & { delta: number },
   pace: number,
 ): Resident {
   const { distance } = person;
@@ -68,7 +68,7 @@ export function advanceShelter(
   }
   if (!activity.leaving && distance >= seatDistance) {
     const walkToQueue = bendLength + STOP_ROUTE.queueDistance(0) - entry;
-    const boardingSoon = bus.visit.phase === 'stopped' || secondsToStop(bus) <= walkToQueue / pace + 2;
+    const boardingSoon = bus.visit.phase === 'stopped' || secondsToStop(bus, time) <= walkToQueue / pace + 2;
     if (seekShelter && !boardingSoon) {
       return person;
     }

@@ -16,7 +16,7 @@ import { getSnowConditions } from './metropolis/snow';
 import { createSnowMask } from './metropolis/snowSurface';
 import type { SunlightAt } from './metropolis/streetSimulation';
 import { StreetActivity, type StreetObserver, type StreetSurfaces } from './metropolis/StreetActivity';
-import { createWinterPark } from './metropolis/winterPark';
+import { createWinterPark, updateSnowman } from './metropolis/winterPark';
 import type { getSolarVisuals } from './solar';
 
 export type CityView = {
@@ -103,9 +103,7 @@ export function Metropolis({
   const darkness = 1 - sky.daylight;
   const lights = useMemo(() => new Color().setScalar(darkness * 0.88), [darkness]);
 
-  const {
-    grip, outfit, minimumHeadlamps, season, winter, holidaySeason, parkActivity, raining, seekShelter,
-  } = getCityAppearance({
+  const { minimumHeadlamps, winter, ...appearance } = getCityAppearance({
     month: calendarMonth,
     latitude: weather?.latitude ?? latitude,
     temperature: weather?.temperature,
@@ -114,6 +112,7 @@ export function Metropolis({
     rainRate: visuals.rainRate,
     windSpeed: weather?.windSpeed,
   });
+  const { season, holidaySeason } = appearance;
   const geometry = useMemo(() => createMetropolisGeometry(season), [season]);
   const tint = useMemo(() => cityTint(elevation, visuals.skyMute, winter), [elevation, visuals.skyMute, winter]);
   const headlamps = Math.max(darkness, minimumHeadlamps);
@@ -131,7 +130,7 @@ export function Metropolis({
   });
   const simulationSeed = onSeconds ? view.seed : undefined;
 
-  function drawSurfaces({ snowCover, roadWetness, puddleRain, trafficSeconds }: StreetSurfaces) {
+  function drawSurfaces({ snowCover, roadWetness, puddleRain, trafficSeconds, parkLife }: StreetSurfaces) {
     asphalt.update({
       amount: roadWetness?.amount ?? 0,
       lampIntensity,
@@ -147,7 +146,7 @@ export function Metropolis({
     const cover = snowCover ?? 0;
     snowLayer.current.visible = cover > 0;
     snowLayer.current.material.alphaTest = Math.max(0.001, 1 - cover);
-    snowman.current.visible = holidaySeason && cover >= 0.5;
+    updateSnowman(snowman.current, parkLife.snowman);
 
     const percent = Math.round(cover * 100);
     if (onSnowPercent && percent !== lastSnowPercent.current) {
@@ -296,12 +295,9 @@ export function Metropolis({
           localHour={sky.localHour}
           tint={tint}
           headlamps={headlamps}
-          grip={grip}
-          outfit={outfit}
-          raining={raining}
           daylight={sky.daylight}
-          parkActivity={parkActivity}
-          seekShelter={seekShelter}
+          {...appearance}
+          windDirection={weather?.windDirection}
           reducedMotion={reducedMotion}
           speed={view.speed}
           snow={snow}

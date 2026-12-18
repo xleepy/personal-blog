@@ -10,23 +10,42 @@ export type PairMemory = Readonly<Record<number, {
   encounters: number;
   conversations: number;
   lastMet: number;
+  lastKind: Interaction['kind'];
 }>>;
 
-// Keep one shared history per pair, independent of the short list shown by the monitor.
+export function metRecently(previous: PairMemory[number] | undefined, time: number) {
+  return previous !== undefined && time - previous.lastMet < 24;
+}
+
+export function canResumeGreeting(previous: PairMemory[number] | undefined, place: Interaction['place'], time: number) {
+  const seated = place === 'cafe' || place === 'bench';
+  return seated && previous?.lastKind === 'wave' && metRecently(previous, time);
+}
+
+// Keep the same pair history when a conversation includes a third neighbour.
 export function rememberEncounter(memory: PairMemory, event: Interaction, time: number) {
-  const pair = pairId(event.first, event.second);
-  const previous = memory[pair];
-  // A passing wave or an interruption before the second person can reply
-  // counts as an encounter but cannot turn strangers into acquaintances.
-  const conversation = event.kind !== 'wave' && time - event.start >= 1.5;
-  return {
-    ...memory,
-    [pair]: {
-      encounters: (previous?.encounters ?? 0) + 1,
+  const { first, second, third } = event;
+  const updated = { ...memory };
+  // An introduction only counts once both people have had time to speak.
+  function rememberPair(a: number, b: number, replyAfter: number) {
+    const pair = pairId(a, b);
+    const previous = memory[pair];
+    const continuation = canResumeGreeting(previous, event.place, event.start);
+    const conversation = event.kind !== 'wave' && time - event.start >= replyAfter;
+    updated[pair] = {
+      encounters: (previous?.encounters ?? 0) + Number(!continuation),
       conversations: (previous?.conversations ?? 0) + Number(conversation),
       lastMet: time,
-    },
-  };
+      lastKind: event.kind,
+    };
+  }
+  rememberPair(first, second, 1.5);
+  if (third !== undefined) {
+    const replyAfter = 2 * event.turnSeconds + 0.2;
+    rememberPair(first, third, replyAfter);
+    rememberPair(second, third, replyAfter);
+  }
+  return updated;
 }
 
 export function relationship(seed: number, a: number, b: number, memory?: PairMemory) {

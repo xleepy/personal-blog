@@ -3,7 +3,9 @@ import type { Season } from './appearance';
 import { seed } from './buildings';
 import type { CityLights } from './cityLights';
 import type { MeshBuilder, Point } from './meshBuilder';
-import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza } from './parkRoutes';
+import {
+  PARK_BENCHES, PARK_WALKWAY_Y, PATH_SHRUBS, benchDepth, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza,
+} from './parkRoutes';
 import { buildTree, isEvergreen } from './planting';
 import type { PlantedSurfaces } from './plantingVisibility';
 import { buildGardenBed, type ShrubBed } from './shrubBeds';
@@ -126,8 +128,8 @@ function pathBed(x: number, planting: ShrubBed): GardenBed {
 }
 
 const GARDEN_BEDS: GardenBed[] = [
-  pathBed(-12.4, 'juniper'), pathBed(-9.7, 'grasses'), pathBed(-7.5, 'holly'), pathBed(-1.1, 'fir'),
-  pathBed(1.75, 'dogwood'), pathBed(5.45, 'grasses'), pathBed(8.1, 'juniper'), pathBed(11.2, 'holly'),
+  pathBed(-12.4, 'juniper'), pathBed(-9.7, 'grasses'), pathBed(-7.5, 'holly'), pathBed(PATH_SHRUBS[0], 'fir'),
+  pathBed(PATH_SHRUBS[1], 'dogwood'), pathBed(PATH_SHRUBS[2], 'grasses'), pathBed(8.1, 'juniper'), pathBed(11.2, 'holly'),
   [-11, 13.4, 'fir'], [-9.45, 14.3, 'dogwood'], [-7.7, 14.65, 'juniper'], [-3.6, 15.3, 'holly'],
   [-1.45, 14.4, 'dogwood'], [-0.62, 14.75, 'grasses'], [1.7, 15.2, 'juniper'], [2.45, 14.95, 'fir'],
   [5.5, 15.1, 'holly'], [7.2, 15.95, 'grasses'], [9.3, 14.9, 'dogwood'],

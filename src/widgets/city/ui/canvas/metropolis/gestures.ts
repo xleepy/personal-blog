@@ -3,8 +3,11 @@ import { partnerOf, type Interaction } from './interactions';
 import type { WalkingResident } from './pedestrianSpacing';
 
 export function speaker(event: Interaction, time: number) {
-  const turn = Math.floor((time - event.start) / 1.15);
-  return turn % 2 === 0 ? event.first : event.second;
+  const turn = Math.floor((time - event.start) / event.turnSeconds);
+  if (event.third === undefined) {
+    return turn % 2 === 0 ? event.first : event.second;
+  }
+  return [event.first, event.second, event.third][turn % 3];
 }
 
 export function gestureFor(walker: WalkingResident, walkers: readonly WalkingResident[],
@@ -13,7 +16,9 @@ export function gestureFor(walker: WalkingResident, walkers: readonly WalkingRes
   if (!event) {
     return;
   }
-  const partnerId = partnerOf(event, walker.id);
+  const talking = speaker(event, time);
+  const speaking = talking === walker.id;
+  const partnerId = speaking ? partnerOf(event, walker.id) : talking;
   const partner = walkers.find(({ id }) => id === partnerId);
   if (!partner) {
     return;
@@ -23,20 +28,25 @@ export function gestureFor(walker: WalkingResident, walkers: readonly WalkingRes
   const facing = Math.atan2(pose.z - partner.pose.z, partner.pose.x - pose.x);
   const angle = facing - pose.heading;
   const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
-  const elapsed = time - event.start;
+  const effort = event.expressiveness[walker.id];
+  const waving = event.kind === 'wave';
+  const replying = waving && walker.id !== event.first;
+  const delay = replying ? 0.18 + (1 - effort) * 0.22 : 0;
+  const elapsed = time - event.start - delay;
   const edge = Math.min(elapsed, event.end - time);
   const blend = MathUtils.smoothstep(edge, 0, 0.32);
-  const rhythm = 0.5 + 0.5 * Math.sin(elapsed * 8);
-  const waving = event.kind === 'wave';
-  const speaking = speaker(event, time) === walker.id;
+  const rhythm = 0.5 + 0.5 * Math.sin(elapsed * (6 + effort * 4));
   const glance = waving || event.place === 'bench' || event.kind === 'walk';
   const limitedTurn = glance ? MathUtils.clamp(turn, -0.47, 0.47) : turn;
   const heading = pose.heading + limitedTurn * blend;
+  if (replying && effort < 0.38) {
+    return { heading, lift: 0, nod: blend * rhythm };
+  }
   if (waving) {
-    return { heading, lift: blend * (0.8 + 0.2 * rhythm), nod: 0 };
+    return { heading, lift: blend * (0.56 + 0.24 * effort + 0.2 * rhythm), nod: 0 };
   }
   if (speaking) {
-    return { heading, lift: blend * (0.34 + 0.25 * rhythm), nod: 0 };
+    return { heading, lift: blend * (0.28 + 0.14 * effort + 0.25 * rhythm), nod: 0 };
   }
   return { heading, lift: 0, nod: blend * rhythm };
 }

@@ -9,7 +9,7 @@ export type AddPart = (position: Position, size: Position, paint: Paint, lean?: 
 export function limb(part: AddPart, start: Position, end: Position, width: number, paint: Paint) {
   const dx = end[0] - start[0];
   const dy = end[1] - start[1];
-  part([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, start[2]],
+  part([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, (start[2] + end[2]) / 2],
     [width, Math.hypot(dx, dy) + 0.009, width], paint, Math.atan2(-dx, dy));
 }
 

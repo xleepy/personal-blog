@@ -1,16 +1,18 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { Vector3 } from 'three';
+import { SOCIAL_DEMO_SEED } from './canvas/debug';
 import type { CityView } from './canvas/Metropolis';
 import type { StreetReading } from './canvas/metropolis/StreetActivity';
 import { INITIAL_TRAFFIC_SECONDS } from './canvas/metropolis/streetSimulation';
-import { partnerOf, type Interaction } from './canvas/metropolis/interactions';
+import { participants, partnerOf, type Interaction } from './canvas/metropolis/interactions';
 import { pairId, relationship } from './canvas/metropolis/relationships';
 import { speaker } from './canvas/metropolis/gestures';
 import type { Resident } from './canvas/metropolis/residents';
 import { getCarOnSideStreet } from './canvas/metropolis/traffic';
 import styles from './WeatherDebugPanel.module.css';
 
+const namesList = new Intl.ListFormat('ru');
 const places = { bench: 'на скамейке', street: 'на прогулке', stop: 'на остановке', cafe: 'в кафе' };
 const occupations = {
   office: 'Офисный сотрудник',
@@ -22,6 +24,9 @@ const occupations = {
 const bonds = { friends: 'друзья', neighbors: 'соседи', acquaintances: 'знакомые', strangers: 'незнакомы' };
 const activities = {
   home: 'дома',
+  selling: 'работает в лавке',
+  marketQueue: 'в очереди за покупками',
+  taxiHome: 'возвращается домой из такси',
   away: 'в отъезде',
   out: 'идёт из дома',
   back: 'возвращается домой',
@@ -71,18 +76,38 @@ function showsSameSummary(previous: StreetReading | null, next: StreetReading) {
   return sameRecentEncounters && previousSocial.active.length === nextSocial.active.length;
 }
 
+function participantNames(event: Interaction) {
+  const names = participants(event).map((id) => '№' + (id + 1));
+  return namesList.format(names);
+}
+
 function describe(event: Interaction) {
   const action = event.kind === 'wave' ? 'Приветствие' : 'Разговор';
   const summary = event.kind === 'walk' ? 'Совместная прогулка' : `${action} ${places[event.place]}`;
-  return `${summary} · №${event.first + 1} и №${event.second + 1}`;
+  return `${summary} · ${participantNames(event)}`;
 }
 
 function describeActivity({ activity, purpose, routine }: Resident) {
   if (activity.kind === 'home' && activity.asleep) {
     return 'спит';
   }
+  if (activity.kind === 'selling' && activity.leaving) {
+    return 'закрыл лавку, идёт домой';
+  }
+  if (activity.kind === 'local' && activity.shoppingBag) {
+    return 'несёт покупки домой';
+  }
+  if (activity.kind === 'local' && purpose === 'work') {
+    return 'обеденный перерыв';
+  }
+  if (activity.kind === 'home' && activity.waitForCafeUntil !== undefined) {
+    return 'ждёт свободный столик';
+  }
   if (activity.kind === 'shelter' && activity.leaving) {
     return 'идёт из-под навеса в очередь';
+  }
+  if (activity.kind === 'stop' && activity.hurrying) {
+    return 'спешит к автобусу';
   }
   if (activity.kind === 'stop' && activity.joinedAt !== null) {
     return 'ждёт автобус';
@@ -111,6 +136,16 @@ function streetSummary(frame: StreetReading['frame']) {
   const vehicles = frame.traffic.reduce((count, lane) =>
     count + lane.vehicles.length + Number(!!getCarOnSideStreet(lane)), 0);
   const events = [`Транспорт ${vehicles}`, `Фоновые маршруты ${routes}`];
+  if (frame.market.opening > 0) {
+    events.push(`Лавка · лотков с фруктами ${Math.floor(frame.market.display)}`);
+  }
+  for (const person of frame.parkLife.people) {
+    const roles = { pet: 'Встреча с собакой', leaves: 'Сбор листьев', build: 'Лепят снеговика', clear: 'Уборка снега' };
+    events.push(roles[person.role]);
+  }
+  if (frame.parkLife.flock) {
+    events.push('Голуби');
+  }
   for (const visit of frame.parkVisitors) {
     events.push(visit.kind === 'run' ? 'Пробежка' : 'Прогулка с собакой');
   }
@@ -138,13 +173,18 @@ function eventKey(event: Interaction) {
   return `${event.start}-${event.first}-${event.second}`;
 }
 
-function closeUp(snapshot: Snapshot, city: CityView, id: number, other = id): CityView | undefined {
-  const a = snapshot.positions.get(id);
-  const b = snapshot.positions.get(other);
-  if (!a || !b) {
-    return;
+function closeUp(snapshot: Snapshot, city: CityView, ids: readonly number[]): CityView | undefined {
+  const target = new Vector3();
+  for (const id of ids) {
+    const position = snapshot.positions.get(id);
+    if (!position) {
+      return;
+    }
+    target.x += position.x;
+    target.y += position.y;
+    target.z += position.z;
   }
-  const target = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+  target.divideScalar(ids.length);
   return { ...city, target, speed: 0, zoom: 4 };
 }
 
@@ -159,12 +199,14 @@ function Markers({ snapshot, selected }: { snapshot: Snapshot; selected: number 
           return null;
         }
         const other = event && positions.get(event.second);
-        const x = other ? (left + other.left) / 2 : left;
-        const y = other ? Math.min(top, other.top) : top;
+        const third = event?.third === undefined ? undefined : positions.get(event.third);
+        const right = other?.left ?? left;
+        const x = third ? (left + right + third.left) / 3 : (left + right) / 2;
+        const y = Math.min(top, other?.top ?? top, third?.top ?? top);
         let label = '№' + (id + 1);
         if (event) {
           const action = markerAction(event, frame.trafficSeconds);
-          label += ' и №' + (event.second + 1) + ' · ' + action;
+          label = `${participantNames(event)} · ${action}`;
         }
         return (
           <span key={id} style={{ left: x + '%', top: y + '%' }}>{label}</span>
@@ -222,7 +264,7 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
     if (!event) {
       return;
     }
-    const view = closeUp(snapshot, city, event.first, event.second);
+    const view = closeUp(snapshot, city, participants(event));
     if (view) {
       selector.value = '';
       onChange(view);
@@ -237,6 +279,7 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
   const { active, recent, memory } = frame.social;
   const person = frame.residents[selected];
   const { routine } = person;
+  const outing = frame.social.outings.find(({ first, second }) => first === selected || second === selected);
   const meeting = active.find((event) => partnerOf(event, selected) !== undefined);
   const seatedUnderRoof = person.activity.kind === 'shelter'
     && frame.walkingResidents.some((walker) => walker.id === selected && walker.pose.sit === 1);
@@ -255,13 +298,13 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
   const friendliness = Math.round(routine.friendliness * 100);
   const patience = Math.round(routine.patience * 100);
 
-  function inspect(id: number, other = id) {
+  function inspect(ids: readonly number[]) {
     if (!snapshot) {
       return;
     }
-    const view = closeUp(snapshot, city, id, other);
+    const view = closeUp(snapshot, city, ids);
     if (view) {
-      setSelected(id);
+      setSelected(ids[0]);
       setMarkers(true);
       onChange(view);
     }
@@ -289,7 +332,7 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
         >
           Запустить пример встреч
         </button>
-        <p className={styles.note}>Перезапустит город №42 в ясный выходной. «Рассмотреть» приближает место и ставит город на паузу.</p>
+        <p className={styles.note}>Перезапустит город №{SOCIAL_DEMO_SEED} в ясный выходной. «Рассмотреть» приближает место и ставит город на паузу.</p>
         <label>
           <input
             type="checkbox"
@@ -323,11 +366,14 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
         {!active.length && <span>Пока никто не общается.</span>}
         {active.map((event) => (
           <div key={eventKey(event)} className={styles.encounter}>
-            <span>{describe(event)} · {bonds[relationship(frame.seed, event.first, event.second, memory)]}</span>
+            <span>
+              {describe(event)}
+              {event.third === undefined && ' · ' + bonds[relationship(frame.seed, event.first, event.second, memory)]}
+            </span>
             <button
               type="button"
               className="win98-button"
-              onClick={() => inspect(event.first, event.second)}
+              onClick={() => inspect(participants(event))}
             >
               Рассмотреть
             </button>
@@ -340,13 +386,14 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
           </select>
         </label>
         <span>№{selected + 1} · {occupations[routine.occupation]} · {status}</span>
+        {outing && <span>Прогулка №{outing.first + 1} и №{outing.second + 1} · скамейка №{outing.bench + 1}</span>}
         <span>Общительность {sociability}% · Дружелюбие {friendliness}% · Терпение {patience}%</span>
         <span>{contacts.join(', ')}</span>
         <button
           type="button"
           className="win98-button"
           disabled={!positions.has(selected)}
-          onClick={() => inspect(selected)}
+          onClick={() => inspect([selected])}
         >
           Показать жителя
         </button>

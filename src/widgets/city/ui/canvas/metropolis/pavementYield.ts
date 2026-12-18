@@ -2,7 +2,8 @@ import { MathUtils } from 'three';
 import { STREET_BLOCKS, storefrontSite } from './buildings';
 import type { WalkingResident } from './pedestrianSpacing';
 import { shortestTurn } from './residentRoutes';
-import { homeRoutes, localResidentRoute, residentPose, type Resident } from './residents';
+import { localResidentRoute } from './localVisits';
+import { homeRoutes, residentPose, type Resident } from './residents';
 import { streetDepth, type Direction } from './street';
 import { cafeFurniture } from './streetFurniture';
 
@@ -106,8 +107,8 @@ function retreatPosition(
     return;
   }
 
-  const { id, distance } = passerResident;
-  const route = localResidentRoute(id, passerResident.activity.place, passerResident.activity.seat);
+  const { distance } = passerResident;
+  const route = localResidentRoute(passerResident, passerResident.activity);
   const nextStop = distance < route.stopAt ? route.stopAt : route.length;
   const reach = Math.min(nextStop - distance, 2.55);
   const approach = Array.from({ length: 13 }, (_, index) => route.pose(distance + reach * index / 12));

@@ -2,7 +2,7 @@ import { preference } from './choices';
 import { STOP_ROUTE } from './residentRoutes';
 import type { Resident } from './residents';
 import { commuting } from './routines';
-import type { Bus } from './traffic';
+import { secondsToStop, type Bus } from './traffic';
 import { BOARD_SECONDS, BUS_STOP_DISTANCE, DOOR_MARGIN, EXIT_SECONDS, MAX_DWELL_SECONDS, QUEUE_CAPACITY, type BusVisit } from './transit';
 
 type Conditions = { seed: number; time: number; localHour: number; weekend: boolean; parkActivity: number };
@@ -26,12 +26,7 @@ export function busWeight(person: Resident, people: readonly Resident[], conditi
   return (preferenceWeight + commuteBonus + nearbyBonus + weatherBonus) / queuePenalty;
 }
 
-export function secondsToStop(bus: Bus) {
-  if (bus.visit.phase !== 'approaching') {
-    return Infinity;
-  }
-  return (BUS_STOP_DISTANCE - bus.distance) / Math.max(1, bus.speed);
-}
+export { secondsToStop };
 
 export function queueOrder(people: readonly Resident[]) {
   return people.filter(({ activity }) => activity.kind === 'stop').sort((a, b) => b.distance - a.distance);
@@ -39,11 +34,12 @@ export function queueOrder(people: readonly Resident[]) {
 
 export function tiredOfWaiting(person: Resident, joinedAt: number, conditions: Conditions & { bus: Bus }) {
   const { bus, seed, time, parkActivity } = conditions;
-  if (person.purpose === 'work' || bus.visit.phase === 'stopped' || secondsToStop(bus) <= 4) {
+  if (person.purpose === 'work' || bus.visit.phase === 'stopped' || secondsToStop(bus, time) <= 4) {
     return false;
   }
-  const patience = (18 + preference(seed, person.id, person.trip, 'patience') * 58) * parkActivity;
-  return time - joinedAt > patience;
+  const mood = preference(seed, person.id, person.trip, 'patience');
+  const patience = 0.85 * person.routine.patience + 0.15 * mood;
+  return time - joinedAt > (18 + patience * 58) * parkActivity;
 }
 
 function willBoard(person: Resident, joinedAt: number, conditions: Conditions) {
@@ -63,7 +59,7 @@ function nextPassenger(people: readonly Resident[], openedAt: number) {
   let earliest = Infinity;
   for (const person of people) {
     const { activity } = person;
-    if (activity.kind !== 'away') {
+    if (activity.kind !== 'away' || activity.byTaxi) {
       continue;
     }
 

@@ -38,9 +38,15 @@ Use **Пауза** and **Шаг +0,1 с** to inspect boarding or a crossing. The
 
 ## Resident interactions
 
-Open **Общение жителей** in the development panel. **Запустить пример встреч** restarts city 42 on a clear Saturday and zooms in on the park. **Рассмотреть** pauses at an active encounter. Use the single-step button to inspect gestures, then resume with the speed selector. The camera stays at the inspected location until you choose another focus or reset the view.
+Open **Общение жителей** in the development panel. **Запустить пример встреч** restarts city 4470 on a clear Saturday and zooms in on the park. **Рассмотреть** pauses at an active encounter. Use the single-step button to inspect gestures, then resume with the speed selector. The camera stays at the inspected location until you choose another focus or reset the view.
 
-Choose an encounter type in the one-time pause selector to zoom in automatically when it happens. The panel shows the six most recent encounters, each resident’s activity, personality and contacts. Labels are optional. Residents can greet each other while walking, stop to chat away from crossings, talk while waiting for the bus and share a bench. Relationships are stable within a city seed. A conversation ends when someone leaves or the queue moves.
+Choose an encounter type in the one-time pause selector to zoom in automatically when it happens. The panel shows the six most recent encounters, each resident’s activity, personality and contacts. Labels are optional. Residents can greet each other while walking, stop to chat away from crossings, talk while waiting for the bus and share a bench. A greeting can continue as a conversation at a table. New acquaintances become friends after three conversations. Each city restart clears these memories and any plans to meet.
+
+In the example, look for a group of three at the bus stop in the first second and residents 4 and 6 at the café around 20 seconds. They arrange a walk, head home briefly and meet again in the park. The **Фокус** selector includes **Кафе**, **Лавка** and **Поляна** for close-ups at higher zoom.
+
+Work and school follow the local calendar. Open a weekday at noon to see colleagues take a coffee break. The fruit stall opens at 08:00, accepts shoppers from 09:00 and closes after serving its last queue at 18:00. Delivery vans restock it through the receiving hatch.
+
+In autumn, visitors collect leaves on the lawn. In winter, set snow cover to at least 50% and restart in daylight to watch the snowman take shape. Try a thunderstorm to see walkers hurry under cover, then switch to clear weather. Benches take 18 city seconds to dry.
 
 ## Conditions
 

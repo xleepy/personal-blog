@@ -109,12 +109,20 @@ test('seasonal layers preserve the auburn walker, tote and signature scarf / umb
 test('a speaker lowers the right hand, grips an opening umbrella and keeps gesturing on the left', () => {
   const { createStreetSimulation, advanceStreetSimulation } = loadCanvas('metropolis/streetSimulation');
   const { umbrellaOpening } = loadCanvas('metropolis/residentMotion');
+  const { STOP_ROUTE } = loadCanvas('metropolis/residentRoutes');
   const day = {
     delta: 1 / 60, solarHour: 13, daylight: 1, weekend: true, reducedMotion: false,
     grip: 1, parkActivity: 1, raining: false, outfit: 'shirt',
   };
   const rain = { ...day, grip: 0.78, parkActivity: 0.52, raining: true, outfit: 'raincoat' };
-  let frame = createStreetSimulation(42, day);
+  // Keep the intended speaker in a two-person queue. A third
+  // neighbour would move their first turn until after the shower begins.
+  const initial = createStreetSimulation(42, day);
+  const residents = initial.residents.slice(8, 10).map((person, place) => ({
+    ...person, distance: STOP_ROUTE.queueDistance(place),
+    activity: { kind: 'stop', joinedAt: initial.trafficSeconds },
+  }));
+  let frame = { ...initial, residents };
   let previous;
   let raisedRight = false;
   let raisedLeft = false;
@@ -178,7 +186,7 @@ test('a forward spacing adjustment keeps a planted sole in place', () => {
   const [resident] = createResidents({ seed: 0, time: 5, daylight: 1, parkActivity: 1, localHour: 12, weekend: false });
   const person = {
     ...resident, distance: 2, phase: walkingPhase(0.10), stride: 1,
-    activity: { kind: 'local', place: 'cafe', restUntil: null },
+    activity: { kind: 'local', place: 'cafe', seat: 1, restUntil: null },
   };
   const before = residentPose(person);
   const cos = Math.cos(before.heading);
@@ -217,4 +225,22 @@ test('ground contacts follow seated feet and the rising road on both side street
     }
     assert.ok(uphill);
   }
+});
+
+test('watch, coffee and groceries travel with a hand and the wind changes the canopy angle', () => {
+  function prop(action, color) {
+    return draw(action).parts.find(({ paint }) => paint === color);
+  }
+  const watch = '#d7e3ed';
+  assert.ok(prop({ waiting: 5.5 }, watch).position[1] > prop({ waiting: 2 }, watch).position[1] + 0.1);
+  const drink = '#663825';
+  assert.ok(prop({ sip: 1, sit: 1 }, drink).position[1] > prop({ sip: 0, sit: 1 }, drink).position[1] + 0.065);
+  const groceries = '#e3b46e';
+  assert.ok(!prop({}, groceries));
+  assert.ok(prop({ shoppingBag: true, stride: 1 }, groceries).position[1] > 0.06);
+  const lean = (windAlong) => draw({ wind: 1, windAlong }, 1).canopies[0].lean;
+  assert.ok(lean(-1) > lean(0) && lean(0) > lean(1));
+  const cap = draw({ index: 1, wind: 1 }).parts;
+  const brim = cap.find(({ paint }) => paint === '#344563');
+  assert.ok(cap.some(({ position, size }) => size[1] === 0.038 && Math.abs(position[1] - brim.position[1]) < 0.025));
 });

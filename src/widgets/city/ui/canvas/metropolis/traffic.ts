@@ -1,10 +1,12 @@
 import { MathUtils } from 'three';
 import { preference } from './choices';
 import { advanceDelivery, type DeliveryFrame, type DeliveryVisit } from './courier';
+import type { Resident } from './residents';
 import { cityDelivery, cityStreet, parkStreet, type SideStreet } from './sideStreet';
 import type { SidewalkWalker } from './sidewalkActivity';
 import {
-  CROSSING_X, LONGEST_CAR_HALF_LENGTH, STREET_END, STREET_LENGTH, boulevardVehiclePose, type Direction, type Signal,
+  CROSSING_X, LONGEST_CAR_HALF_LENGTH, STREET_END, STREET_LENGTH, boulevardVehiclePose, redSecondsLeft,
+  type Direction, type Signal,
 } from './street';
 import { TAXI_STOP_DISTANCE, taxiPose, taxiVisit, type TaxiVisit } from './taxi';
 import { BUS_HALF_LENGTH, BUS_STOP_DISTANCE, openBusDoors, type BusVisit } from './transit';
@@ -47,7 +49,7 @@ type PrivateVehicle = MovingVehicle & { paint: number; trip: number; body?: CarB
 type CarRoute = 'straight' | 'turn' | 'delivery';
 export type Car = PrivateVehicle & { kind: 'car'; route: CarRoute | null; taxi?: TaxiVisit };
 export type Bicycle = PrivateVehicle & { kind: 'bicycle'; route: null };
-export type Bus = MovingVehicle & { kind: 'bus'; visit: BusVisit };
+export type Bus = MovingVehicle & { kind: 'bus'; visit: BusVisit; roadGrip: number };
 export type Vehicle = Car | Bicycle | Bus;
 
 type TurningCar = { car: Car; distance: number; delivery?: DeliveryVisit };
@@ -58,13 +60,14 @@ export type LaneTraffic = {
   parked: Car[];
 };
 
-type TrafficStart = { seed: number; density: number; daylight: number; bicycleAllowed: boolean };
+type TrafficStart = { seed: number; density: number; daylight: number; bicycleAllowed: boolean; grip?: number };
 
 type TrafficFrame = TrafficStart & DeliveryFrame & {
   signal: Signal;
   time: number;
   grip: number;
   sidewalkWalkers: readonly SidewalkWalker[];
+  residents: readonly Resident[];
   crossingBusy: Readonly<Record<Direction, boolean>>;
 };
 
@@ -89,6 +92,7 @@ function createBoulevardVehicles(direction: Direction, laneIndex: number, start:
         distance: BUS_STOP_DISTANCE - 2.9 - gap * 8,
         speed: 2.05,
         cruiseSpeed: 2.5,
+        roadGrip: start.grip ?? 1,
         braking: false,
         visit: { phase: 'approaching' },
       };
@@ -218,6 +222,37 @@ function isBeforeStopLine(distanceToLine: number) {
   return distanceToLine >= -DISTANCE_EPSILON;
 }
 
+// Account for the time lost accelerating from rest and braking at the stop.
+// On a short approach the bus starts braking before it reaches cruising speed.
+function busTravelSeconds(distance: number, speed: number, cruise: number) {
+  const peak = Math.sqrt((2 * distance + speed ** 2 / ACCELERATION) / (1 / ACCELERATION + 1 / BRAKING));
+  const fastest = Math.min(peak, cruise);
+  const accelerating = Math.max(0, fastest - speed) / ACCELERATION;
+  const braking = fastest / BRAKING;
+  const ramps = (speed + fastest) * accelerating / 2 + fastest * braking / 2;
+  return accelerating + braking + Math.max(0, distance - ramps) / fastest;
+}
+
+export function secondsToStop(bus: Bus, time: number) {
+  if (bus.visit.phase !== 'approaching') {
+    return Infinity;
+  }
+  const distance = BUS_STOP_DISTANCE - bus.distance;
+  if (distance <= DISTANCE_EPSILON) {
+    return 0;
+  }
+  const cruise = bus.cruiseSpeed * bus.roadGrip;
+  const freeTravel = busTravelSeconds(distance, bus.speed, cruise);
+  const red = redSecondsLeft(time);
+  const toLine = distanceToStopLine(bus);
+  if (!red || !isBeforeStopLine(toLine)) {
+    return freeTravel;
+  }
+  // A red light in the distance may be green by the time the bus reaches it.
+  const afterGreen = busTravelSeconds(distance - toLine, 0, cruise);
+  return Math.max(freeTravel, red + afterGreen);
+}
+
 function shouldStopOnAmber(vehicle: Vehicle, distance: number, style: number, delta: number) {
   if (vehicle.stopOnAmber !== undefined) {
     return vehicle.stopOnAmber;
@@ -249,7 +284,7 @@ function updateTaxiVisit(car: Car, frame: TrafficFrame): Car {
   if (taxi?.phase !== 'approaching' || car.distance < TAXI_STOP_DISTANCE - DISTANCE_EPSILON) {
     return car;
   }
-  const visit = taxiVisit(car.trip, frame.time, frame.sidewalkWalkers, frame.walkingRate);
+  const visit = taxiVisit(car.trip, frame.time, frame.sidewalkWalkers, frame.walkingRate, frame.residents);
   return { ...car, distance: TAXI_STOP_DISTANCE, speed: 0, braking: true, taxi: visit };
 }
 
@@ -338,6 +373,8 @@ function advanceBoulevardLane(
       braking: needsBraking || distanceToStop < 0.12,
     };
     if (next.kind === 'bus') {
+      // The stop's forecast needs the road conditions even while the bus is stationary.
+      next.roadGrip = grip;
       return updateBusVisit(next, wrapped, frame);
     }
 

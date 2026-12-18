@@ -633,6 +633,15 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   const paused = redraw({});
   assert.deepEqual(redraw({}), paused);
   assert.deepEqual(redraw({}), paused);
+  const windy = redraw({ wind: 1, windDirection: 90 });
+  assert.ok(windy.umbrellas > paused.umbrellas);
+  const canopy = new THREE.Matrix4();
+  umbrellas.getMatrixAt(0, canopy);
+  const reversed = redraw({ wind: 1, windDirection: 270 });
+  const opposite = new THREE.Matrix4();
+  umbrellas.getMatrixAt(0, opposite);
+  assert.ok(reversed.umbrellas > windy.umbrellas && !opposite.equals(canopy));
+  assert.deepEqual(redraw({ wind: 1, windDirection: 270 }), reversed);
   const stepped = redraw({ steps: 1 });
   assert.ok(stepped.actors > paused.actors && stepped.vehicles > paused.vehicles);
   const changed = redraw({ steps: 1, reducedMotion: true, raining: false, outfit: 'coat' });

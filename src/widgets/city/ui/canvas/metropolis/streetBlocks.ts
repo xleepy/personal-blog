@@ -2,9 +2,11 @@ import { Color } from 'three';
 import type { Season } from './appearance';
 import { COURTYARD_BLOCKS, STREET_BLOCKS, TOWERS, storefrontSite } from './buildings';
 import type { CityLights } from './cityLights';
+import { FRUIT_TRAYS } from './market';
 import type { MeshBuilder } from './meshBuilder';
 import { buildTree, fillPlanter, planterColor } from './planting';
 import type { PlantedSurfaces } from './plantingVisibility';
+import { MARKET_BLOCK } from './residentRoutes';
 import { SIDEWALK_Y, streetDepth } from './street';
 import { buildCafeFurniture, cafeFurniture } from './streetFurniture';
 import type { WindowLayer } from './windows';
@@ -145,7 +147,7 @@ function roof(layers: Layers, site: Site, roofFront: number, top: number, slab: 
   }
 }
 
-function storefront(layers: Layers, site: ShopSite) {
+function storefront(layers: Layers, block: number, site: ShopSite) {
   const { body, lights, snow } = layers;
   const { x, z, width, depth, front, shop, door, left, right, shopCenter: center, shopSpan: span } = site;
   body.box(x, 0, z, width, SHOP_HEIGHT, depth, FRAME);
@@ -176,7 +178,11 @@ function storefront(layers: Layers, site: ShopSite) {
   snow.box(center, 0.74, front + 0.19, span, 0.035, 0.40, SNOW);
   if (shop === 'market') {
     body.box(center, SIDEWALK_Y, front + 0.14, span * 0.84, 0.17, 0.21, WOOD);
-    for (const [i, fruit] of ['#de6144', '#f6ba43', '#91b84b'].entries()) {
+    if (block === MARKET_BLOCK) {
+      // The local seller sets out this stall's trays in the animated street layer.
+      return;
+    }
+    for (const [i, fruit] of FRUIT_TRAYS.entries()) {
       body.box(center + (i - 1) * span * 0.26, SIDEWALK_Y + 0.17, front + 0.14, span * 0.22, 0.07, 0.16, new Color(fruit));
     }
     return;
@@ -208,7 +214,7 @@ export function buildStreetBlocks(layers: Layers) {
   buildCourtyards(layers);
   for (const block of STREET_BLOCKS.keys()) {
     const site = storefrontSite(block);
-    storefront(layers, site);
+    storefront(layers, block, site);
     apartments(layers, site, TOWERS.length + block, 'street');
     const next = STREET_BLOCKS[block + 1];
     if (next) {

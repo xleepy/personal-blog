@@ -56,8 +56,13 @@ export function getCityAppearance({ month, latitude, temperature, condition, pre
   const defaultOutfit = snowing || cold ? 'coat' : 'shirt';
   const outfit: Outfit = raining ? 'raincoat' : defaultOutfit;
 
+  const hot = !raining && !snowing && temperature !== undefined && temperature >= 29;
   return {
     grip,
+    hot,
+    snowing,
+    downpour: raining && rainRate >= 5,
+    wind,
     raining,
     minimumHeadlamps: fog ? 0.86 : (1 - grip) * 1.15,
     outfit,
@@ -65,6 +70,6 @@ export function getCityAppearance({ month, latitude, temperature, condition, pre
     winter,
     holidaySeason: month === 11 || month === 0,
     parkActivity: parkActivity * (1 - 0.28 * wind),
-    seekShelter: raining && (rainRate >= 2 || windSpeed >= 32),
+    seekShelter: hot || (raining && (rainRate >= 2 || windSpeed >= 32)),
   };
 }

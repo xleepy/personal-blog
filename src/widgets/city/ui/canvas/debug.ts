@@ -21,6 +21,8 @@ export type WeatherDebugSettings = {
   windDirection: number | null;
 };
 
+export const SOCIAL_DEMO_SEED = 4470;
+
 export const DEFAULT_DEBUG_SETTINGS: WeatherDebugSettings = {
   city: {
     zoom: 1,

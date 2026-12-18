@@ -4,7 +4,8 @@ const test = require('node:test');
 const { loadCanvas } = require('./load-source.cjs');
 const { advanceStreetSimulation, createStreetSimulation } = loadCanvas('metropolis/streetSimulation');
 const { pairId, relationship, rememberEncounter } = loadCanvas('metropolis/relationships');
-const { homeRoutes, localResidentRoute, reservedLocalPlace, reservedParkSeat } = loadCanvas('metropolis/residents');
+const { localResidentRoute, reservedLocalPlace } = loadCanvas('metropolis/localVisits');
+const { homeRoutes, reservedParkSeat } = loadCanvas('metropolis/residents');
 const { PARK_ROUTES } = loadCanvas('metropolis/residentRoutes');
 
 const day = {
@@ -14,7 +15,7 @@ const day = {
 
 test('a visitor releases a place after stepping clear, before returning home', () => {
   for (const visit of [{ place: 'cafe', seat: 0 }, { place: 'cafe', seat: 1 }, { place: 'market' }]) {
-    const path = localResidentRoute(0, visit.place, visit.seat);
+    const path = localResidentRoute({ id: 0, purpose: visit.place }, visit);
     const activity = { kind: 'local', ...visit, restUntil: null };
     const at = (distance) => reservedLocalPlace({ id: 0, activity, distance });
     const booking = visit.place === 'market' ? visit : { ...visit, leaving: false };
@@ -36,7 +37,7 @@ test('a neighbor at the café changes a market trip only while still there', () 
   const [visitor, neighbor] = initial.residents;
   const ready = { ...visitor, activity: { kind: 'home', since: 0, until: 0 } };
   function choice(visit, pastStop = 0) {
-    const path = localResidentRoute(neighbor.id, visit.place, visit.seat);
+    const path = localResidentRoute({ id: neighbor.id, purpose: visit.place }, visit);
     const restUntil = pastStop > 0 ? null : 100;
     const guest = {
       ...neighbor, purpose: visit.place, distance: path.stopAt + pastStop,
@@ -147,7 +148,17 @@ test('acquaintances share the two café chairs, face the table and finish their 
 });
 
 test('a companion waits for the other, matches their pace and returns to their own path', () => {
-  let frame = createStreetSimulation(7, day);
+  const initial = createStreetSimulation(42, day);
+  // Give the leader a half-step head start on the long shared trail.
+  const residents = initial.residents.map((person) => {
+    if (person.id !== 0 && person.id !== 11) {
+      return person;
+    }
+    const seat = person.id === 0 ? 4 : 5;
+    const distance = person.id === 0 ? 6.6 : 6.1;
+    return { ...person, distance, purpose: 'walk', activity: { kind: 'park', seat, restUntil: null } };
+  });
+  let frame = { ...initial, residents };
   let walk;
   let waited = false;
   let together = 0;
@@ -189,10 +200,11 @@ test('a companion waits for the other, matches their pace and returns to their o
 });
 
 test('a real conversation introduces strangers and their shared history survives other encounters', () => {
-  let frame = createStreetSimulation(7, day);
+  const saturday = { ...day, localDay: Date.UTC(2026, 5, 20) / 86_400_000 };
+  let frame = createStreetSimulation(4470, saturday);
   let introduction;
   for (let i = 0; i < 2400; i++) {
-    frame = advanceStreetSimulation(frame, day);
+    frame = advanceStreetSimulation(frame, saturday);
     introduction ??= frame.social.active.find(({ first, second }) =>
       relationship(frame.seed, first, second, frame.social.memory) === 'strangers',
     );
@@ -218,4 +230,33 @@ test('a real conversation introduces strangers and their shared history survives
   const friends = rememberEncounter(reunited, last, last.end);
   assert.equal(relationship(frame.seed, second, first, friends), 'friends');
   assert.equal(memory[pair].conversations, 1, 'earlier frames keep the old relationship');
+});
+
+test('a guest waits for a chair beside a neighbour but gives up if both stay occupied', () => {
+  const town = createStreetSimulation(2, day);
+  const [guest, left, right] = town.residents;
+  const ready = { ...guest, activity: { kind: 'home', since: 0, until: 0 } };
+  const seated = (person, seat, restUntil) => {
+    const activity = { kind: 'local', place: 'cafe', seat, restUntil };
+    return { ...person, activity, purpose: 'cafe', distance: localResidentRoute(person, activity).stopAt };
+  };
+  const arrive = (freeAt) => advanceStreetSimulation({
+    ...town, residents: [ready, seated(left, 0, 100), seated(right, 1, freeAt)],
+  }, day);
+  let frame = arrive(town.trafficSeconds + 1);
+  assert.equal(frame.residents[0].activity.kind, 'home');
+  assert.ok(frame.residents[0].activity.waitForCafeUntil > frame.trafficSeconds);
+  // A chat can prolong the first guest's stay. The departing guest keeps
+  // the chair until they have stepped clear of the table.
+  for (let i = 0; i < 140 && frame.residents[0].activity.kind === 'home'; i++) {
+    frame = advanceStreetSimulation(frame, day);
+  }
+  assert.equal(reservedLocalPlace(frame.residents[2]), undefined);
+  assert.equal(frame.residents[0].activity.place, 'cafe');
+  assert.equal(frame.residents[0].activity.seat, 1);
+  frame = arrive(100);
+  for (let i = 0; i < 145; i++) {
+    frame = advanceStreetSimulation(frame, day);
+  }
+  assert.equal(frame.residents[0].activity.kind, 'out');
 });

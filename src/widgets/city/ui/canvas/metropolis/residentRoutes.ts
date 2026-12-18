@@ -69,16 +69,19 @@ export const HOME_ROUTES = HOMES.map((home) => ({
 export type LocalPlace = 'cafe' | 'market';
 
 const chairs = cafeFurniture(storefrontSite(3));
-const market = storefrontSite(4);
+export const CAFE_TABLE = chairs.table;
+export const MARKET_BLOCK = 4;
+export const market = storefrontSite(MARKET_BLOCK);
+export const LOCAL_EXIT_CLEARANCE = 0.46;
 const marketStop = { x: market.shopCenter - market.shopSpan * 0.25, z: market.front + 0.46, height: SIDEWALK_Y };
 
-function frontagePath(from: number, to: number, offset: number) {
+export function frontagePath(from: number, to: number, offset: number) {
   const steps = Math.ceil(Math.abs(to - from));
   const approach = Array.from({ length: steps }, (_, step) => pavement(MathUtils.lerp(from, to, step / steps), offset));
   return [...approach, pavement(to, offset)];
 }
 
-function roundedPavementRoute(points: Point[]) {
+export function roundedPavementRoute(points: Point[]) {
   const vertices = points.map(({ x, z }) => new Vector2(x, z));
   const path = new CurvePath<Vector2>();
   const distances = [0];
@@ -126,8 +129,8 @@ export function shortestTurn(from: number, to: number) {
   return MathUtils.euclideanModulo(to - from + Math.PI, 2 * Math.PI) - Math.PI;
 }
 
-function localRoute(home: (typeof HOMES)[number], place: LocalPlace, seat = 1) {
-  const door = { ...doorway(home), height: SIDEWALK_Y };
+function localRoute(entrance: { x: number; z: number }, place: LocalPlace, seat = 1) {
+  const door = { ...entrance, height: SIDEWALK_Y };
   const cafe = place === 'cafe';
   const chair = seat === 0 ? chairs.left : chairs.right;
   const stop = cafe ? { ...chair, height: SIDEWALK_Y } : marketStop;
@@ -193,10 +196,18 @@ function localRoute(home: (typeof HOMES)[number], place: LocalPlace, seat = 1) {
   };
 }
 
-export const LOCAL_ROUTES = HOMES.map((home) => ({
-  cafe: [localRoute(home, 'cafe', 0), localRoute(home, 'cafe', 1)],
-  market: localRoute(home, 'market'),
-}));
+export const LOCAL_ROUTES = HOMES.map((home) => {
+  const entrance = doorway(home);
+  return {
+    cafe: [localRoute(entrance, 'cafe', 0), localRoute(entrance, 'cafe', 1)],
+    market: localRoute(entrance, 'market'),
+  };
+});
+
+// Colleagues reach the café from the same office entrance, then return to it.
+const office = storefrontSite(1);
+const officeDoor = { x: office.door, z: office.front };
+export const LUNCH_ROUTES = [localRoute(officeDoor, 'cafe', 0), localRoute(officeDoor, 'cafe', 1)];
 
 const BENCH_TURN_DISTANCE = 0.56;
 const BENCH_PACE_FACTOR = 0.42;

@@ -1,7 +1,7 @@
 import { Color } from 'three';
 import { limb, type Actor, type AddPart, type Position } from './actorPainter';
 import type { ParkVisitor } from './parkVisitors';
-import { DOG_STRIDE_SCALE, legJoint, walkingFoot } from './walkingGait';
+import { DOG_STRIDE_SCALE, limbJoint, walkingFoot } from './walkingGait';
 
 // Body, chest, head, muzzle, nose, collar, tail, two ears, four jointed legs with paws and leash.
 export const DOG_PARTS = 22;
@@ -16,7 +16,7 @@ export function drawDog(place: (actor: Actor) => AddPart, dog: Dog, time: number
   const cream = '#fff0d4';
   const bounce = 0.012 * Math.sin(phase) ** 2 * stride;
   const shoulder = 0.115 + bounce;
-  const sniff = (1 - stride) * (0.035 + 0.015 * Math.sin(time * 7));
+  const sniff = (1 - stride) * (0.035 + 0.015 * Math.sin(time * 7) + dog.sniff * 0.047);
   const head = shoulder + 0.059 - sniff;
   part([0, shoulder, 0], [0.20, 0.091, 0.098], fur);
   part([0.081, shoulder, 0], [0.06, 0.097, 0.101], cream);
@@ -40,7 +40,7 @@ export function drawDog(place: (actor: Actor) => AddPart, dog: Dog, time: number
       const root: Position = [end * 0.08, shoulder, across];
       const ankle: Position = [paw, lift + 0.016, across];
       const bend = end === 1 ? 'backward' : 'forward';
-      const joint = legJoint(root, ankle, 0.116, bend);
+      const joint = limbJoint(root, ankle, 0.116, bend);
       limb(part, root, joint, 0.033, legFur);
       limb(part, joint, ankle, 0.026, legFur);
       part([paw + 0.004, lift + 0.01, across], [0.038, 0.02, 0.032], legFur);

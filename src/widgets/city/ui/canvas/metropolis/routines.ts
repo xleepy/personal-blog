@@ -1,6 +1,5 @@
 import { RESIDENT_COUNT } from './buildings';
 import { preference } from './choices';
-import type { Resident } from './residents';
 
 // Rotate a mix of occupations between homes, keeping one overnight worker in every city.
 const OCCUPATIONS = [
@@ -10,10 +9,10 @@ const OCCUPATIONS = [
 ] as const;
 
 const SHIFTS = {
-  office: { from: 7, until: 10, duration: 110 },
-  student: { from: 8.25, until: 11.5, duration: 65 },
-  shopkeeper: { from: 6, until: 9, duration: 125 },
-  night: { from: 21, until: 5, duration: 115 },
+  office: { from: 7, until: 10, finish: 16 },
+  student: { from: 8.25, until: 11.5, finish: 14 },
+  shopkeeper: { from: 6, until: 9, finish: 17 },
+  night: { from: 21, until: 5, finish: 29 },
 } as const;
 
 export function commuting(hour: number, weekend: boolean) {
@@ -26,7 +25,8 @@ export function commuting(hour: number, weekend: boolean) {
 }
 
 export function residentRoutine(seed: number, id: number) {
-  const occupation = OCCUPATIONS[(id + RESIDENT_COUNT - seed % RESIDENT_COUNT) % RESIDENT_COUNT];
+  const occupationIndex = (id + RESIDENT_COUNT - seed % RESIDENT_COUNT) % RESIDENT_COUNT;
+  const occupation = OCCUPATIONS[occupationIndex];
   const earlyRiser = occupation === 'shopkeeper' || occupation === 'retired';
   const wakeSpread = earlyRiser ? 1.4 : 3;
   const wakeStart = occupation === 'student' ? 7.1 : 5.4;
@@ -35,6 +35,8 @@ export function residentRoutine(seed: number, id: number) {
   const outdoors = preference(seed, id, 0, 'outdoors');
   return {
     occupation,
+    marketSeller: occupationIndex === OCCUPATIONS.indexOf('shopkeeper'),
+    finishes: occupation === 'retired' ? 0 : SHIFTS[occupation].finish + preference(seed, id, 0, 'shiftEnd') * 1.5,
     wakes: wakeStart + preference(seed, id, 0, 'wake') * wakeSpread,
     sleeps: restStart + preference(seed, id, 0, 'sleep') * 5,
     sociability: occupation === 'student' ? 0.4 + 0.6 * sociability : sociability,
@@ -45,14 +47,38 @@ export function residentRoutine(seed: number, id: number) {
   };
 }
 
-export function timeAway({ routine, purpose }: Pick<Resident, 'routine' | 'purpose'>) {
-  if (purpose !== 'work' || routine.occupation === 'retired') {
-    return 20;
+// Shift dates use the local calendar. The night shift ends on the following day.
+type Routine = ReturnType<typeof residentRoutine>;
+
+export function initialShift(routine: Routine, hour: number, weekend: boolean, localDay?: number) {
+  const { occupation, marketSeller, finishes } = routine;
+  if (localDay === undefined || marketSeller || occupation === 'retired') {
+    return;
   }
-  return SHIFTS[routine.occupation].duration;
+  if (occupation === 'night') {
+    if (hour >= 23) {
+      return localDay;
+    }
+    return hour + 24 < finishes + 1 ? localDay - 1 : undefined;
+  }
+  if (weekend && occupation !== 'shopkeeper') {
+    return;
+  }
+  // Also populate the evening bus with people whose shift has just ended.
+  if (hour >= SHIFTS[occupation].until && hour < finishes + 1) {
+    return localDay;
+  }
 }
 
-export function awakeAt(routine: ReturnType<typeof residentRoutine>, hour: number, weekend: boolean) {
+export function shiftFinished(routine: Routine, shift: number, hour: number, localDay?: number) {
+  let days = (localDay ?? shift) - shift;
+  if (localDay === undefined && routine.occupation === 'night' && hour < SHIFTS.night.from) {
+    days = 1;
+  }
+  return days * 24 + hour >= routine.finishes;
+}
+
+export function awakeAt(routine: Routine, hour: number, weekend: boolean) {
   if (routine.occupation === 'night') {
     return hour < 6 || hour >= 14;
   }
@@ -60,9 +86,9 @@ export function awakeAt(routine: ReturnType<typeof residentRoutine>, hour: numbe
   return hour >= wakes ? hour < routine.sleeps : hour + 24 < routine.sleeps;
 }
 
-export function workShiftDay(routine: ReturnType<typeof residentRoutine>, hour: number, weekend: boolean, localDay?: number) {
+export function workShiftDay(routine: Routine, hour: number, weekend: boolean, localDay?: number) {
   const day = localDay ?? 0;
-  if (routine.occupation === 'retired') {
+  if (routine.occupation === 'retired' || routine.marketSeller) {
     return null;
   }
   const { from, until } = SHIFTS[routine.occupation];

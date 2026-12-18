@@ -11,6 +11,28 @@ export type WalkingResident = {
 };
 
 const CLEARANCE = 0.29;
+export type Passer = Position & { dog?: Position };
+
+// The lead is part of the obstacle. Two independent circles leave a pocket
+// that can drag a pedestrian along until the dog changes direction.
+function nearestPoint(person: Position, passer: Passer) {
+  const { dog } = passer;
+  if (!dog) {
+    return passer;
+  }
+  const dx = dog.x - passer.x;
+  const dz = dog.z - passer.z;
+  const along = (person.x - passer.x) * dx + (person.z - passer.z) * dz;
+  const lengthSquared = dx * dx + dz * dz;
+  if (along <= 0) {
+    return passer;
+  }
+  if (along >= lengthSquared) {
+    return dog;
+  }
+  const t = along / lengthSquared;
+  return { x: passer.x + t * dx, z: passer.z + t * dz };
+}
 
 function separate(first: Position, second: Position, firstShare: number) {
   const dx = first.x - second.x;
@@ -37,7 +59,7 @@ function separate(first: Position, second: Position, firstShare: number) {
 // briefly so two people passing each other do not swap sides at their closest point.
 export function placeResidents(
   people: readonly Resident[],
-  passing: readonly Position[],
+  passing: readonly Passer[],
   previous: readonly WalkingResident[],
   delta: number,
   pavement?: { plans: readonly PavementYield[]; time: number },
@@ -74,7 +96,7 @@ export function placeResidents(
     for (const [index, resident] of visible.entries()) {
       if (!resident.fixed) {
         for (const walker of passing) {
-          separate(resident.pose, walker, 1);
+          separate(resident.pose, nearestPoint(resident.pose, walker), 1);
         }
       }
 

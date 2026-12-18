@@ -20,28 +20,28 @@ export function walkingFoot(phase: number, side: -1 | 1) {
   const swing = 2 * (cycle - 0.5);
   // Ease the foot's world motion at lift-off and touchdown.
   const advance = CYCLE_DISTANCE * MathUtils.smoothstep(swing, 0, 1);
-  // The toe trails the rising ankle, then lifts for a heel-first landing.
+  // The toe trails the rising tip, then lifts for a heel-first landing.
   // Using the same envelope keeps the shoe flat at both ground contacts.
   const arch = (4 * swing * (1 - swing)) ** 2;
   const pitch = 0.55 * arch * (2 * swing - 1);
   return { along: along + advance, lift: 0.036 * arch, pitch };
 }
 
-export function legJoint(
-  root: Position, ankle: Position, legLength: number, direction: 'forward' | 'backward' = 'forward',
+export function limbJoint(
+  root: Position, tip: Position, length: number, direction: 'forward' | 'backward' = 'forward',
 ): Position {
-  const along = ankle[0] - root[0];
-  const drop = root[1] - ankle[1];
+  const along = tip[0] - root[0];
+  const drop = root[1] - tip[1];
   const reach = Math.hypot(along, drop);
   // Two equal segments put the joint on the perpendicular bisector.
-  // Ease through full extension so a long step doesn't snap the leg straight.
-  const slack = legLength - reach;
+  // Ease through full extension so reaching the limit doesn't snap the limb straight.
+  const slack = length - reach;
   const flex = (slack + Math.hypot(slack, 0.008)) / 2;
-  const bend = Math.sqrt(flex * (legLength + reach)) / 2;
+  const bend = Math.sqrt(flex * (length + reach)) / 2;
   const offset = direction === 'forward' ? bend : -bend;
   return [
-    (root[0] + ankle[0]) / 2 + offset * drop / reach,
-    (root[1] + ankle[1]) / 2 + offset * along / reach,
+    (root[0] + tip[0]) / 2 + offset * drop / reach,
+    (root[1] + tip[1]) / 2 + offset * along / reach,
     root[2],
   ];
 }

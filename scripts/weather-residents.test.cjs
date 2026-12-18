@@ -33,7 +33,7 @@ test('residents reach the stop on foot, cross safely and board in arrival order 
         const old = previous.residents[id];
         const current = frame.residents[id];
         if (old.activity.kind === 'home') {
-          assert.ok(['out', 'local'].includes(current.activity.kind));
+          assert.ok(['out', 'local', 'selling', 'marketQueue'].includes(current.activity.kind));
           origins.add(Math.round(pose.x / 2));
         }
         const startedStopApproach = current.activity.kind === 'stop' && old.activity.kind !== 'stop' && tick > 0;
@@ -132,7 +132,7 @@ test('residents reach the stop on foot, cross safely and board in arrival order 
 });
 
 test('residents reserve the cafe and market, visit on the city side and return home', () => {
-  const { reservedLocalPlace } = load('metropolis/residents.ts');
+  const { reservedLocalPlace } = load('metropolis/localVisits.ts');
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
   const { SIDEWALK_OUTSIDE, streetDepth } = load('metropolis/street.ts');
   const settings = { delta: 1 / 24, reducedMotion: false, grip: 0.78, daylight: 1, solarHour: 12, parkActivity: 0.52, raining: true };
@@ -180,12 +180,12 @@ test('residents reserve the cafe and market, visit on the city side and return h
 
 test('a cafe visitor slows down, sits, and stands up before leaving', () => {
   const { advanceStreetSimulation, createStreetSimulation } = load('metropolis/streetSimulation.ts');
-  const { localResidentRoute } = load('metropolis/residents.ts');
+  const { localResidentRoute } = load('metropolis/localVisits.ts');
   const delta = 1 / 60;
   const settings = { delta, reducedMotion: false, grip: 1, daylight: 1, solarHour: 12, parkActivity: 1 };
   const initial = createStreetSimulation(0, settings);
   const [resident] = initial.residents;
-  const route = localResidentRoute(resident.id, 'cafe');
+  const route = localResidentRoute(resident, { place: 'cafe', seat: 1 });
   const approaching = {
     ...resident, purpose: 'cafe', distance: route.stopAt - 0.6,
     activity: { kind: 'local', place: 'cafe', seat: 1, restUntil: null },

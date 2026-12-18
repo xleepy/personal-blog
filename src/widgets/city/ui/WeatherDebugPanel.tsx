@@ -11,6 +11,7 @@ import type { CityView } from './canvas/Metropolis';
 import {
   cycleInstant,
   DEFAULT_DEBUG_SETTINGS,
+  SOCIAL_DEMO_SEED,
   isNamedTimePreset,
   isWeatherDebugActive,
   type TimePresets,
@@ -103,6 +104,9 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
             <option value="stop">Остановка</option>
             <option value="crossing">Переход</option>
             <option value="park">Парк</option>
+            <option value="lawn">Поляна</option>
+            <option value="cafe">Кафе</option>
+            <option value="market">Лавка</option>
             <option value="homes">Жилые дома</option>
             <option value="taxi">Такси</option>
             <option value="delivery">Доставка</option>
@@ -387,6 +391,7 @@ export default function WeatherDebugPanel({
             weatherReset: settings.weatherReset + 1,
             city: {
               ...DEFAULT_DEBUG_SETTINGS.city,
+              seed: SOCIAL_DEMO_SEED,
               focus: 'park',
               zoom: 2.5,
               restart: city.restart + 1,

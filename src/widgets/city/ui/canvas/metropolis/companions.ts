@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
-import type { Interaction } from './interactions';
+import type { SocialLife } from './interactions';
+import type { ParkOuting } from './parkOutings';
 import { PARK_ROUTES } from './residentRoutes';
 import type { Resident } from './residents';
 import { walkingPhase } from './walkingGait';
@@ -39,15 +40,50 @@ function takeStep(person: Resident, previous: Resident, advance: number, alongsi
   };
 }
 
+// The two aisles around a bench meet the path at different distances from the
+// plaza. Wait on the path until the friend from the longer aisle catches up.
+function waitOnReturn(people: Resident[], previous: readonly Resident[], outing: ParkOuting) {
+  const first = previous.findIndex(({ id }) => id === outing.first);
+  const second = previous.findIndex(({ id }) => id === outing.second);
+  const a = previous[first];
+  const b = previous[second];
+  if (a.activity.kind !== 'park' || b.activity.kind !== 'park') {
+    return;
+  }
+  const left = PARK_ROUTES[a.activity.seat].length - a.distance;
+  const right = PARK_ROUTES[b.activity.seat].length - b.distance;
+  const gap = Math.abs(left - right);
+  if (gap <= 0.38) {
+    return;
+  }
+  const ahead = left < right ? first : second;
+  const leader = previous[ahead];
+  const path = sharedPath(leader);
+  if (path && path.remaining > 0) {
+    const pace = 1 - MathUtils.smoothstep(gap, 0.38, 0.66);
+    const step = (people[ahead].distance - leader.distance) * pace;
+    people[ahead] = takeStep(people[ahead], leader, step, 0);
+  }
+}
+
 // Adjust only the residents in the current tick's copy. Wait for the slower walker,
 // then share a pace. Neither walker can advance beyond their own proposed step.
 export function walkTogether(
   people: Resident[],
   previous: readonly Resident[],
-  events: readonly Interaction[],
-  { time }: { time: number },
+  { time, social }: { time: number; social?: SocialLife },
 ) {
-  for (const event of events) {
+  if (!social) {
+    return;
+  }
+  for (const outing of social.outings) {
+    const walkingTogether = social.active.some((event) => event.kind === 'walk'
+      && (event.first === outing.first || event.second === outing.first));
+    if (outing.returning && !walkingTogether) {
+      waitOnReturn(people, previous, outing);
+    }
+  }
+  for (const event of social.active) {
     if (event.kind !== 'walk') {
       continue;
     }

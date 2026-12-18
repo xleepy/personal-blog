@@ -1,6 +1,9 @@
 import { MathUtils } from 'three';
 import { gestureFor } from './gestures';
 import type { Interaction } from './interactions';
+import { hasShoppingBag } from './market';
+import type { Resident } from './residents';
+import type { WalkerAction } from './walkerModel';
 import { PARK_WALKERS } from './parkRoutes';
 import type { WalkingResident } from './pedestrianSpacing';
 import { shortestTurn } from './residentRoutes';
@@ -10,6 +13,33 @@ import { WALKERS } from './street';
 type Gesture = { lift: number; nod: number; leftHand: boolean };
 export type VisibleResident = WalkingResident & { lookIndex: number; facing: number; gesture?: Gesture };
 const FIRST_RESIDENT = WALKERS.length + PARK_WALKERS.length + SIDE_STREET_WALKS.length;
+
+export function residentAction(person: Resident, time: number): WalkerAction | undefined {
+  const { activity, stride } = person;
+  if (activity.kind === 'stop') {
+    const waiting = activity.joinedAt !== null && !stride ? time - activity.joinedAt : 0;
+    return { running: activity.hurrying && stride > 0, waiting };
+  }
+  if (activity.kind === 'selling' && activity.arranging) {
+    return { browsing: activity.arranging };
+  }
+  if (activity.kind !== 'local') {
+    return;
+  }
+  if (hasShoppingBag(person)) {
+    return { shoppingBag: true };
+  }
+  if (activity.restUntil === null) {
+    return;
+  }
+  const remaining = activity.restUntil - time;
+  if (activity.place === 'cafe') {
+    return { sip: Math.max(0, Math.sin(remaining * 1.24)) ** 2 };
+  }
+  // Browse the trays, then lower the hand before taking the bag.
+  const inspecting = 0.6 + 0.4 * Math.cos(remaining * 2.8);
+  return { browsing: inspecting * MathUtils.smoothstep(remaining, 0.7, 1.3) };
+}
 
 export function umbrellaOpening(index: number, umbrellaOpen: number, canopy = 1) {
   if (index % 3 === 1) {

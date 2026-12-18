@@ -2,17 +2,30 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { loadCanvas } = require('./load-source.cjs');
+const { DEFAULT_DEBUG_SETTINGS, SOCIAL_DEMO_SEED, getDebugTime, getDebugWeather, getTimePresets } = loadCanvas('debug');
+const { getSolarVisuals } = loadCanvas('solar');
+const { getCityAppearance } = loadCanvas('metropolis/appearance');
 const { createStreetSimulation, advanceStreetSimulation } = loadCanvas('metropolis/streetSimulation');
+const { participants } = loadCanvas('metropolis/interactions');
 const { relationship } = loadCanvas('metropolis/relationships');
 const { gestureFor, speaker } = loadCanvas('metropolis/gestures');
 const { findBus } = loadCanvas('metropolis/traffic');
-const { homeRoutes, localResidentRoute } = loadCanvas('metropolis/residents');
+const { localResidentRoute } = loadCanvas('metropolis/localVisits');
+const { homeRoutes } = loadCanvas('metropolis/residents');
 const { PARK_ROUTES } = loadCanvas('metropolis/residentRoutes');
-const day = { delta: 0.1, daylight: 1, solarHour: 12, grip: 1, parkActivity: 1, raining: false, weekend: true, reducedMotion: false };
+const settings = { ...DEFAULT_DEBUG_SETTINGS, date: '2026-06-20', time: 'midday', weather: 'clear', temperature: 22 };
+const weather = getDebugWeather(null, settings);
+const prague = [weather.latitude, weather.longitude];
+const sky = getDebugTime(settings, getSolarVisuals(new Date(settings.date), ...prague), getTimePresets(settings.date, ...prague));
+const day = {
+  ...getCityAppearance({ ...weather, month: sky.calendarMonth, precipitation: 'none' }),
+  daylight: sky.daylight, solarHour: sky.solarHour, localHour: sky.localHour, localDay: sky.localDay,
+  delta: 0.1, weekend: sky.weekend, reducedMotion: false,
+};
 const DEMO_STEPS = 3500;
 
 function firstMeeting(place) {
-  let frame = createStreetSimulation(42, day);
+  let frame = createStreetSimulation(SOCIAL_DEMO_SEED, day);
   for (let step = 0; step < DEMO_STEPS; step++) {
     frame = advanceStreetSimulation(frame, day);
     const event = frame.social.active.find((item) => item.place === place);
@@ -42,12 +55,12 @@ test('relationships are mutual and personal traits persist across trips and weat
   assert.equal(relationship(42, 0, 1), 'neighbors');
 });
 
-test('the demo produces all encounters, keeps one partner per person and leaves crossings and doors clear', () => {
-  let frame = createStreetSimulation(42, day);
+test('the demo produces all encounters, keeps one meeting per person and leaves crossings and doors clear', () => {
+  let frame = createStreetSimulation(SOCIAL_DEMO_SEED, day);
   const seen = new Set();
   const meetings = new Set();
   const last = new Map();
-  let localMeeting = false;
+  let groupMeeting = false;
   for (let i = 0; i < DEMO_STEPS; i++) {
     const before = frame;
     frame = advanceStreetSimulation(frame, day);
@@ -59,16 +72,27 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
     for (const event of frame.social.active) {
       seen.add(event.place + '-' + event.kind);
       meetings.add(event);
-      const pair = [event.first, event.second].map((id) => frame.residents[id]);
-      for (const person of pair) {
+      const group = [frame.residents[event.first], frame.residents[event.second]];
+      if (event.third !== undefined) {
+        assert.equal(event.kind, 'talk');
+        assert.ok(event.place === 'street' || event.place === 'stop');
+        group.push(frame.residents[event.third]);
+        groupMeeting = true;
+      }
+      for (const person of group) {
         const { id, activity, distance } = person;
         assert.ok(!busy.has(id));
         busy.add(id);
         const prior = last.get(id);
-        if (prior && prior.start !== event.start) {
-          assert.ok(event.start - prior.time >= 7.99);
+        if (prior && prior.event !== event && event.start - prior.time < 7.99) {
+          const samePair = prior.event.first === event.first && prior.event.second === event.second;
+          const seated = event.place === 'cafe' || event.place === 'bench';
+          const continuation = prior.event.kind === 'wave' && seated;
+          const returning = event.kind === 'walk' && prior.event.place === 'bench'
+            && frame.social.outings.some((outing) => outing.returning && outing.first === event.first);
+          assert.ok(samePair && (continuation || returning), 'new encounters wait for the full cooldown');
         }
-        last.set(id, { start: event.start, time: frame.trafficSeconds });
+        last.set(id, { event, time: frame.trafficSeconds });
         if (activity.kind === 'out') {
           assert.ok(distance < homeRoutes(id).out.gate);
         }
@@ -79,8 +103,7 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
           assert.equal(activity.kind, 'local');
           assert.notEqual(activity.restUntil, null);
         } else if (activity.kind === 'local') {
-          assert.ok(localResidentRoute(id, activity.place, activity.seat).canStopToTalk(distance));
-          localMeeting = true;
+          assert.ok(localResidentRoute(person, activity).canStopToTalk(distance));
         }
         if (event.place === 'stop') {
           assert.equal(activity.kind, 'stop');
@@ -96,16 +119,46 @@ test('the demo produces all encounters, keeps one partner per person and leaves 
         }
       }
       if (event.place === 'bench') {
-        const [a, b] = pair.map((p) => PARK_ROUTES[p.activity.seat]);
+        const [a, b] = group.map((p) => PARK_ROUTES[p.activity.seat]);
         assert.equal(a.bench, b.bench);
         assert.ok(Math.abs(a.pose(a.seat).x - b.pose(b.seat).x) > 0.29);
       }
     }
   }
   assert.deepEqual(seen, new Set(['bench-talk', 'street-wave', 'street-talk', 'stop-talk', 'street-walk', 'cafe-talk']));
-  assert.ok(localMeeting);
+  assert.ok(groupMeeting);
   assert.ok(meetings.size > 6);
   assert.deepEqual(Array.from(frame.social.recent), Array.from(meetings).reverse().slice(0, 6));
+});
+
+test('a local visitor chats only on the open stretch between the door and the shop', () => {
+  let frame = createStreetSimulation(9, day);
+  let conversation;
+  for (let step = 0; step < 1800; step++) {
+    const before = frame;
+    frame = advanceStreetSimulation(frame, day);
+    if (conversation && !frame.social.active.includes(conversation)) {
+      return;
+    }
+    for (const event of frame.social.active) {
+      if (event.kind !== 'talk' || event.place !== 'street') {
+        continue;
+      }
+      for (const id of participants(event)) {
+        const person = frame.residents[id];
+        const { activity, distance } = person;
+        if (activity.kind !== 'local') {
+          continue;
+        }
+        conversation = event;
+        assert.ok(localResidentRoute(person, activity).canStopToTalk(distance));
+        if (event.start < frame.trafficSeconds) {
+          assert.equal(before.residents[id].distance, distance);
+        }
+      }
+    }
+  }
+  assert.fail('expected a completed chat outside the shops');
 });
 
 test('a shared bench conversation alternates gestures, freezes on pause and ends when rain empties the bench', () => {
@@ -125,8 +178,8 @@ test('a shared bench conversation alternates gestures, freezes on pause and ends
 });
 
 test('accelerated and ordinary frames produce the same social history, including short greetings', () => {
-  let slow = createStreetSimulation(42, day);
-  let fast = createStreetSimulation(42, day);
+  let slow = createStreetSimulation(SOCIAL_DEMO_SEED, day);
+  let fast = createStreetSimulation(SOCIAL_DEMO_SEED, day);
   for (let i = 0; i < 80; i++) {
     fast = advanceStreetSimulation(fast, { ...day, speed: 8 });
     for (let step = 0; step < 8; step++) {
@@ -147,7 +200,7 @@ test('residents hurry past each other during the local evening commute', () => {
   assert.equal(greeting({ localHour: 19, solarHour: 18 }), 'talk');
 });
 
-test('a bus approaching the stop interrupts both speakers without changing their queue positions', () => {
+test('a bus approaching the stop interrupts the whole group without changing their queue positions', () => {
   const { BUS_STOP_DISTANCE } = loadCanvas('metropolis/transit');
   const { frame, event } = firstMeeting('stop');
   const bus = findBus(frame.traffic);
@@ -157,7 +210,8 @@ test('a bus approaching the stop interrupts both speakers without changing their
   }));
   const next = advanceStreetSimulation({ ...frame, traffic }, { ...day, delta: 1 / 60 });
   assert.ok(!next.social.active.includes(event));
-  for (const id of [event.first, event.second]) {
+  assert.notEqual(event.third, undefined);
+  for (const id of [event.first, event.second, event.third]) {
     assert.equal(next.residents[id].activity.kind, 'stop');
     assert.equal(next.residents[id].distance, frame.residents[id].distance);
     assert.ok(next.social.availableAt[id] > next.trafficSeconds);

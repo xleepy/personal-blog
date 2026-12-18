@@ -1,4 +1,4 @@
-import { Color } from 'three';
+import { Color, type Mesh } from 'three';
 import { MeshBuilder, type Point } from './meshBuilder';
 import { parkPathDepth, parkPlaza } from './parkRoutes';
 import { isNearSideStreet } from './sideStreet';
@@ -52,7 +52,8 @@ export function buildSnowdrifts(snow: MeshBuilder) {
       ellipsoid(snow, [x, 0.019, z], [width, 0.13 + (index % 4) * 0.034, 0.27], PACKED_SNOW, true);
     }
   }
-  for (const [index, x] of [-9.9, -6.65, -2.05, 2.55, 7.15].entries()) {
+  // Keep the drifts clear of both approaches to every bench and the snowman.
+  for (const [index, x] of [-10.2, -6.65, -1.32, 2.55, 8.53].entries()) {
     const z = parkPathDepth(x) + 1.15;
     ellipsoid(snow, [x, 0.019, z], [0.52 + (index % 3) * 0.15, 0.17 + (index % 2) * 0.054, 0.41], SNOW, true);
   }
@@ -96,11 +97,15 @@ function buildHolidayTree(body: MeshBuilder, lights: MeshBuilder) {
   ellipsoid(lights, [x, 1.861, z], [0.090, 0.106, 0.06], GOLD);
 }
 
-function buildSnowman(body: MeshBuilder) {
-  const x = parkPlaza.x + 2.55;
-  const z = parkPlaza.z + 1.52;
+export const SNOWMAN = { x: parkPlaza.x + 2.55, z: parkPlaza.z + 1.52 };
+
+function buildSnowman() {
+  const body = new MeshBuilder();
+  const { x, z } = SNOWMAN;
   ellipsoid(body, [x, 0.22, z], [0.31, 0.23, 0.28], SNOW);
+  const base = body.vertexCount;
   ellipsoid(body, [x, 0.51, z], [0.232, 0.202, 0.211], SNOW);
+  const middle = body.vertexCount;
   ellipsoid(body, [x, 0.77, z], [0.165, 0.157, 0.16], SNOW);
   ellipsoid(body, [x, 0.661, z], [0.174, 0.042, 0.166], SCARF);
   body.box(x + 0.085, 0.504, z + 0.161, 0.077, 0.152, 0.031, SCARF);
@@ -115,13 +120,27 @@ function buildSnowman(body: MeshBuilder) {
   }
   body.box(x, 0.755, z + 0.177, 0.043, 0.038, 0.102, CARROT);
   body.box(x, 0.759, z + 0.235, 0.025, 0.025, 0.035, CARROT);
+  const geometry = body.build();
+  // Three complete snowballs, drawn with a single material and draw range.
+  geometry.addGroup(0, base);
+  geometry.addGroup(base, middle - base);
+  geometry.addGroup(middle, body.vertexCount - middle);
+  // Keep the top ball within reach of a standing park visitor.
+  geometry.translate(-x, 0, -z).scale(0.61, 0.61, 0.61).translate(x, 0.015, z);
+  return geometry;
+}
+
+export function updateSnowman(mesh: Mesh, stage: number) {
+  mesh.visible = stage > 0;
+  if (mesh.visible) {
+    const section = mesh.geometry.groups[stage - 1];
+    mesh.geometry.setDrawRange(0, section.start + section.count);
+  }
 }
 
 export function createWinterPark() {
   const tree = new MeshBuilder();
   const lights = new MeshBuilder();
-  const snowman = new MeshBuilder();
   buildHolidayTree(tree, lights);
-  buildSnowman(snowman);
-  return { tree: tree.build(), lights: lights.build(), snowman: snowman.build() };
+  return { tree: tree.build(), lights: lights.build(), snowman: buildSnowman() };
 }

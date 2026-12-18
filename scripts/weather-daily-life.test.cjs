@@ -33,14 +33,18 @@ test('occupations change the departure window, including weekends and the previo
 
 test('a full stop sends commuters on foot, everyone reaches work once and returns by bus', () => {
   const rain = { ...morning, grip: 0.78, parkActivity: 0.52, raining: true, seekShelter: true };
-  // At 08:30 both cities have five office workers and two shopkeepers on shift.
+  // Five office workers and one shopkeeper commute. The other seller opens the local stall.
   // Only in city 42 are both students already awake.
   const scenarios = [
-    { seed: 42, conditions: morning, commuters: new Set([0, 1, 3, 4, 5, 7, 8, 10, 11]) },
-    { seed: 0, conditions: rain, commuters: new Set([1, 4, 5, 7, 9, 10, 11]) },
+    { seed: 42, conditions: morning, commuters: new Set([0, 1, 3, 4, 5, 7, 8, 11]) },
+    { seed: 42, conditions: rain, commuters: new Set([0, 1, 3, 4, 5, 7, 8, 11]) },
+    { seed: 0, conditions: rain, commuters: new Set([1, 5, 7, 9, 10, 11]) },
   ];
   for (const { seed, conditions, commuters } of scenarios) {
     let frame = createStreetSimulation(seed, conditions);
+    const seller = frame.residents.find((person) => person.routine.marketSeller);
+    assert.equal(seller.activity.kind, 'selling');
+    const evening = { ...conditions, localHour: 19 };
     const started = new Set();
     const arrived = new Set();
     const returning = new Set();
@@ -48,7 +52,8 @@ test('a full stop sends commuters on foot, everyone reaches work once and return
     const routes = new Set();
     for (let step = 0; step < 4500; step++) {
       const before = frame;
-      frame = advanceStreetSimulation(frame, conditions);
+      const allAtWork = arrived.size === commuters.size;
+      frame = advanceStreetSimulation(frame, allAtWork ? evening : conditions);
       for (const person of frame.residents) {
         const { id, activity, lastWorkDay, pendingShift } = person;
         const previous = before.residents[id];
@@ -80,7 +85,8 @@ test('a full stop sends commuters on foot, everyone reaches work once and return
         break;
       }
     }
-    assert.deepEqual(routes, new Set(['boarding', 'commute']));
+    const expectedRoutes = seed === 42 ? ['boarding', 'commute'] : ['boarding'];
+    assert.deepEqual(routes, new Set(expectedRoutes));
     assert.deepEqual(started, commuters);
     assert.deepEqual(arrived, commuters);
     assert.deepEqual(returning, commuters);

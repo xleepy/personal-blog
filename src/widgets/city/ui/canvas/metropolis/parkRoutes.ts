@@ -3,6 +3,7 @@ import { CROSSING_X, streetDepth, walkRoundTrip } from './street';
 export const PARK_WALKWAY_Y = 0.035;
 export const parkPathDepth = (x: number) => 12.35 + Math.sin(x * 0.12) * 0.83;
 export const gardenPathDepth = (x: number) => 33.65 + x * 0.047 + Math.sin(x * 0.115) * 1.18;
+export const PATH_SHRUBS = [-1.1, 1.75, 5.45] as const;
 export const PARK_BENCHES = [-8.7, 0.4, 6.8];
 export const benchDepth = (x: number) => parkPathDepth(x) + 0.83;
 export const parkEntranceDepth = streetDepth(CROSSING_X) + 2.75;

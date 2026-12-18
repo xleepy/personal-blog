@@ -1,8 +1,10 @@
 import { MathUtils, type Group, type Object3D } from 'three';
 import { NIGHT_PITCH } from '../celestial';
 import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth } from './parkRoutes';
+import { CAFE_TABLE, market } from './residentRoutes';
 import { CROSSING_X, streetDepth } from './street';
 import { BUS_STOP, QUEUE_CAPACITY, curbPose, queuePosition } from './transit';
+import { SNOWMAN } from './winterPark';
 
 const CITY_DISTANCE = 16;
 const DOWNTOWN_WIDTH = 29;
@@ -14,6 +16,9 @@ const targets = {
   stop: { x: queueCentre, y: 0.32, z: curbPose(queueCentre).z },
   crossing: { x: CROSSING_X, y: 0.25, z: streetDepth(CROSSING_X) },
   park: { x: bench, y: 0.3, z: benchDepth(bench) },
+  lawn: { ...SNOWMAN, y: 0.26 },
+  cafe: { ...CAFE_TABLE, y: 0.3 },
+  market: { x: market.shopCenter, y: 0.32, z: market.front + 0.45 },
   homes: { x: CROSSING_X, y: 0.95, z: 1.7 },
   taxi: { x: 8.1, y: 0.33, z: 5.05 },
   delivery: { x: -13.9, y: 0.33, z: 0.1 },

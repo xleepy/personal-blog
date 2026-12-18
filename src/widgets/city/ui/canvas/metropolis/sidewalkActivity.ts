@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { AWNING_OFFSET, AWNING_X, puddleDetour } from './sidewalkWeather';
 import { pedestrianActivity } from './appearance';
 import { SIDEWALK_OFFSET, STREET_END, WALKERS, walkerPose, type Direction } from './street';
 import type { SidewalkCrossing } from './traffic';
@@ -15,6 +16,7 @@ export type SidewalkWalker = {
   time: number;
   pose: ReturnType<typeof walkerPose>;
   sidewalkOffset: number;
+  shelterUntil?: number;
 };
 
 function reachesCrossing(walker: Walker, position: number, crossingX: number, deadline: number) {
@@ -84,6 +86,8 @@ export function getSidewalkActivity({
   daylight,
   localHour = 12,
   parkActivity,
+  downpour,
+  wetness = 0,
 }: {
   previousWalkers: readonly SidewalkWalker[];
   crossings: ReadonlyMap<Direction, SidewalkCrossing>;
@@ -94,6 +98,8 @@ export function getSidewalkActivity({
   daylight: number;
   localHour?: number;
   parkActivity: number;
+  downpour?: boolean;
+  wetness?: number;
 }) {
   const daylightAttendance = pedestrianActivity(daylight, localHour);
   const weatherAttendance = MathUtils.lerp(0.60, 1, parkActivity);
@@ -114,6 +120,21 @@ export function getSidewalkActivity({
     let clock = previous ? previous.time + delta * walkingRate * rate : entryTime;
     let pose = walkerPose(walker, clock);
     pose.stride *= rate;
+    let shelterUntil = previous?.shelterUntil;
+    if (downpour && previous && walker.sidewalk === -1) {
+      const reachingRoof = (previous.pose.x - AWNING_X) * walker.direction < 0
+        && (pose.x - AWNING_X) * walker.direction >= 0;
+      if (reachingRoof && !walkers.some((other) => other.shelterUntil)) {
+        shelterUntil ??= time + 5.5;
+      }
+      if (shelterUntil && time < shelterUntil) {
+        clock = previous.time;
+        pose = { ...previous.pose, stride: 0 };
+      }
+    }
+    if (!downpour || (shelterUntil && Math.abs(pose.x - AWNING_X) > 0.35)) {
+      shelterUntil = undefined;
+    }
     if (aboveAttendanceTarget && Math.abs(pose.x) > STREET_END - 1) {
       continue;
     }
@@ -152,8 +173,14 @@ export function getSidewalkActivity({
     const passingRoom = walksBesideQueue ? BUS_STOP.direction * busStopPassingOffset(pose.x) : 0;
     const sidewalkCentre = walker.sidewalk * SIDEWALK_OFFSET;
     const laneOffset = walker.direction * WALKING_LANE_OFFSET;
-    const sidewalkOffset = sidewalkCentre + laneOffset + passingRoom;
-    walkers.push({ index, walker, time: clock, pose, sidewalkOffset });
+    let sidewalkOffset = sidewalkCentre + laneOffset + passingRoom;
+    if (walker.sidewalk === 1) {
+      sidewalkOffset += walker.direction * puddleDetour(pose.x, wetness);
+    } else if (downpour) {
+      const approach = MathUtils.smoothstep(Math.abs(pose.x - AWNING_X), 0.04, 0.96);
+      sidewalkOffset = MathUtils.lerp(AWNING_OFFSET, sidewalkOffset, approach);
+    }
+    walkers.push({ index, walker, time: clock, pose, sidewalkOffset, shelterUntil });
   }
 
   spaceWalkers(walkers);

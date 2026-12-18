@@ -48,7 +48,8 @@ test('rain intensity affects foot traffic and wind makes the shelter useful even
   assert.ok(wind.parkActivity < drizzle.parkActivity);
   const mild = firstFrame(drizzle);
   const severe = firstFrame(storm);
-  assert.ok(severe.walkingSeconds < mild.walkingSeconds);
+  assert.ok(severe.walkingSeconds > mild.walkingSeconds, 'people hurry for cover in a downpour');
+  assert.ok(severe.sidewalkWalkers[0].time > mild.sidewalkWalkers[0].time);
   assert.ok(severe.sidewalkWalkers.length < mild.sidewalkWalkers.length);
 });
 
