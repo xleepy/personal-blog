@@ -1,4 +1,4 @@
-import { Color, Object3D, type InstancedMesh } from 'three';
+import { Color, Object3D, type InstancedBufferAttribute, type InstancedMesh } from 'three';
 
 export type Position = [along: number, height: number, across: number];
 export type Paint = string | Color;
@@ -13,9 +13,31 @@ export function limb(part: AddPart, start: Position, end: Position, width: numbe
     [width, Math.hypot(dx, dy) + 0.009, width], paint, Math.atan2(-dx, dy));
 }
 
+function uploadParts(attribute: InstancedBufferAttribute, count: number) {
+  // A redraw can replace the pending frame before the renderer consumes its range.
+  attribute.clearUpdateRanges();
+  if (count > 0) {
+    attribute.addUpdateRange(0, count * attribute.itemSize);
+    attribute.needsUpdate = true;
+  }
+}
+
 export function createPartPainter() {
   const transform = new Object3D();
-  const color = new Color();
+  const palette = new Map<string, Color>();
+  const tinted = new Color();
+
+  function baseColor(paint: Paint) {
+    if (typeof paint !== 'string') {
+      return paint;
+    }
+    let color = palette.get(paint);
+    if (!color) {
+      color = new Color(paint);
+      palette.set(paint, color);
+    }
+    return color;
+  }
 
   return (mesh: InstancedMesh, tint: Color) => {
     let count = 0;
@@ -28,8 +50,8 @@ export function createPartPainter() {
         transform.scale.set(width, h, depth);
         transform.updateMatrix();
         mesh.setMatrixAt(count, transform.matrix);
-        color.set(paint);
-        mesh.setColorAt(count, lamp ? color : color.multiply(tint));
+        const color = baseColor(paint);
+        mesh.setColorAt(count, lamp ? color : tinted.copy(color).multiply(tint));
         count += 1;
       };
     };
@@ -38,9 +60,9 @@ export function createPartPainter() {
       place,
       commit() {
         mesh.count = count;
-        mesh.instanceMatrix.needsUpdate = true;
+        uploadParts(mesh.instanceMatrix, count);
         if (mesh.instanceColor) {
-          mesh.instanceColor.needsUpdate = true;
+          uploadParts(mesh.instanceColor, count);
         }
       },
     };

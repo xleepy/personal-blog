@@ -535,6 +535,38 @@ test('each car silhouette fits within the clearance used for turning', () => {
   assert.equal(new Set(silhouettes.values()).size, 4);
 });
 
+test('street colors follow changing light without tinting lamps or mutating shared paint', (t) => {
+  const { createPartPainter } = load('metropolis/actorPainter.ts');
+  const paint = createPartPainter();
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 3);
+  t.after(() => {
+    mesh.dispose();
+    mesh.material.dispose();
+    mesh.geometry.dispose();
+  });
+  const body = '#d76c35';
+  const shared = new THREE.Color();
+  const tint = new THREE.Color();
+  for (const [light, accent] of [['#688573', '#a4b7c1'], ['#faf7f0', '#ffe8ad']]) {
+    tint.set(light);
+    shared.set(accent);
+    const { place, commit } = paint(mesh, tint);
+    const part = place({ x: 0, z: 0, height: 0, heading: 0 });
+    part([0, 0, 0], [1, 1, 1], body);
+    part([1, 0, 0], [1, 1, 1], body, 0, true);
+    part([2, 0, 0], [1, 1, 1], shared);
+    commit();
+
+    const expected = [
+      ...new THREE.Color(body).multiply(tint).toArray(),
+      ...new THREE.Color(body).toArray(),
+      ...new THREE.Color(accent).multiply(tint).toArray(),
+    ];
+    assert.deepEqual(mesh.instanceColor.array, new Float32Array(expected));
+    assert.ok(shared.equals(new THREE.Color(accent)));
+  }
+});
+
 test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) => {
   let step;
   let cursor = 0;
@@ -591,6 +623,12 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     props.ref.current = mesh;
     return mesh;
   });
+  function checkUploads(mesh) {
+    for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
+      const expected = mesh.count ? [{ start: 0, count: mesh.count * attribute.itemSize }] : [];
+      assert.deepEqual(attribute.updateRanges, expected);
+    }
+  }
   step(state, 1 / 24);
   const { frame } = reading;
   assert.equal(windowUpdates.mock.calls[0].arguments[0].hour, conditions.localHour);
@@ -609,6 +647,9 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
   assert.ok(actors.count + vehicleBodies.count > 350, 'the full street scene is painted');
   assert.ok(vehicleBodies.count > BUS_PARTS, 'the corrected mesh contains the bus and cars');
   assert.equal(umbrellas.count, 14, 'umbrellas stay open on the way to the bus and in the queue');
+  for (const mesh of [actors, vehicleBodies, umbrellas, shadows]) {
+    checkUploads(mesh);
+  }
   cursor = 0;
   StreetActivity({ ...conditions, raining: false, outfit: 'coat' });
   step(state, 0.1);
@@ -617,6 +658,10 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     step(state, 0.1);
   }
   assert.equal(umbrellas.count, 0, 'the last canopy disappears from the instance buffer');
+  checkUploads(umbrellas);
+  const foldedVersion = umbrellas.instanceMatrix.version;
+  step(state, 0.1);
+  assert.equal(umbrellas.instanceMatrix.version, foldedVersion);
 
   function redraw(changes) {
     cursor = 0;
@@ -631,10 +676,13 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     };
   }
   const paused = redraw({});
+  assert.ok(umbrellas.count > 0);
+  checkUploads(umbrellas);
   assert.deepEqual(redraw({}), paused);
   assert.deepEqual(redraw({}), paused);
   const windy = redraw({ wind: 1, windDirection: 90 });
   assert.ok(windy.umbrellas > paused.umbrellas);
+  checkUploads(umbrellas);
   const canopy = new THREE.Matrix4();
   umbrellas.getMatrixAt(0, canopy);
   const reversed = redraw({ wind: 1, windDirection: 270 });

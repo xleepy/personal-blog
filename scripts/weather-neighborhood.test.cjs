@@ -13,6 +13,17 @@ const day = {
   reducedMotion: false, grip: 1, parkActivity: 1, raining: false,
 };
 
+test('three residents leaving one door separate without pushing the group off its route', () => {
+  const neighbours = createStreetSimulation(42, day).residents.slice(0, 3).map((person) => ({
+    ...person, activity: { kind: 'out' }, distance: 0,
+  }));
+  const walking = placeResidents(neighbours, [], [], 1 / 60);
+  const offsets = walking.map(({ offset }) => offset.x).sort((a, b) => a - b);
+  assert.ok(offsets[1] - offsets[0] > 0.288);
+  assert.ok(offsets[2] - offsets[1] > 0.288);
+  assert.ok(Math.abs(offsets[0] + offsets[1] + offsets[2]) < 1e-10);
+});
+
 test('a resident coming off the bench cannot get caught between a dog and the handler', () => {
   // Replay the original encounter independently of the rest of the morning commute.
   const path = PARK_ROUTES[1];

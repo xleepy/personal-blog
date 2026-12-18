@@ -37,9 +37,12 @@ function nearestPoint(person: Position, passer: Passer) {
 function separate(first: Position, second: Position, firstShare: number) {
   const dx = first.x - second.x;
   const dz = first.z - second.z;
+  if (Math.abs(dx) >= CLEARANCE || Math.abs(dz) >= CLEARANCE) {
+    return false;
+  }
   const gap = Math.hypot(dx, dz);
   if (gap >= CLEARANCE) {
-    return;
+    return false;
   }
 
   const move = CLEARANCE - gap;
@@ -53,6 +56,7 @@ function separate(first: Position, second: Position, firstShare: number) {
     second.x -= x * secondShare;
     second.z -= z * secondShare;
   }
+  return true;
 }
 
 // Keep the intended route while stepping around neighbours. Retain the last sidestep
@@ -93,10 +97,13 @@ export function placeResidents(
   });
 
   for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
     for (const [index, resident] of visible.entries()) {
       if (!resident.fixed) {
         for (const walker of passing) {
-          separate(resident.pose, nearestPoint(resident.pose, walker), 1);
+          if (separate(resident.pose, nearestPoint(resident.pose, walker), 1)) {
+            moved = true;
+          }
         }
       }
 
@@ -105,14 +112,16 @@ export function placeResidents(
         if (resident.fixed && neighbour.fixed) {
           continue;
         }
-        if (resident.fixed) {
-          separate(neighbour.pose, resident.pose, 1);
-          continue;
+        const first = resident.fixed ? neighbour : resident;
+        const second = resident.fixed ? resident : neighbour;
+        const share = second.fixed ? 1 : 0.5;
+        if (separate(first.pose, second.pose, share)) {
+          moved = true;
         }
-
-        const share = neighbour.fixed ? 1 : 0.5;
-        separate(resident.pose, neighbour.pose, share);
       }
+    }
+    if (!moved) {
+      break;
     }
   }
 

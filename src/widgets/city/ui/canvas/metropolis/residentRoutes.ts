@@ -111,16 +111,27 @@ export function roundedPavementRoute(points: Point[]) {
   path.add(new LineCurve(start, vertices[vertices.length - 1]));
   const length = path.getLength();
   distances.push(length);
+
+  // Movement and spacing sample the same distance. Keep the curve sample private
+  // so a sidestep can only change the caller's pose.
+  const point = new Vector2();
+  const tangent = new Vector2();
+  let lastDistance: number | undefined;
+  let heading = 0;
   return {
     length,
     distanceAt(index: number) {
       return distances[index];
     },
     pose(distance: number) {
-      const progress = MathUtils.clamp(distance / length, 0, 1);
-      const point = path.getPoint(progress);
-      const tangent = path.getTangent(progress);
-      return { x: point.x, z: point.y, height: SIDEWALK_Y, heading: Math.atan2(-tangent.y, tangent.x) };
+      if (distance !== lastDistance) {
+        const progress = MathUtils.clamp(distance / length, 0, 1);
+        path.getPoint(progress, point);
+        path.getTangent(progress, tangent);
+        heading = Math.atan2(-tangent.y, tangent.x);
+        lastDistance = distance;
+      }
+      return { x: point.x, z: point.y, height: SIDEWALK_Y, heading };
     },
   };
 }

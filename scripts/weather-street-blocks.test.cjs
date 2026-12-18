@@ -4,6 +4,26 @@ const test = require('node:test');
 const THREE = require('three');
 const { loadCanvas: load } = require('./load-source.cjs');
 
+test('a sidestep on a shared bend leaves the route and other walkers unchanged', () => {
+  const { roundedPavementRoute } = load('metropolis/residentRoutes.ts');
+  const { SIDEWALK_Y } = load('metropolis/street.ts');
+  const path = roundedPavementRoute([
+    { x: 0, z: 0, height: SIDEWALK_Y },
+    { x: 2, z: 0, height: SIDEWALK_Y },
+    { x: 2, z: 2, height: SIDEWALK_Y },
+  ]);
+  const bend = path.distanceAt(1);
+  const first = path.pose(bend);
+  const original = { ...first };
+  first.x += 0.2;
+  first.heading += 0.5;
+  const second = path.pose(bend);
+  assert.deepEqual({ ...second }, original);
+  assert.equal(path.pose(path.length).z, 2);
+  assert.deepEqual({ ...second }, original);
+  assert.deepEqual({ ...path.pose(bend) }, original);
+});
+
 test('open umbrellas clear the lamp posts on both home routes and every shop approach', (t) => {
   const { createMetropolisGeometry } = load('metropolis/geometry.ts');
   const { HOME_ROUTES, LOCAL_ROUTES } = load('metropolis/residentRoutes.ts');
