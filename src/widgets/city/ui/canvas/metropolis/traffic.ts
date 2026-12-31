@@ -13,6 +13,7 @@ import { BUS_HALF_LENGTH, BUS_STOP_DISTANCE, openBusDoors, type BusVisit } from 
 
 export const CAR_CLEARANCE = 1.65;
 const APPROACH_DISTANCE = 4.7;
+const DELIVERY_APPROACH_DISTANCE = APPROACH_DISTANCE + 2 * CAR_CLEARANCE;
 const TURN_SPEED = 1.48;
 const ENTRY_CLEARANCE = CAR_CLEARANCE + 0.16;
 const DISTANCE_EPSILON = 1e-8;
@@ -64,6 +65,7 @@ type TrafficStart = { seed: number; density: number; daylight: number; bicycleAl
 
 type TrafficFrame = TrafficStart & DeliveryFrame & {
   signal: Signal;
+  deliveryRequested: boolean;
   time: number;
   grip: number;
   sidewalkWalkers: readonly SidewalkWalker[];
@@ -437,9 +439,26 @@ export function boulevardCrossingClear(traffic: readonly LaneTraffic[]) {
   }));
 }
 
-function chooseRoute(car: Car, vehicles: readonly Vehicle[], entry: number, frame: TrafficFrame): CarRoute {
-  const deliveryDue = car.body === 'van' && car.direction === cityStreet.direction && car.trip % 2 === 0;
-  if (deliveryDue && frame.daylight >= 0.5) {
+function chooseRoute(
+  car: Car, vehicles: readonly Vehicle[], entry: number, reserved: boolean, frame: TrafficFrame,
+): CarRoute | undefined {
+  const remaining = entry - car.distance;
+  if (remaining < 0 || remaining > DELIVERY_APPROACH_DISTANCE) {
+    return;
+  }
+  // A low-stock request can bring the van in ahead of its regular district deliveries.
+  // Signal earlier without taking a turn that another driver has already committed to.
+  const deliveryVan = car.body === 'van' && car.direction === cityStreet.direction && frame.daylight >= 0.5;
+  if (!reserved && deliveryVan && frame.deliveryRequested) {
+    return 'delivery';
+  }
+  if (remaining > APPROACH_DISTANCE) {
+    return;
+  }
+  if (reserved) {
+    return 'straight';
+  }
+  if (deliveryVan && car.trip % 2 === 0) {
     return 'delivery';
   }
   const congestion = vehicles.filter((other) =>
@@ -506,11 +525,11 @@ function advanceJunctionLane(traffic: LaneTraffic, frame: TrafficFrame): LaneTra
       continue;
     }
 
-    if (car.distance < entry - APPROACH_DISTANCE || car.distance > entry) {
+    const route = chooseRoute(car, vehicles, entry, reserved, frame);
+    if (!route) {
       continue;
     }
 
-    const route = reserved ? 'straight' : chooseRoute(car, vehicles, entry, frame);
     if (route !== 'straight') {
       reserved = true;
     }

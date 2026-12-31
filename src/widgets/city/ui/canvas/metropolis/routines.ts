@@ -50,6 +50,22 @@ export function residentRoutine(seed: number, id: number) {
 // Shift dates use the local calendar. The night shift ends on the following day.
 type Routine = ReturnType<typeof residentRoutine>;
 
+export function isMarketShift(hour: number) {
+  return hour >= 8 && hour < 18;
+}
+
+// Avoid starting a long visit in the last local hour before sleep or a shift.
+export function freeForVisit(routine: Routine, hour: number, weekend: boolean, localDay?: number, lastWorkDay?: number) {
+  if (!awakeAt(routine, hour, weekend) || !awakeAt(routine, hour + 1, weekend)) {
+    return false;
+  }
+  if (routine.marketSeller && (isMarketShift(hour) || isMarketShift(hour + 1))) {
+    return false;
+  }
+  const shift = workShiftDay(routine, hour, weekend, localDay) ?? workShiftDay(routine, hour + 1, weekend, localDay);
+  return shift === null || (lastWorkDay !== undefined && lastWorkDay >= shift);
+}
+
 export function initialShift(routine: Routine, hour: number, weekend: boolean, localDay?: number) {
   const { occupation, marketSeller, finishes } = routine;
   if (localDay === undefined || marketSeller || occupation === 'retired') {

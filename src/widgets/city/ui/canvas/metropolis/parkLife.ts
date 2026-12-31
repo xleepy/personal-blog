@@ -2,6 +2,7 @@ import { MathUtils } from 'three';
 import type { Actor } from './actorPainter';
 import type { Season } from './appearance';
 import { preference } from './choices';
+import { advanceGarden, type Garden } from './garden';
 import { partnerOf, type SocialLife } from './interactions';
 import { parkPathDepth, parkPlaza, parkWalkerPose, PARK_WALKWAY_Y } from './parkRoutes';
 import type { ParkVisitor } from './parkVisitors';
@@ -15,6 +16,9 @@ type ParkConditions = {
   seed: number;
   time: number;
   daylight: number;
+  localHour: number;
+  weekend: boolean;
+  benchesWet: boolean;
   parkActivity: number;
   raining: boolean;
   season?: Season;
@@ -37,6 +41,7 @@ type Flock = { x: number; z: number; feeder: number; arrived: number; startled?:
 type Footprint = Actor & { born: number; walker: string; step: number };
 
 export type ParkLife = {
+  garden?: Garden;
   time: number;
   people: readonly ParkPerson[];
   flock?: Flock;
@@ -252,7 +257,9 @@ export function advanceParkLife(previous: ParkLife, conditions: ParkConditions):
   }
   const season = seasonalVisitors(previous, conditions, people);
   const tracks = leaveTracks(previous, conditions, people);
-  // A redraw between ticks must not change who is feeding the birds.
-  const flock = previous.time === conditions.time ? previous.flock : advanceFlock(previous.flock, conditions);
-  return { time: conditions.time, people, flock, tracks, ...season };
+  // Populate a paused first frame, then change visits only on simulation ticks.
+  const redraw = previous.time === conditions.time;
+  const flock = redraw ? previous.flock : advanceFlock(previous.flock, conditions);
+  const garden = redraw && previous.garden ? previous.garden : advanceGarden(previous.garden ?? {}, conditions);
+  return { time: conditions.time, garden, people, flock, tracks, ...season };
 }

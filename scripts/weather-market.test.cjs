@@ -83,7 +83,7 @@ test('one local shopkeeper opens the shutter and puts out the fruit after the va
   assert.fail('the courier did not supply the stall');
 });
 
-test('the seller serves the queue in order before closing and customers carry their purchases home', () => {
+test('the seller serves the queue before closing and customers deliver the fruit to a household', () => {
   let frame = createStreetSimulation(9, day);
   const seller = frame.residents.find(({ routine }) => routine.marketSeller);
   const orders = [];
@@ -117,7 +117,17 @@ test('the seller serves the queue in order before closing and customers carry th
         orders.push(id);
       }
       if (hadBag && !hasShoppingBag(person)) {
-        assert.equal(activity.kind, 'home');
+        if (activity.kind === 'visit') {
+          assert.equal(activity.phase, 'welcome');
+          const host = frame.residents[activity.hostId];
+          assert.equal(host.activity.kind, 'home');
+          assert.equal(host.activity.guestId, id);
+          assert.ok(host.activity.welcoming);
+          assert.ok(host.activity.hasFruit);
+        } else {
+          assert.equal(activity.kind, 'home');
+          assert.ok(activity.hasFruit);
+        }
         completed.push(id);
       }
     }

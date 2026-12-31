@@ -2,7 +2,7 @@ import { MathUtils } from 'three';
 import { pedestrianActivity, type Season } from './appearance';
 import { advanceInteractions, createSocialLife, stoppedToTalk, type SocialLife } from './interactions';
 import { advancePavementYields, type PavementYield } from './pavementYield';
-import { advanceMarket, createMarket, type MarketState } from './market';
+import { advanceMarket, createMarket, needsDelivery, type MarketState } from './market';
 import { placeResidents, type Passer } from './pedestrianSpacing';
 import { faceResidents, type VisibleResident } from './residentMotion';
 import { advanceParkLife, createParkLife, type ParkLife } from './parkLife';
@@ -275,6 +275,9 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     seed: previous.seed,
     time: walkingSeconds,
     daylight,
+    benchesWet,
+    localHour,
+    weekend,
     parkActivity,
     raining,
     season: conditions.season,
@@ -335,6 +338,7 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
       seekShelter: conditions.seekShelter,
       hot: conditions.hot,
       benchesWet,
+      market,
       social,
       sidewalkWalkers,
       traffic,
@@ -346,6 +350,7 @@ function advanceStreetStep(previous: StreetSimulation, step: number, conditions:
     traffic = advanceCityTraffic(traffic, {
       signal,
       residents,
+      deliveryRequested: needsDelivery(market),
       delta: step,
       time: trafficSeconds,
       grip,

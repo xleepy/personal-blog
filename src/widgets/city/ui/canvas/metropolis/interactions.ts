@@ -1,7 +1,7 @@
 import { secondsToStop } from './busStop';
 import { preference } from './choices';
 import { timeToWalkTogether } from './companions';
-import { afterConversation, ongoingOutings, outingFor, type OutingConditions, type ParkOuting } from './parkOutings';
+import { advanceOutings, afterConversation, hasParkPlans, outingFor, type OutingConditions, type ParkPlans } from './parkOutings';
 import type { WalkingResident } from './pedestrianSpacing';
 import { canResumeGreeting, metRecently, pairId, relationship, rememberEncounter, type PairMemory } from './relationships';
 import { PARK_ROUTES } from './residentRoutes';
@@ -10,7 +10,7 @@ import { homeRoutes, type Resident } from './residents';
 import { commuting } from './routines';
 import type { Bus } from './traffic';
 
-type Place = 'stop' | 'street' | 'bench' | 'cafe';
+type Place = 'stop' | 'street' | 'bench' | 'cafe' | 'door';
 export type Interaction = {
   first: number;
   second: number;
@@ -23,21 +23,19 @@ export type Interaction = {
   expressiveness: Readonly<Record<number, number>>;
 };
 
-export type SocialLife = {
+export type SocialLife = ParkPlans & {
   active: readonly Interaction[];
   recent: readonly Interaction[];
   availableAt: Readonly<Record<number, number>>;
   memory: PairMemory;
-  outings: readonly ParkOuting[];
 };
 
 export function createSocialLife(): SocialLife {
-  return { active: [], recent: [], availableAt: {}, memory: {}, outings: [] };
+  return { active: [], recent: [], availableAt: {}, memory: {}, outings: [], postponedOutings: [] };
 }
 
 type Context = OutingConditions & {
   bus: Bus;
-  checkNearby: boolean;
   pavementBusy?: readonly number[];
 };
 
@@ -62,6 +60,10 @@ export function participants({ first, second, third }: Interaction) {
 function meetingPlace(person: Resident, { bus, time }: Context): Place | undefined {
   const { activity, distance } = person;
   switch (activity.kind) {
+    case 'home':
+      return activity.welcoming ? 'door' : undefined;
+    case 'visit':
+      return activity.phase === 'welcome' ? 'door' : undefined;
     case 'stop': {
       if (activity.joinedAt === null || person.stride > 0) {
         return;
@@ -107,7 +109,7 @@ function closeEnough(first: Candidate, second: Candidate, range: number) {
     && Math.hypot(first.pose.x - second.pose.x, first.pose.z - second.pose.z) <= range;
 }
 
-type History = Pick<SocialLife, 'availableAt' | 'memory' | 'outings'>;
+type History = ParkPlans & Pick<SocialLife, 'availableAt' | 'memory'>;
 type Proposal = Pick<Interaction, 'place' | 'kind' | 'start' | 'end'>;
 
 function propose(a: Candidate, b: Candidate, context: Context, history: History): Proposal | undefined {
@@ -116,9 +118,18 @@ function propose(a: Candidate, b: Candidate, context: Context, history: History)
   const { place } = a;
   const first = a.person.id;
   const second = b.person.id;
+  if (place === 'door') {
+    const [host, guest] = a.person.activity.kind === 'home' ? [a.person, b.person] : [b.person, a.person];
+    const visit = guest.activity;
+    const expectingGuest = host.activity.kind === 'home' && host.activity.guestId === guest.id;
+    if (expectingGuest && visit.kind === 'visit' && visit.phase === 'welcome' && visit.hostId === host.id) {
+      return { place, kind: 'talk', start: time, end: visit.until };
+    }
+    return;
+  }
   const outing = outingFor(first, history);
   const planned = outing?.companion === second;
-  if (!planned && (outing || outingFor(second, history))) {
+  if (!planned && (hasParkPlans(first, history) || hasParkPlans(second, history))) {
     return;
   }
   const pair = pairId(first, second);
@@ -191,20 +202,27 @@ function thirdNeighbour(
   history: History,
 ) {
   const { memory, availableAt } = history;
+  const pair = [a.person.id, b.person.id];
+  const returning = memory[pairId(a.person.id, b.person.id)]?.lastCompanion;
+  let guest: Resident | undefined;
   for (const [id, other] of nearby) {
-    if (id === a.person.id || id === b.person.id || availableAt[id] > time || outingFor(id, history)) {
+    if (id === a.person.id || id === b.person.id || availableAt[id] > time || hasParkPlans(id, history)) {
       continue;
     }
     if (!closeEnough(a, other, 1.25) || !closeEnough(b, other, 1.25)) {
       continue;
     }
-    const pair = [a.person.id, b.person.id];
     const recentlyMet = pair.some((partner) => metRecently(memory[pairId(id, partner)], time));
     const knowsSomeone = pair.some((partner) => relationship(seed, id, partner, memory) !== 'strangers');
-    if (!recentlyMet && knowsSomeone) {
+    if (recentlyMet || !knowsSomeone) {
+      continue;
+    }
+    if (returning === undefined || returning === id) {
       return other.person;
     }
+    guest ??= other.person;
   }
+  return guest;
 }
 
 function beginMeeting(proposal: Proposal, group: readonly Resident[]): Interaction {
@@ -239,9 +257,9 @@ export function advanceInteractions(
   context: Context,
 ): SocialLife {
   const { time, checkNearby } = context;
-  let outings = ongoingOutings(previous.outings, people, context);
+  let plans = advanceOutings(previous, people, context);
   if (!checkNearby && !previous.active.length) {
-    return outings === previous.outings ? previous : { ...previous, outings };
+    return plans === previous ? previous : { ...previous, ...plans };
   }
 
   const nearby = new Map<number, Candidate>();
@@ -272,11 +290,12 @@ export function advanceInteractions(
     }
     availableAt = updated;
     memory = rememberEncounter(memory, event, time);
-    outings = afterConversation({ outings, memory }, event, people, context);
+    plans = afterConversation(plans, memory, event, people, context);
   }
 
+  const { outings, postponedOutings } = plans;
   if (!checkNearby) {
-    return { active, availableAt, recent, memory, outings };
+    return { active, availableAt, recent, memory, outings, postponedOutings };
   }
 
   // Only new meetings must wait for a clear pavement.
@@ -286,7 +305,7 @@ export function advanceInteractions(
     }
   }
 
-  const history = { memory, availableAt, outings };
+  const history = { memory, availableAt, outings, postponedOutings };
   for (const [id, candidate] of nearby) {
     const range = candidate.place === 'cafe' ? 1.05 : 0.95;
     for (const [otherId, otherCandidate] of nearby) {
@@ -316,7 +335,7 @@ export function advanceInteractions(
     }
   }
 
-  return { active, availableAt, recent, memory, outings };
+  return { active, availableAt, recent, memory, outings, postponedOutings };
 }
 
 export function stoppedToTalk(events: readonly Interaction[], time: number) {

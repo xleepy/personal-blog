@@ -11,6 +11,7 @@ export type PairMemory = Readonly<Record<number, {
   conversations: number;
   lastMet: number;
   lastKind: Interaction['kind'];
+  lastCompanion?: number;
 }>>;
 
 export function metRecently(previous: PairMemory[number] | undefined, time: number) {
@@ -27,23 +28,24 @@ export function rememberEncounter(memory: PairMemory, event: Interaction, time: 
   const { first, second, third } = event;
   const updated = { ...memory };
   // An introduction only counts once both people have had time to speak.
-  function rememberPair(a: number, b: number, replyAfter: number) {
+  const heardThird = third !== undefined && time - event.start >= 2 * event.turnSeconds + 0.2;
+  function rememberPair(a: number, b: number, hadTimeToReply: boolean, companion?: number) {
     const pair = pairId(a, b);
     const previous = memory[pair];
     const continuation = canResumeGreeting(previous, event.place, event.start);
-    const conversation = event.kind !== 'wave' && time - event.start >= replyAfter;
+    const conversation = event.kind !== 'wave' && hadTimeToReply;
     updated[pair] = {
       encounters: (previous?.encounters ?? 0) + Number(!continuation),
       conversations: (previous?.conversations ?? 0) + Number(conversation),
       lastMet: time,
       lastKind: event.kind,
+      lastCompanion: heardThird ? companion : previous?.lastCompanion,
     };
   }
-  rememberPair(first, second, 1.5);
+  rememberPair(first, second, time - event.start >= 1.5, third);
   if (third !== undefined) {
-    const replyAfter = 2 * event.turnSeconds + 0.2;
-    rememberPair(first, third, replyAfter);
-    rememberPair(second, third, replyAfter);
+    rememberPair(first, third, heardThird, second);
+    rememberPair(second, third, heardThird, first);
   }
   return updated;
 }

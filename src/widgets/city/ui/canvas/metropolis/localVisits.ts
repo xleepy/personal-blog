@@ -1,12 +1,15 @@
 import { APARTMENTS_PER_HOME } from './buildings';
 import { preference } from './choices';
 import type { SocialLife } from './interactions';
-import { marketQueueVisit } from './market';
+import { canShop, marketQueueVisit, reservesCounter, type MarketState } from './market';
 import { relationship } from './relationships';
 import { LOCAL_EXIT_CLEARANCE, LOCAL_ROUTES, LUNCH_ROUTES } from './residentRoutes';
 import type { Resident } from './residents';
+import type { LaneTraffic } from './traffic';
 
-export type LocalVisit = { place: 'market'; seat?: never; queued?: boolean } | { place: 'cafe'; seat: 0 | 1 };
+export type LocalVisit =
+  | { place: 'market'; seat?: never; queued?: boolean; waitingSince?: number }
+  | { place: 'cafe'; seat: 0 | 1 };
 
 type Conditions = {
   seed: number;
@@ -14,6 +17,8 @@ type Conditions = {
   localHour: number;
   weekend: boolean;
   social?: SocialLife;
+  market?: MarketState;
+  traffic: readonly LaneTraffic[];
 };
 
 export function localResidentRoute({ id, purpose }: Pick<Resident, 'id' | 'purpose'>, visit: LocalVisit) {
@@ -25,17 +30,18 @@ export function localResidentRoute({ id, purpose }: Pick<Resident, 'id' | 'purpo
   return place === 'cafe' ? routes.cafe[seat] : routes.market;
 }
 
-export function reservedLocalPlace({ id, activity, distance, purpose }: Resident) {
-  if (activity.kind !== 'local') {
+export function reservedLocalPlace(person: Resident) {
+  if (reservesCounter(person)) {
+    return { place: 'market' } as const;
+  }
+  const { activity, distance } = person;
+  if (activity.kind !== 'local' || activity.place !== 'cafe') {
     return;
   }
-  const route = localResidentRoute({ id, purpose }, activity);
-  // Keep the space until the departing visitor has stepped clear of the chair or display.
+  const route = localResidentRoute(person, activity);
+  // Keep the space until the departing visitor has stepped clear of the chair.
   if (distance >= route.stopAt + LOCAL_EXIT_CLEARANCE) {
     return;
-  }
-  if (activity.place === 'market') {
-    return { place: 'market' } as const;
   }
   return { place: 'cafe', seat: activity.seat, leaving: distance > route.stopAt } as const;
 }
@@ -68,8 +74,10 @@ export function localAvailability(people: readonly Resident[]) {
   return { marketBusy, seat, companions };
 }
 
-export function chooseLocalPlace(person: Resident, people: readonly Resident[], conditions: Conditions): LocalVisit | 'wait' | undefined {
-  const { seed, parkActivity, localHour } = conditions;
+export function chooseLocalPlace(
+  person: Resident, people: readonly Resident[], conditions: Conditions, preferred?: LocalVisit['place'],
+): LocalVisit | 'wait' | undefined {
+  const { seed, parkActivity, localHour, market, traffic } = conditions;
   if (localHour < 8 || localHour >= 19) {
     return;
   }
@@ -84,10 +92,11 @@ export function chooseLocalPlace(person: Resident, people: readonly Resident[], 
   const marketChance = conditions.weekend ? 0.29 : 0.24;
   const marketWeight = marketOpen ? marketChance * parkActivity : 0;
   const draw = preference(seed, person.id, person.trip, 'localVisit');
-  if (draw >= cafeWeight + marketWeight) {
+  if (!preferred && draw >= cafeWeight + marketWeight) {
     return;
   }
-  if (draw >= cafeWeight) {
+  const wantsMarket = preferred ? preferred === 'market' : draw >= cafeWeight;
+  if (wantsMarket && marketOpen && (!market || canShop(person, market, traffic))) {
     return marketBusy ? marketQueueVisit(people) : { place: 'market' };
   }
   if (seat === undefined) {

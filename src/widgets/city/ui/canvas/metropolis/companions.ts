@@ -13,14 +13,27 @@ function sharedPath({ activity, distance }: Resident) {
   }
 }
 
-// Leave space to fall back into single file before the plaza, a bench or the crossing.
-export function timeToWalkTogether(first: Resident, second: Resident) {
+function commonTrail(first: Resident, second: Resident) {
   const a = sharedPath(first);
   const b = sharedPath(second);
-  if (!a || !b || a.branch !== b.branch || Math.sign(a.progress) !== Math.sign(b.progress)) {
+  if (!a || !b || a.branch !== b.branch) {
+    return;
+  }
+  const opposite = Math.sign(a.progress) !== Math.sign(b.progress);
+  return { a, b, opposite };
+}
+
+export function passingOnTrail(first: Resident, second: Resident) {
+  return commonTrail(first, second)?.opposite;
+}
+
+// Leave space to fall back into single file before the plaza, a bench or the crossing.
+export function timeToWalkTogether(first: Resident, second: Resident) {
+  const trail = commonTrail(first, second);
+  if (!trail || trail.opposite) {
     return 0;
   }
-  const remaining = Math.min(a.remaining, b.remaining);
+  const remaining = Math.min(trail.a.remaining, trail.b.remaining);
   return remaining / MAX_TRAIL_PACE;
 }
 
@@ -89,13 +102,12 @@ export function walkTogether(
     }
     const first = previous.findIndex(({ id }) => id === event.first);
     const second = previous.findIndex(({ id }) => id === event.second);
-    const a = sharedPath(previous[first]);
-    const b = sharedPath(previous[second]);
-    if (!a || !b) {
+    const trail = commonTrail(previous[first], previous[second]);
+    if (!trail || trail.opposite) {
       continue;
     }
 
-    const gap = a.progress - b.progress;
+    const gap = trail.a.progress - trail.b.progress;
     const step = Math.min(
       people[first].distance - previous[first].distance,
       people[second].distance - previous[second].distance,

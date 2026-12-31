@@ -4,7 +4,8 @@ import { seed } from './buildings';
 import type { CityLights } from './cityLights';
 import type { MeshBuilder, Point } from './meshBuilder';
 import {
-  PARK_BENCHES, PARK_WALKWAY_Y, PATH_SHRUBS, benchDepth, entrancePathX, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza,
+  GARDEN_BENCHES, PARK_BENCHES, PARK_WALKWAY_Y, PATH_SHRUBS, benchDepth, entrancePathX,
+  gardenBenchDepth, gardenPathDepth, parkEntranceDepth, parkPathDepth, parkPlaza,
 } from './parkRoutes';
 import { buildTree, isEvergreen } from './planting';
 import type { PlantedSurfaces } from './plantingVisibility';
@@ -233,8 +234,8 @@ export function buildPark({ body, lights, snow, season, plantings }: ParkLayers)
       buildPathLight(body, lights, x, z);
     }
   }
-  for (const x of [-6.1, 2.9]) {
-    buildSeating(body, snow, x, gardenPathDepth(x) + 0.87);
+  for (const x of GARDEN_BENCHES) {
+    buildSeating(body, snow, x, gardenBenchDepth(x));
   }
   for (const z of [15.9, 21.3, 26.8, 37, 42]) {
     buildPathLight(body, lights, entrancePathX(z) - 0.78, z);

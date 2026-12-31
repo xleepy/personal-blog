@@ -125,7 +125,9 @@ test('the demo produces all encounters, keeps one meeting per person and leaves 
       }
     }
   }
-  assert.deepEqual(seen, new Set(['bench-talk', 'street-wave', 'street-talk', 'stop-talk', 'street-walk', 'cafe-talk']));
+  assert.deepEqual(seen, new Set([
+    'bench-talk', 'street-wave', 'street-talk', 'stop-talk', 'street-walk', 'cafe-talk', 'door-talk',
+  ]));
   assert.ok(groupMeeting);
   assert.ok(meetings.size > 6);
   assert.deepEqual(Array.from(frame.social.recent), Array.from(meetings).reverse().slice(0, 6));
