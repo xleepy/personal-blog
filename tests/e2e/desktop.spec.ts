@@ -159,10 +159,18 @@ test('city frames pause only while maximized Paint covers the background', async
   await page.getByRole('button', { name: 'Maximize Paint' }).press('Enter');
   await expectPaused();
   await page.evaluate(() => document.documentElement.style.setProperty('--safe-area-left', '20px'));
-  await page.setViewportSize({ width: 940, height: 650 });
-  await expect(page.locator('#paint-window')).toHaveCSS('width', '920px');
+  await expect(page.locator('#paint-window')).toHaveCSS('width', '880px');
   await expectDrawing();
   await page.evaluate(() => document.documentElement.style.removeProperty('--safe-area-left'));
+  await expect(page.locator('#paint-window')).toHaveCSS('width', '900px');
+  await expectPaused();
+  // On a short desktop the shortcuts can make the page scroll below maximized Paint.
+  await page.setViewportSize({ width: 900, height: 240 });
+  await page.evaluate(() => window.scrollTo(0, 40));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expectDrawing();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expectPaused();
   await page.setViewportSize({ width: 900, height: 650 });
   await expectPaused();
   await page.getByRole('button', { name: 'Minimize Paint' }).press('Enter');

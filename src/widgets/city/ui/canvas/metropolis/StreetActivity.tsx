@@ -107,7 +107,7 @@ export function StreetActivity(props: StreetProps) {
   } = props;
 
   const { season, holidaySeason, snowing, downpour, hot, wind = 0 } = props;
-  const [advancePlayback] = useState(() => createStreetPlayback(steps));
+  const [advancePlayback] = useState(createStreetPlayback);
 
   const actors = useRef<InstancedMesh>(null);
   const umbrellas = useRef<InstancedMesh>(null);

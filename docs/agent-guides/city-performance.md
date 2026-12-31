@@ -2,7 +2,7 @@
 
 `WeatherCanvas.tsx` checks WebGL 2 on the actual canvas before loading `CityScene.tsx`. Keep the CSS sky and desktop usable while the renderer loads. With `KHR_parallel_shader_compile`, `CityFrameSchedule.tsx` waits for the sky and city programs before requesting the first frame. Compare cold profiles and reloads separately. Check a Start click during compilation as well as time to first draw.
 
-The schedule requests about 24 frames per second while the page is visible. The street simulation advances in fixed 60 Hz ticks. Keep those clocks separate. Pause when a maximized window covers the entire background, allowing for exposed safe-area insets. Preserve the demand-driven canvas, including redraws after a change in reduced motion and after the city becomes visible again. [React Three Fiber scaling performance](https://r3f.docs.pmnd.rs/advanced/scaling-performance)
+The schedule requests about 24 frames per second while the page is visible. The street simulation advances in fixed 60 Hz ticks. Keep those clocks separate. Pause when a maximized window covers the entire background. Check for exposed areas after scrolling and when safe-area insets change without a viewport resize. Exclude paused time from measured frame intervals. Preserve the demand-driven canvas, including redraws after a change in reduced motion and after the city becomes visible again. [React Three Fiber scaling performance](https://r3f.docs.pmnd.rs/advanced/scaling-performance)
 
 ## Development captures
 
@@ -30,7 +30,7 @@ On an Apple M4 Pro at 1440 × 900 CSS pixels, DPR 2 and 60 km/h wind, reducing d
 
 ## Startup and frame cost on Windows
 
-The benchmark compared the `4025a1b` export (A) with the deferred city renderer (B) over local HTTP under `/personal-blog`. It used Node.js 22.23.4, Chrome 159.0.8154.113 and an RTX 4070 Ti SUPER (ANGLE D3D11). The default camera used a 1440 × 900 viewport and drawing buffer at DPR 1. Each timing test ran in three pairs, alternating the order (AB, BA, AB).
+The benchmark compared the `4025a1b` export (A) with the deferred city renderer at `ac9da1f` (B) over local HTTP under `/personal-blog`. It used Node.js 22.23.4, Chrome 159.0.8154.113 and an RTX 4070 Ti SUPER (ANGLE D3D11). The default camera used a 1440 × 900 viewport and drawing buffer at DPR 1. Each timing test ran in three pairs, alternating the order (AB, BA, AB).
 
 Cold starts used fresh browser profiles with the forecast unavailable and `KHR_parallel_shader_compile` enabled. The harness clicked Start about 1.05 s into navigation. Median time from pointer down to menu insertion in the DOM fell from 1,910 ms to 3.6 ms. This measures a specific input during compilation and excludes presentation. The median longest main-thread task fell from 2,110 to 484 ms. The median first WebGL draw moved from 2,723 to 2,811 ms. Initial JavaScript fell from 513,324 to 177,296 gzip bytes. With WebGL available, the total including deferred chunks rose to 515,076 bytes.
 

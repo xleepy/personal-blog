@@ -11,6 +11,7 @@ import RecentPostsExplorer, { type RecentPost } from "./RecentPostsExplorer";
 import {
   bringToFront,
   DesktopWindowsContext,
+  useDesktopCovered,
   type DesktopAppId,
   type DesktopWindowId,
   type OpenWindow,
@@ -67,7 +68,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
   }
 
   const { windows } = desktop;
-  const desktopCovered = windows.some(({ maximized, minimized }) => maximized && !minimized);
+  const desktopCovered = useDesktopCovered(windows);
   const activeWindowId = windows.findLast(({ minimized }) => !minimized)?.id;
   const previousActiveId = useRef(activeWindowId);
   useEffect(() => {

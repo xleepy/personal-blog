@@ -27,6 +27,8 @@ test('a missing WebGL context leaves a usable desktop with the CSS sky', async (
 
 test('Start works while shaders are pending and reduced motion gets its first frame', async ({ page }) => {
   await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
     const gl = WebGL2RenderingContext.prototype;
     // Hold the completion signal even if the driver has already cached the shaders.
@@ -47,10 +49,12 @@ test('Start works while shaders are pending and reduced motion gets its first fr
       }
       return getParameter.call(this, program, parameter);
     };
-    const clear = gl.clear;
-    gl.clear = function (mask) {
-      document.documentElement.dataset.drawn = 'true';
-      clear.call(this, mask);
+    const draw = gl.drawElementsInstanced;
+    gl.drawElementsInstanced = function (...args) {
+      draw.apply(this, args);
+      if (this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) === null) {
+        document.documentElement.dataset.drawn = 'true';
+      }
     };
   });
   await page.goto('/');
@@ -61,6 +65,7 @@ test('Start works while shaders are pending and reduced motion gets its first fr
   await expect(root).not.toHaveAttribute('data-drawn', 'true');
   await root.evaluate((element) => element.setAttribute('data-release', 'true'));
   await expect(root).toHaveAttribute('data-drawn', 'true');
+  expect(errors).toEqual([]);
 });
 
 test.describe('high-density screens', () => {

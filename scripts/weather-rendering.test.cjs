@@ -1009,6 +1009,19 @@ test('a settled clear sky reuses its texture until a view or sky change', (t) =>
   assert.equal(draws.length, 11, 'moving clouds keep updating sunlight transmission');
 });
 
+test('a settled southern sky stays cached when the shortest turn wraps past zero', (t) => {
+  const { getSolarVisuals } = load('solar.ts');
+  const { render, draws, step } = createSkySimulation(t);
+  const sky = getSolarVisuals(new Date('2026-12-21T13:00:00Z'), -10, 0);
+  render('clear', { sky });
+  step(0);
+  step(5);
+  for (let frame = 0; frame < 10; frame++) {
+    step(1 / 24);
+  }
+  assert.equal(draws.length, 2);
+});
+
 test('fallback and calm clouds reuse their texture until the sky changes or wind resumes', (t) => {
   const { getAtmosphere } = load('atmosphere.ts');
   const { render, draws, step, gl } = createSkySimulation(t);

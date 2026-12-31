@@ -146,9 +146,10 @@ export function isStreetPaused({ speed, reducedMotion }: Pick<StreetConditions, 
   return speed === 0 || reducedMotion;
 }
 
-export function createStreetPlayback(initialSteps: number) {
+export function createStreetPlayback() {
   let simulation: StreetSimulation | undefined;
-  let consumedSteps = initialSteps;
+  // The debug panel can queue steps before the renderer mounts.
+  let consumedSteps = 0;
 
   return function advancePlayback({ seed, steps, ...conditions }: StreetPlaybackFrame) {
     const previous = simulation ?? createStreetSimulation(

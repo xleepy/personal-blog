@@ -7,7 +7,7 @@ const FRAME_INTERVAL = 1000 / 24;
 type SkyPass = { skyScene: Scene; skyTarget: WebGLRenderTarget };
 type FrameScheduleProps = SkyPass & { covered: boolean; reducedMotion: boolean };
 
-// Keep the CSS sky visible until the GPU can draw the whole first frame.
+// Keep the CSS sky visible while the initial sky and city programs compile.
 // Poll the same completion flag as compileAsync, but cancel on context loss or unmount.
 function preparePrograms(renderer: WebGLRenderer, camera: Camera, scene: Scene, { skyScene, skyTarget }: SkyPass) {
   const context = renderer.getContext();
@@ -34,14 +34,6 @@ function preparePrograms(renderer: WebGLRenderer, camera: Camera, scene: Scene, 
   };
 }
 
-function hasVisibleInset() {
-  const style = getComputedStyle(document.documentElement);
-  // The taskbar covers the bottom inset, but the other three expose the sky.
-  return ['top', 'left', 'right'].some((side) =>
-    parseFloat(style.getPropertyValue(`--safe-area-${side}`)) > 0,
-  );
-}
-
 export function CityFrameSchedule({ skyScene, skyTarget, covered, reducedMotion }: FrameScheduleProps) {
   const renderer = useThree((state) => state.renderer);
   const get = useThree((state) => state.get);
@@ -56,8 +48,15 @@ export function CityFrameSchedule({ skyScene, skyTarget, covered, reducedMotion 
       setReady(false);
     }
     function prepare() {
+      // The context can be lost before Fiber mounts this effect.
+      if (renderer.getContext().isContextLost()) {
+        return;
+      }
       const completed = preparePrograms(renderer, camera, scene, { skyScene, skyTarget });
       function poll() {
+        if (renderer.getContext().isContextLost()) {
+          return;
+        }
         if (completed()) {
           setReady(true);
           return;
@@ -82,7 +81,7 @@ export function CityFrameSchedule({ skyScene, skyTarget, covered, reducedMotion 
     let timer: number | undefined;
     function schedule() {
       window.clearInterval(timer);
-      if (!ready || document.hidden || (covered && !hasVisibleInset())) {
+      if (!ready || document.hidden || covered) {
         setFrameloop('never');
         return;
       }
@@ -96,10 +95,8 @@ export function CityFrameSchedule({ skyScene, skyTarget, covered, reducedMotion 
 
     schedule();
     document.addEventListener('visibilitychange', schedule);
-    window.addEventListener('resize', schedule);
     return () => {
       document.removeEventListener('visibilitychange', schedule);
-      window.removeEventListener('resize', schedule);
       window.clearInterval(timer);
     };
   }, [get, ready, covered, reducedMotion]);

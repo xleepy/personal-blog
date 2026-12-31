@@ -18,6 +18,8 @@ function mountProbe() {
   const finishedFrames = [];
   const scenes = [];
   const contexts = [];
+  let intervalResets = 0;
+  const subscribers = new Set();
   let beforeFrame;
   let afterFrame;
   let unmount;
@@ -34,6 +36,12 @@ function mountProbe() {
         afterFrame = callback;
       },
       useThree: (select) => select(root),
+      useStore: () => ({
+        subscribe(listener) {
+          subscribers.add(listener);
+          return () => subscribers.delete(listener);
+        },
+      }),
     },
     react: {
       useCallback: (callback) => callback,
@@ -51,7 +59,9 @@ function mountProbe() {
     readSceneState: () => ({}),
     profiler: {
       setContext: (next) => contexts.push(next),
-      resetFrameInterval() {},
+      resetFrameInterval() {
+        intervalResets++;
+      },
       beginFrame: () => monitoring,
       endFrame: (serial, work, readScene) => {
         finishedFrames.push({ serial, ...work, autoReset: info.autoReset });
@@ -79,6 +89,12 @@ function mountProbe() {
     finishedFrames,
     scenes,
     renderPass,
+    changeSchedule(frameloop, previous) {
+      for (const listener of subscribers) {
+        listener({ frameloop }, { frameloop: previous });
+      }
+      return intervalResets;
+    },
     setMonitoring: (enabled) => {
       monitoring = enabled;
     },
@@ -87,6 +103,15 @@ function mountProbe() {
     unmount: () => unmount(),
   };
 }
+
+test('the scene probe excludes time spent behind a covering window from frame intervals', () => {
+  const probe = mountProbe();
+  assert.equal(probe.changeSchedule('demand', 'demand'), 0);
+  assert.equal(probe.changeSchedule('never', 'demand'), 1);
+  assert.equal(probe.changeSchedule('demand', 'never'), 1);
+  probe.unmount();
+  assert.equal(probe.changeSchedule('never', 'demand'), 1);
+});
 
 test('the scene probe records the sky budget and counts sky, shadow and city draws together', () => {
   const probe = mountProbe();

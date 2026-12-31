@@ -54,9 +54,11 @@ export const AppCanvas = memo(function AppCanvas({ covered }: { covered: boolean
     }
   }, []);
 
-  const weather = process.env.NODE_ENV === 'development' ? getDebugWeather(liveWeather, debug) : liveWeather;
+  const weather = useMemo(() => {
+    return process.env.NODE_ENV === 'development' ? getDebugWeather(liveWeather, debug) : liveWeather;
+  }, [liveWeather, debug]);
   const cloudProfile = process.env.NODE_ENV === 'development' ? debug.clouds : 'auto';
-  const visuals = getAtmosphere(weather, cloudProfile);
+  const visuals = useMemo(() => getAtmosphere(weather, cloudProfile), [weather, cloudProfile]);
 
   const coordinates = liveWeather ?? location;
   const liveTime = useTimeOfDay(

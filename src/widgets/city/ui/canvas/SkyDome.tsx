@@ -300,10 +300,15 @@ export function SkyDome({
     const sunAlpha = projectionChanged || sunJumped ? 1 : alpha;
     const view = getSkyView(sky.direction, sky.latitude, projection.elements[0]);
     const rotation = state.camera.rotation;
-    const turn = view.yaw - rotation.y;
-    const yaw = rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
-    const pitch = rotation.x + (view.pitch - rotation.x) * sunAlpha;
-    rotation.set(pitch, yaw, 0, 'YXZ');
+    // End a wrapped turn at the exact target so the cached camera matrix stays stable.
+    if (sunAlpha === 1) {
+      rotation.set(view.pitch, view.yaw, 0, 'YXZ');
+    } else {
+      const turn = view.yaw - rotation.y;
+      const yaw = rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
+      const pitch = rotation.x + (view.pitch - rotation.x) * sunAlpha;
+      rotation.set(pitch, yaw, 0, 'YXZ');
+    }
     // Fiber parents the camera to the city scene. The separate sky scene renders first.
     state.camera.updateMatrixWorld();
 
