@@ -406,11 +406,22 @@ test('sleep gates departures, the night shift stays active and cars rejoin at ru
   assert.ok(frame.traffic.every((lane) => lane.parked.length === 0));
 });
 
+test('the first city frame consumes steps queued during loading exactly once', () => {
+  const { createStreetPlayback } = load('metropolis/streetSimulation.ts');
+  const paused = {
+    seed: 4470, steps: 50, delta: 0, reducedMotion: true, daylight: 1, grip: 1, parkActivity: 1, solarHour: 12,
+  };
+  const advance = createStreetPlayback();
+  assert.equal(advance(paused).displaySeconds, 5);
+  assert.equal(advance(paused).displaySeconds, 5);
+  assert.equal(advance({ ...paused, steps: 51 }).displaySeconds, 5.1);
+});
+
 test('playback uses the solar hour from the first frame when the local hour is unavailable', () => {
   const { createStreetPlayback } = load('metropolis/streetSimulation.ts');
   const night = { seed: 0, steps: 0, delta: 0.1, reducedMotion: true, daylight: 0, grip: 1, parkActivity: 1, solarHour: 3 };
-  const fallback = createStreetPlayback(0)(night);
-  const local = createStreetPlayback(0)({ ...night, localHour: 3 });
+  const fallback = createStreetPlayback()(night);
+  const local = createStreetPlayback()({ ...night, localHour: 3 });
   assert.deepEqual(fallback.frame.residents, local.frame.residents);
 });
 

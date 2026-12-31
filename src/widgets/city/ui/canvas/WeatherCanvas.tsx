@@ -1,15 +1,5 @@
-import { createRoot, extend } from '@react-three/fiber/legacy';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  BufferAttribute, CircleGeometry, Color, Fog, Group, InstancedBufferAttribute, InstancedBufferGeometry,
-  InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, WebGLRenderer,
-} from 'three';
-import { CityFrames } from './cityFrame';
-
-extend({
-  BufferAttribute, CircleGeometry, Color, Fog, Group, InstancedBufferAttribute, InstancedBufferGeometry,
-  InstancedMesh, Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry,
-});
+import { useEffect, useRef, useState } from 'react';
+import type { CityRoot, CitySceneProps } from './CityScene';
 
 const CONTEXT_ATTRIBUTES = {
   alpha: true,
@@ -18,9 +8,9 @@ const CONTEXT_ATTRIBUTES = {
   powerPreference: 'low-power',
 } as const;
 
-export function WeatherCanvas({ children }: { children: ReactNode }) {
+export function WeatherCanvas(props: CitySceneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [root, setRoot] = useState<ReturnType<typeof createRoot> | null>(null);
+  const [root, setRoot] = useState<CityRoot | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -35,23 +25,25 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
     container.append(canvas);
 
     let disposed = false;
-    let context: WebGLRenderingContext | WebGL2RenderingContext | null = null;
-    let renderer: WebGLRenderer | undefined;
-    let surface: ReturnType<typeof createRoot> | undefined;
+    let context: WebGL2RenderingContext | null = null;
+    let city: CityRoot | undefined;
     let observer: ResizeObserver | undefined;
     let resize: (() => void) | undefined;
 
+    // Let the browser restore a context lost while the renderer chunk is in flight.
+    const allowRestore = (event: Event) => event.preventDefault();
     const dispose = () => {
       if (disposed) {
         return;
       }
       disposed = true;
+      canvas.removeEventListener('webglcontextlost', allowRestore);
+      canvas.removeEventListener('webglcontextrestored', initialize);
       observer?.disconnect();
       if (resize) {
         window.removeEventListener('resize', resize);
       }
-      surface?.unmount();
-      renderer?.dispose();
+      city?.dispose();
       // Fiber leaves the context of a caller-supplied renderer to its owner.
       context?.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
@@ -69,25 +61,37 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
     const initialize = async () => {
       try {
         const workingContext = canvas.getContext('webgl2', CONTEXT_ATTRIBUTES);
-        if (!workingContext || !('getExtension' in workingContext)) {
+        if (!workingContext || !('createVertexArray' in workingContext)) {
           dispose();
           return;
         }
 
         context = workingContext;
-        renderer = new WebGLRenderer({ canvas, context });
-        surface = createRoot(canvas);
-        await surface.configure({
+        canvas.addEventListener('webglcontextlost', allowRestore);
+        // Keep Three.js and the simulation out of the desktop and CSS fallback bundles.
+        const { createCityRoot } = await import('./CityScene');
+        if (disposed) {
+          return;
+        }
+        if (context.isContextLost()) {
+          canvas.addEventListener('webglcontextrestored', initialize, { once: true });
+          return;
+        }
+
+        city = createCityRoot(canvas, context);
+        canvas.removeEventListener('webglcontextlost', allowRestore);
+        await city.surface.configure({
           ...measure(),
-          gl: renderer,
-          frameloop: 'demand',
+          gl: city.renderer,
+          // No draws until the offscreen sky program is ready.
+          frameloop: 'never',
           camera: { position: [0, 0, 0], fov: 60 },
         });
         if (disposed) {
           return;
         }
 
-        const store = surface.render(null);
+        const store = city.surface.render(null);
         resize = () => {
           const { size, dpr } = measure();
           store.getState().setDpr(dpr);
@@ -96,7 +100,7 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
         observer = new ResizeObserver(resize);
         observer.observe(container);
         window.addEventListener('resize', resize);
-        setRoot(surface);
+        setRoot(city);
       } catch (error) {
         dispose();
         console.warn('Weather canvas initialization failed', error);
@@ -111,8 +115,8 @@ export function WeatherCanvas({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    root?.render(<CityFrames>{children}</CityFrames>);
-  }, [root, children]);
+    root?.render(props);
+  }, [root, props]);
 
   return <div className="absolute inset-0" ref={containerRef} />;
 }

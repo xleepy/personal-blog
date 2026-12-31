@@ -16,6 +16,7 @@ import {
 } from 'three';
 import type { Atmosphere } from './atmosphere';
 import { CITY_FRAME_PRIORITY, useCityFrame } from './cityFrame';
+import { CityFrameSchedule } from './CityFrameSchedule';
 import type { CitySunlight } from './citySunlight';
 import type { getSolarVisuals } from './solar';
 import { getSkyView } from './celestial';
@@ -152,6 +153,7 @@ const compositeShader = `
 `;
 
 type SkyDomeProps = {
+  covered: boolean;
   sky: ReturnType<typeof getSolarVisuals>;
   skyPixelBudget: number;
   sunlight: CitySunlight;
@@ -167,6 +169,7 @@ function shaderDaylight(sunHeight: number) {
 }
 
 export function SkyDome({
+  covered,
   sky,
   skyPixelBudget,
   sunlight,
@@ -183,19 +186,19 @@ export function SkyDome({
   const materialRef = useRef<ShaderMaterial>(null);
   const compositeRef = useRef<ShaderMaterial>(null);
   const lastProjection = useRef(new Matrix4());
-  const clearSkyReady = useRef(false);
+  const cachedSky = useRef<{ cameraWorld: Matrix4; tilt: number; marchSteps: number } | null>(null);
   const transitionRemaining = useRef(1);
 
-  // Apply every new forecast, clock tick or preview before reusing a clear sky.
+  // Apply every new forecast, clock tick or preview before reusing the sky texture.
   useLayoutEffect(() => {
     transitionRemaining.current = 1;
-    clearSkyReady.current = false;
+    cachedSky.current = null;
   }, [sky, visuals, reducedMotion]);
 
   useEffect(() => {
     const canvas = gl.domElement;
     const restoreSky = () => {
-      clearSkyReady.current = false;
+      cachedSky.current = null;
       invalidate();
     };
     canvas.addEventListener('webglcontextrestored', restoreSky);
@@ -291,16 +294,21 @@ export function SkyDome({
     const projectionChanged = !projection.equals(lastProjection.current);
     if (projectionChanged) {
       lastProjection.current.copy(projection);
-      clearSkyReady.current = false;
+      cachedSky.current = null;
     }
     const sunJumped = uniforms.sunDirection.value.dot(targets.direction) < 0.96;
     const sunAlpha = projectionChanged || sunJumped ? 1 : alpha;
     const view = getSkyView(sky.direction, sky.latitude, projection.elements[0]);
     const rotation = state.camera.rotation;
-    const turn = view.yaw - rotation.y;
-    const yaw = rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
-    const pitch = rotation.x + (view.pitch - rotation.x) * sunAlpha;
-    rotation.set(pitch, yaw, 0, 'YXZ');
+    // End a wrapped turn at the exact target so the cached camera matrix stays stable.
+    if (sunAlpha === 1) {
+      rotation.set(view.pitch, view.yaw, 0, 'YXZ');
+    } else {
+      const turn = view.yaw - rotation.y;
+      const yaw = rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * sunAlpha;
+      const pitch = rotation.x + (view.pitch - rotation.x) * sunAlpha;
+      rotation.set(pitch, yaw, 0, 'YXZ');
+    }
     // Fiber parents the camera to the city scene. The separate sky scene renders first.
     state.camera.updateMatrixWorld();
 
@@ -367,16 +375,22 @@ export function SkyDome({
     const height = getSkyTargetDimension(state.size.height, scale);
     if (skyTarget.width !== width || skyTarget.height !== height) {
       skyTarget.setSize(width, height);
-      clearSkyReady.current = false;
+      cachedSky.current = null;
     }
 
     gl.getDrawingBufferSize(composite.outputResolution.value);
-    if (clearSkyReady.current) {
+    const tilt = cityTiltRef.current;
+    const marchSteps = uniforms.marchSteps.value;
+    const cloudless = visuals.lowCloudCover === 0 && visuals.highCloudCover === 0;
+    const canCache = !reducedMotion && transitionRemaining.current === 0 && (cloudless || windSpeed === 0);
+    const cached = cachedSky.current;
+    if (canCache && cached && cached.tilt === tilt && cached.marchSteps === marchSteps
+      && cached.cameraWorld.equals(state.camera.matrixWorld)) {
       return;
     }
 
+    cachedSky.current = null;
     const projectionY = state.camera.projectionMatrix.elements[5];
-    const tilt = cityTiltRef.current;
     // Project rays along the city's ground plane into offscreen pixel coordinates.
     uniforms.cloudHorizonBand.value.set(
       height * 0.5 * (1 + projectionY * Math.tan(tilt + HORIZON_FADE_START)),
@@ -387,8 +401,9 @@ export function SkyDome({
     try {
       gl.setRenderTarget(skyTarget);
       gl.render(skyScene, state.camera);
-      clearSkyReady.current = !reducedMotion && transitionRemaining.current === 0
-        && visuals.lowCloudCover === 0 && visuals.highCloudCover === 0;
+      if (canCache) {
+        cachedSky.current = { cameraWorld: state.camera.matrixWorld.clone(), tilt, marchSteps };
+      }
     } finally {
       gl.setRenderTarget(previousTarget);
     }
@@ -413,6 +428,12 @@ export function SkyDome({
         </mesh>,
         skyScene,
       )}
+      <CityFrameSchedule
+        skyScene={skyScene}
+        skyTarget={skyTarget}
+        covered={covered}
+        reducedMotion={reducedMotion}
+      />
       {/* Draw after opaque scenery so its depth can reject hidden sky pixels. */}
       <mesh renderOrder={100}>
         <sphereGeometry args={[500, 48, 24]} />

@@ -83,17 +83,20 @@ export class WindowLayer {
     let lastOccupied = -1;
     let lastPreparing = -1;
     let lastWeekend = false;
-    let lastDarkness = -1;
+    let lastGlow = -1;
     return {
       geometry,
       update({ hour, seconds, occupied, preparing = 0, weekend = false, darkness, tint }: Lighting) {
         const second = Math.floor(seconds);
+        const glow = MathUtils.smoothstep(darkness, 0.05, 0.92) * 0.88;
         const roomScheduleUnchanged = second === lastSecond
           && hour === lastHour
           && occupied === lastOccupied
           && preparing === lastPreparing
           && weekend === lastWeekend;
-        const lightingUnchanged = roomScheduleUnchanged && darkness === lastDarkness && tint.equals(lastTint);
+        const lightingUnchanged = glow === lastGlow
+          && (glow === 0 || roomScheduleUnchanged)
+          && tint.equals(lastTint);
         if (lightingUnchanged) {
           return;
         }
@@ -102,9 +105,8 @@ export class WindowLayer {
         lastOccupied = occupied;
         lastPreparing = preparing;
         lastWeekend = weekend;
-        lastDarkness = darkness;
+        lastGlow = glow;
         lastTint.copy(tint);
-        const glow = MathUtils.smoothstep(darkness, 0.05, 0.92) * 0.88;
         rooms.forEach(({ glass, light, lit }, index) => {
           color.copy(glass).multiply(tint);
           if (glow && lit(hour, second, occupied, preparing, weekend)) {

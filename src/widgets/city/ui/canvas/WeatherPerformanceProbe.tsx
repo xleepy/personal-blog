@@ -1,4 +1,4 @@
-import { useFrame, useThree, type RootState } from '@react-three/fiber/legacy';
+import { useFrame, useStore, useThree, type RootState } from '@react-three/fiber/legacy';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { WebGLRenderer } from 'three';
 import { getSkyMarchSteps, getSkyTargetDimension, getSkyTargetScale } from './skyPass';
@@ -69,6 +69,7 @@ function getSceneReader(frame: MeasuredFrame) {
 }
 
 export function WeatherPerformanceProbe({ profiler, skyPixelBudget, sceneInputs, readSceneState }: Props) {
+  const store = useStore();
   const renderer = useThree((state) => state.renderer);
   const measuredFrame = useRef<MeasuredFrame | null>(null);
   const inputsKey = useMemo(() => JSON.stringify([sceneInputs, skyPixelBudget]), [sceneInputs, skyPixelBudget]);
@@ -97,19 +98,23 @@ export function WeatherPerformanceProbe({ profiler, skyPixelBudget, sceneInputs,
       discardFrame();
       profiler.setContext(null);
     };
-    const onVisibilityChange = () => profiler.resetFrameInterval();
+    // Both hidden tabs and fully covered desktops suspend the same frame loop.
+    const unsubscribe = store.subscribe((state, previous) => {
+      if (state.frameloop === 'never' && previous.frameloop !== 'never') {
+        profiler.resetFrameInterval();
+      }
+    });
 
     connect();
     canvas.addEventListener('webglcontextlost', disconnect);
     canvas.addEventListener('webglcontextrestored', connect);
-    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       canvas.removeEventListener('webglcontextlost', disconnect);
       canvas.removeEventListener('webglcontextrestored', connect);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsubscribe();
       disconnect();
     };
-  }, [discardFrame, profiler, renderer]);
+  }, [discardFrame, profiler, renderer, store]);
 
   // A render exception can skip the finish phase. Close that sample before the next frame.
   useFrame((root) => {

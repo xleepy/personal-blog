@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { type DesktopWindowId, useDesktopWindows } from "../model/desktop-windows";
 import { useDraggableWindow } from "../model/useDraggableWindow";
 
@@ -32,12 +32,12 @@ export default function Win98WindowShell({
   initialHeight,
   className = "",
 }: Win98WindowShellProps) {
-  const { windows, activeWindowId, activateWindow, minimizeWindow } = useDesktopWindows();
-  const [maximized, setMaximized] = useState(false);
+  const { windows, activeWindowId, activateWindow, updateWindow } = useDesktopWindows();
+  const stackIndex = windows.findIndex(({ id }) => id === windowId);
+  const maximized = windows[stackIndex]?.maximized;
   const { windowRef, windowStyle, titlebarProps, resizeHandleProps, gestureActive } =
     useDraggableWindow({ minWidth, minHeight, initialHeight, maximized });
 
-  const stackIndex = windows.findIndex(({ id }) => id === windowId);
   const isActive = activeWindowId === windowId;
   const isMinimized = windows[stackIndex]?.minimized;
   const maximizeLabel = maximized ? `Restore ${label}` : `Maximize ${label}`;
@@ -74,7 +74,7 @@ export default function Win98WindowShell({
             type="button"
             className="win98-caption-button"
             aria-label={`Minimize ${label}`}
-            onClick={() => minimizeWindow(windowId)}
+            onClick={() => updateWindow(windowId, { minimized: true })}
           >
             _
           </button>
@@ -84,7 +84,7 @@ export default function Win98WindowShell({
               className="win98-caption-button"
               aria-label={maximizeLabel}
               disabled={gestureActive}
-              onClick={() => setMaximized((current) => !current)}
+              onClick={() => updateWindow(windowId, { maximized: !maximized })}
             >
               {maximizeIcon}
             </button>

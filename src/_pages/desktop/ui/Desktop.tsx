@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { City } from "@/widgets/city";
 import Header from "./Header";
 import Minesweeper from "./Minesweeper";
 import Paint from "./Paint";
@@ -10,9 +11,11 @@ import RecentPostsExplorer, { type RecentPost } from "./RecentPostsExplorer";
 import {
   bringToFront,
   DesktopWindowsContext,
+  useDesktopCovered,
   type DesktopAppId,
   type DesktopWindowId,
   type OpenWindow,
+  type WindowState,
 } from "../model/desktop-windows";
 import { desktopAppTitles, desktopPageShortcuts, postsHref } from "../model/shortcuts";
 
@@ -65,6 +68,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
   }
 
   const { windows } = desktop;
+  const desktopCovered = useDesktopCovered(windows);
   const activeWindowId = windows.findLast(({ minimized }) => !minimized)?.id;
   const previousActiveId = useRef(activeWindowId);
   useEffect(() => {
@@ -103,10 +107,10 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
     }));
   };
 
-  const minimizeWindow = (id: DesktopWindowId) => {
+  const updateWindow = (id: DesktopWindowId, changes: Partial<WindowState>) => {
     setDesktop((current) => ({
       ...current,
-      windows: current.windows.map((entry) => entry.id === id ? { ...entry, minimized: true } : entry),
+      windows: current.windows.map((entry) => entry.id === id ? { ...entry, ...changes } : entry),
     }));
   };
 
@@ -151,7 +155,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
   });
 
   return (
-    <DesktopWindowsContext value={{ windows, activeWindowId, activateWindow, minimizeWindow }}>
+    <DesktopWindowsContext value={{ windows, activeWindowId, activateWindow, updateWindow }}>
       <main className="win98-desktop-area" aria-label="Blog desktop">
         <div className="win98-desktop-icons">
           {desktopPageShortcuts.map(({ href, icon, title }) => {
@@ -190,6 +194,7 @@ export default function Desktop({ posts, children }: { posts: RecentPost[]; chil
         )}
       </main>
       <Header tasks={tasks} onOpenPage={openShortcut} />
+      <City covered={desktopCovered} />
     </DesktopWindowsContext>
   );
 }

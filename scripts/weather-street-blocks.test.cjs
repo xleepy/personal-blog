@@ -157,6 +157,35 @@ test('local routes turn gradually and stop facing the table or market stall', ()
   }
 });
 
+test('daylight glass ignores room schedules until the lights become visible', (t) => {
+  const { WindowLayer } = load('metropolis/windows.ts');
+  const { HOMES, TOWERS } = load('metropolis/buildings.ts');
+  const layer = new WindowLayer();
+  layer.add({
+    building: TOWERS.length + HOMES[0].block, floor: 0, column: 0, columns: 4,
+    x: 0, y: 0, z: 0, halfWindow: 0.2, glass: new THREE.Color('#557582'), light: new THREE.Color('#ffb26b'),
+  });
+  const windows = layer.build();
+  t.after(() => windows.geometry.dispose());
+  const colors = windows.geometry.getAttribute('color');
+  const noon = { hour: 12, seconds: 5, occupied: 0, darkness: 0, tint: new THREE.Color() };
+  windows.update(noon);
+  assert.ok(colors.getX(0) < colors.getX(2), 'the first draw shades the lower edge');
+  const daylightVersion = colors.version;
+
+  const afternoon = { ...noon, hour: 16, seconds: 6, occupied: 1, preparing: 1, darkness: 0.05 };
+  windows.update(afternoon);
+  assert.equal(colors.version, daylightVersion, 'no upload while the glow is zero');
+  const sunset = { ...afternoon, tint: new THREE.Color('#7188ac') };
+  windows.update(sunset);
+  assert.equal(colors.version, daylightVersion + 1, 'a new sky tint still changes the glass');
+  const unlit = colors.array.slice();
+  windows.update({ ...sunset, darkness: 0.2 });
+  assert.ok(colors.getX(0) > unlit[0], 'the occupied hallway lights up at dusk');
+  windows.update(sunset);
+  assert.deepEqual(colors.array, unlit, 'returning to daylight clears the glow');
+});
+
 test('the second row has independent evening lights and snow above its apartments', (t) => {
   const { createMetropolisGeometry } = load('metropolis/geometry.ts');
   const { COURTYARD_BLOCKS } = load('metropolis/buildings.ts');

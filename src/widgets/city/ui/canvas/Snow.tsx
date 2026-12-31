@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { InstancedMesh, Object3D } from 'three';
+import { DoubleSide, InstancedMesh, Object3D } from 'three';
 import { useCityFrame } from './cityFrame';
 import { getPrecipitationStep, placePrecipitation, projectWind } from './precipitationFrame';
 
@@ -123,7 +123,8 @@ export function Snow({
         transparent
         depthWrite={false}
         opacity={0.62}
-        side={2}
+        side={DoubleSide}
+        forceSinglePass
       />
     </instancedMesh>
   );

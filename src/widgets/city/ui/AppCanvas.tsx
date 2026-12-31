@@ -1,12 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { useThree } from '@react-three/fiber/legacy';
 import { useWeather } from '@/entities/weather';
-import { Lightning, Rain, SceneBackground, Sky, Snow } from './canvas';
 import { getAtmosphere } from './canvas/atmosphere';
-import { createCitySunlight } from './canvas/citySunlight';
 import {
   cycleInstant,
   DEFAULT_DEBUG_SETTINGS,
@@ -17,8 +14,6 @@ import {
   type WeatherDebugSettings,
 } from './canvas/debug';
 import type { StreetReading } from './canvas/metropolis/StreetActivity';
-import { Metropolis } from './canvas/Metropolis';
-import { getSkyPixelBudget } from './canvas/skyPass';
 import { getCityTime, getSolarVisuals } from './canvas/solar';
 import { blendColor } from './canvas/utils';
 import { WeatherCanvas } from './canvas/WeatherCanvas';
@@ -27,53 +22,15 @@ import {
   type WeatherPerformanceSceneInputs,
   type WeatherPerformanceSceneState,
 } from './canvas/weatherPerformance';
-import { WeatherPerformanceProbe } from './canvas/WeatherPerformanceProbe';
 import { useTimeOfDay } from './useTimeOfDay';
 
 const WeatherDebugPanel = process.env.NODE_ENV === 'development'
   ? dynamic(() => import('./WeatherDebugPanel'), { ssr: false })
   : null;
 
-const SKY_FRAME_INTERVAL = 1000 / 24;
 const PREVIEW_CLOCK_INTERVAL = 100;
 
-function SkyFrameBudget({ reducedMotion }: { reducedMotion: boolean }) {
-  const invalidate = useThree((state) => state.invalidate);
-
-  // The interval is stopped in reduced motion. Draw once after new scene props commit.
-  useEffect(() => {
-    if (reducedMotion) {
-      invalidate();
-    }
-  });
-
-  useEffect(() => {
-    let timer: number | undefined;
-
-    const updateFrameSchedule = () => {
-      window.clearInterval(timer);
-      if (document.hidden) {
-        return;
-      }
-
-      invalidate();
-      if (!reducedMotion) {
-        timer = window.setInterval(() => invalidate(), SKY_FRAME_INTERVAL);
-      }
-    };
-
-    updateFrameSchedule();
-    document.addEventListener('visibilitychange', updateFrameSchedule);
-    return () => {
-      document.removeEventListener('visibilitychange', updateFrameSchedule);
-      window.clearInterval(timer);
-    };
-  }, [invalidate, reducedMotion]);
-
-  return null;
-}
-
-export const AppCanvas = () => {
+export const AppCanvas = memo(function AppCanvas({ covered }: { covered: boolean }) {
   const { weather: liveWeather, location } = useWeather();
   const [reducedMotion, setReducedMotion] = useState<boolean | null>(null);
 
@@ -88,9 +45,6 @@ export const AppCanvas = () => {
   const nextClockUpdate = useRef(0);
   const lastReading = useRef<StreetReading | null>(null);
   const observer = useRef<((reading: StreetReading) => void) | null>(null);
-  const cityTiltRef = useRef(0);
-  const [sunlight] = useState(createCitySunlight);
-  useEffect(() => () => sunlight.dispose(), [sunlight]);
 
   const displayStreet = useCallback((report: typeof observer.current) => {
     observer.current = report;
@@ -100,9 +54,11 @@ export const AppCanvas = () => {
     }
   }, []);
 
-  const weather = process.env.NODE_ENV === 'development' ? getDebugWeather(liveWeather, debug) : liveWeather;
+  const weather = useMemo(() => {
+    return process.env.NODE_ENV === 'development' ? getDebugWeather(liveWeather, debug) : liveWeather;
+  }, [liveWeather, debug]);
   const cloudProfile = process.env.NODE_ENV === 'development' ? debug.clouds : 'auto';
-  const visuals = getAtmosphere(weather, cloudProfile);
+  const visuals = useMemo(() => getAtmosphere(weather, cloudProfile), [weather, cloudProfile]);
 
   const coordinates = liveWeather ?? location;
   const liveTime = useTimeOfDay(
@@ -147,7 +103,6 @@ export const AppCanvas = () => {
   const surfaceSource = `${forecastSite}/${debug.weatherReset}`;
 
   const { period, timeVisuals } = sky;
-  const skyPixelBudget = getSkyPixelBudget(weather?.condition, visuals, sky.elevation);
   const fallbackTop = blendColor(timeVisuals.zenithColor, timeVisuals.cloudTint, visuals.skyMute);
   const fallbackHorizon = blendColor(timeVisuals.horizonColor, timeVisuals.cloudTint, visuals.skyMute);
   const motionPreferenceKnown = reducedMotion !== null;
@@ -156,8 +111,6 @@ export const AppCanvas = () => {
     backgroundColor: 'var(--desktop-sky-color)',
     backgroundImage: motionPreferenceKnown ? `linear-gradient(${fallbackTop}, ${fallbackHorizon})` : undefined,
   };
-  const isSnowing = visuals.precipitation === 'snow';
-  const lightningActive = !reducedMotion && weather?.condition === 'thunderstorm';
   const performanceInputs: WeatherPerformanceSceneInputs | null = profiler ? {
     weather,
     clouds: {
@@ -254,6 +207,11 @@ export const AppCanvas = () => {
     setDebug(changedTimeSelection ? { ...next, cycle: null } : next);
   }
 
+  const performanceProbe = profiler && performanceInputs && {
+    profiler,
+    sceneInputs: performanceInputs,
+    readSceneState: readPerformanceSceneState,
+  };
   const debugClockObserver = WeatherDebugPanel ? handleClock : undefined;
   const debugSnowObserver = WeatherDebugPanel ? setSnowPercent : undefined;
 
@@ -265,61 +223,20 @@ export const AppCanvas = () => {
         style={fallbackStyle}
       >
         {motionPreferenceKnown && (
-          <WeatherCanvas>
-            {profiler && performanceInputs && (
-              <WeatherPerformanceProbe
-                profiler={profiler}
-                skyPixelBudget={skyPixelBudget}
-                sceneInputs={performanceInputs}
-                readSceneState={readPerformanceSceneState}
-              />
-            )}
-            <SkyFrameBudget reducedMotion={reducedMotion} />
-            <SceneBackground timeVisuals={timeVisuals} visuals={visuals} />
-            <Sky
-              sunlight={sunlight}
-              skyPixelBudget={skyPixelBudget}
-              windSpeed={weather?.windSpeed}
-              windDirection={weather?.windDirection}
-              visuals={visuals}
-              sky={sky}
-              reducedMotion={reducedMotion}
-              cityTiltRef={cityTiltRef}
-            />
-            <Metropolis
-              sunlight={sunlight}
-              sky={sky}
-              visuals={visuals}
-              weather={weather}
-              reducedMotion={reducedMotion}
-              view={view}
-              cityTiltRef={cityTiltRef}
-              surfaceSource={surfaceSource}
-              snowOverride={debug.snowCover}
-              sunlightAt={sunlightAt}
-              onSeconds={debugClockObserver}
-              onSnowPercent={debugSnowObserver}
-            />
-            {isSnowing && (
-              <Snow
-                intensity={visuals.rainIntensity}
-                windSpeed={weather?.windSpeed}
-                windDirection={weather?.windDirection}
-                reducedMotion={reducedMotion}
-                zoom={view.zoom}
-              />
-            )}
-            {!isSnowing && (
-              <Rain
-                rate={visuals.rainRate}
-                windSpeed={weather?.windSpeed}
-                windDirection={weather?.windDirection}
-                reducedMotion={reducedMotion}
-                zoom={view.zoom}
-              />
-            )}
-            <Lightning active={lightningActive} />
-          </WeatherCanvas>
+          <WeatherCanvas
+            covered={covered}
+            reducedMotion={reducedMotion}
+            sky={sky}
+            visuals={visuals}
+            weather={weather}
+            view={view}
+            surfaceSource={surfaceSource}
+            snowOverride={debug.snowCover}
+            sunlightAt={sunlightAt}
+            onSeconds={debugClockObserver}
+            onSnowPercent={debugSnowObserver}
+            performanceProbe={performanceProbe}
+          />
         )}
       </div>
       {WeatherDebugPanel && profiler && (
@@ -339,4 +256,4 @@ export const AppCanvas = () => {
       )}
     </>
   );
-};
+});

@@ -1,4 +1,4 @@
-import { MathUtils } from 'three';
+import { lerp, smoothstep } from 'three/src/math/MathUtils.js';
 import type { WeatherCondition, WeatherData } from '@/entities/weather';
 import { DEFAULT_WEATHER_VISUALS, WEATHER_VISUALS } from './constants';
 import type { CloudProfile } from './types';
@@ -131,7 +131,7 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
   const rainRate = forecastHasRain
     ? precipitation ?? FALLBACK_RAIN_RATE[weather.condition] ?? 0
     : 0;
-  const downpour = MathUtils.smoothstep(rainRate, 2, 12);
+  const downpour = smoothstep(rainRate, 2, 12);
   const precipitationHaze = rainIntensity * 0.1 + downpour * 0.03;
 
   const isFog = weather?.condition === 'fog';
@@ -141,7 +141,7 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
   const lowCloudOpacity = thin ? 0.35 : 0.92;
   const fogTransmission = isFog ? 0.12 : 1;
   const cloudHorizonFade = weather?.condition === 'partly-cloudy'
-    ? 0.8 * (1 - MathUtils.smoothstep(lowCloudCover, 0.75, 0.98))
+    ? 0.8 * (1 - smoothstep(lowCloudCover, 0.75, 0.98))
     : 0;
 
   return {
@@ -156,8 +156,8 @@ export function getAtmosphere(weather: AtmosphericWeather | null, cloudOverride:
     ...CLOUD_SHAPES[cloudProfile],
     rainIntensity,
     rainRate,
-    fogNear: MathUtils.lerp(preset.fogNear, 3.8, downpour),
-    fogFar: MathUtils.lerp(preset.fogFar, 20, downpour),
+    fogNear: lerp(preset.fogNear, 3.8, downpour),
+    fogFar: lerp(preset.fogFar, 20, downpour),
     // Fog is scattering near the observer; it is independent of the cloud layer.
     skyMute: isFog ? 0.94 : Math.min(0.9, overcast * hazeFactor + precipitationHaze),
     celestialVisibility: isFog ? 0 : 1 - precipitationHaze,

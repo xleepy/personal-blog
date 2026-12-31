@@ -22,7 +22,7 @@ type HeaderProps = {
 type TaskbarPopup = "start" | "location";
 
 export default function Header({ tasks, onOpenPage }: HeaderProps) {
-  const { activeWindowId, activateWindow, minimizeWindow } = useDesktopWindows();
+  const { activeWindowId, activateWindow, updateWindow } = useDesktopWindows();
 
   const navigation = useRef<HTMLElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
@@ -70,7 +70,7 @@ export default function Header({ tasks, onOpenPage }: HeaderProps) {
     setPopup(null);
 
     if (activeWindowId === id) {
-      minimizeWindow(id);
+      updateWindow(id, { minimized: true });
       return;
     }
 
