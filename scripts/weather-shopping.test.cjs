@@ -131,6 +131,32 @@ test('a delayed delivery cannot keep a customer or the shopkeeper at the stall i
   assert.equal(frame.residents[9].activity.kind, 'home');
 });
 
+test('a guest backs away from the stall before walking forward to a friend', () => {
+  const demo = { ...day, localDay: Date.UTC(2026, 5, 20) / 86400000, delta: 1 / 60 };
+  let frame = createStreetSimulation(531021, demo);
+  let steppedBack = false;
+  for (let tick = 0; tick < 40 * 60; tick++) {
+    const previous = frame;
+    frame = advanceStreetSimulation(frame, demo);
+    const guest = frame.residents[11];
+    if (guest.activity.kind !== 'visit' || !hasShoppingBag(guest) || !guest.stride) {
+      continue;
+    }
+    const before = previous.walkingResidents.find(({ id }) => id === guest.id).pose;
+    const { pose } = frame.walkingResidents.find(({ id }) => id === guest.id);
+    const step = (pose.x - before.x) * Math.cos(pose.heading) - (pose.z - before.z) * Math.sin(pose.heading);
+    if (step < 0) {
+      assert.ok(pose.phase < before.phase, 'foot timing follows the backward step');
+      steppedBack = true;
+    }
+    if (guest.distance >= LOCAL_EXIT_CLEARANCE) {
+      assert.ok(steppedBack && step > 0 && pose.phase > before.phase);
+      return;
+    }
+  }
+  assert.fail('the guest did not leave the stall');
+});
+
 test('a guest taking fruit to a friend clears the counter before the next customer steps up', () => {
   const activity = { kind: 'visit', phase: 'approach', bringingFruit: true };
   const guest = { activity, distance: 0 };

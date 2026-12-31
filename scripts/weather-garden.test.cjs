@@ -1,12 +1,14 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Exercise the production street step and its garden models. */
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { Group, PerspectiveCamera } = require('three');
+const { Group, PerspectiveCamera, Vector3 } = require('three');
 const { loadCanvas } = require('./load-source.cjs');
 
 const { createStreetSimulation, advanceStreetSimulation } = loadCanvas('metropolis/streetSimulation');
 const { gardenSeats, lawnVisitors } = loadCanvas('metropolis/garden');
-const { GARDEN_BENCHES, gardenBenchDepth, PARK_WALKERS, parkPlaza, parkWalkerPose } = loadCanvas('metropolis/parkRoutes');
+const {
+  GARDEN_BENCHES, gardenBenchDepth, PARK_WALKERS, PARK_WALKWAY_Y, parkPlaza, parkWalkerPose,
+} = loadCanvas('metropolis/parkRoutes');
 const { drawGarden, GARDEN_PARTS, GARDEN_PEOPLE, gardenBehindCamera } = loadCanvas('metropolis/gardenModels');
 const { frameCity } = loadCanvas('metropolis/framing');
 const { WALKER_PARTS } = loadCanvas('metropolis/walkerModel');
@@ -139,6 +141,23 @@ test('a shower turns approaching visitors around and wet benches delay the next 
   }
 });
 
+test('the musician and child turn smoothly when a shower interrupts their arrival', () => {
+  for (const [seed, dryTicks, visitor] of [[4470, 232, 0], [4471, 132, 1]]) {
+    let frame = createStreetSimulation(seed, day);
+    let previous = [];
+    for (let tick = 0; tick < dryTicks + 90; tick++) {
+      const weather = tick < dryTicks ? day : rain;
+      frame = advanceStreetSimulation(frame, { ...weather, delta: 1 / 60 });
+      previous = checkWalks(frame.parkLife, previous);
+      if (tick === dryTicks) {
+        const { garden, time } = frame.parkLife;
+        assert.equal(garden.show.interruptedAt, time);
+        assert.ok(lawnVisitors(garden.show, time)[visitor].stride > 0);
+      }
+    }
+  }
+});
+
 test('a shower during a pass leaves time to catch the ball and take it back to the plaza', () => {
   let frame = createStreetSimulation(4471, day);
   let airborne = false;
@@ -178,23 +197,47 @@ test('a paused first frame respects the local clock, then redraws preserve the g
   assert.equal(paint(asleep.parkLife).length, 0);
 });
 
-test('the landscape view skips the near path but still draws the performer and both listeners', () => {
-  function behindCamera(width, height, zoom = 1, focus = 'park') {
-    const aspect = width / height;
-    const camera = new PerspectiveCamera(60, aspect, 0.1, 1000);
-    const street = new Group();
-    frameCity({ street, scenery: new Group(), vehicleBodies: new Group() }, {
-      aspect, projectionX: camera.projectionMatrix.elements[0], height, taskbarHeight: 44, zoom, focus,
-    });
-    return gardenBehindCamera(street.matrix);
+const taskbarHeight = 44;
+function gardenView(width, height, zoom = 1, focus = 'park') {
+  const aspect = width / height;
+  const camera = new PerspectiveCamera(60, aspect, 0.1, 1000);
+  const street = new Group();
+  const scenery = new Group();
+  frameCity({ street, scenery, vehicleBodies: new Group() }, {
+    aspect, projectionX: camera.projectionMatrix.elements[0], height, taskbarHeight, zoom, focus,
+  });
+  return { camera, street, scenery, hidden: gardenBehindCamera(street.matrix) };
+}
+
+test('garden close-ups stay above the path and frame the seated visitors at every zoom step', () => {
+  const visit = { start: 0, end: 30 };
+  const { reader, white, black } = gardenSeats({ reading: visit, chess: visit }, 15);
+  const subjects = { reading: [reader], chess: [white, black] };
+  for (const [width, height] of [[1920, 1080], [2560, 1080], [1440, 900], [844, 390], [390, 844]]) {
+    for (const [focus, visitors] of Object.entries(subjects)) {
+      for (let zoom = 1.25; zoom <= 6; zoom += 0.25) {
+        const { camera, street, scenery, hidden } = gardenView(width, height, zoom, focus);
+        const view = `${focus} at ${width}×${height}, zoom ${zoom}`;
+        const eye = scenery.worldToLocal(camera.position.clone());
+        assert.ok(eye.y > PARK_WALKWAY_Y, `${view} above the path`);
+        assert.equal(hidden, false, view);
+        for (const { x, z } of visitors) {
+          for (const y of [PARK_WALKWAY_Y, 0.6]) {
+            const point = street.localToWorld(new Vector3(x, y, z)).project(camera);
+            assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1, view);
+            assert.ok((1 - point.y) * height / 2 < height - taskbarHeight, `${view} above the taskbar`);
+          }
+        }
+      }
+    }
   }
-  const wide = behindCamera(1440, 900);
-  const portrait = behindCamera(390, 844);
+});
+
+test('the landscape view skips the near path but still draws the performer and both listeners', () => {
+  const wide = gardenView(1440, 900).hidden;
+  const portrait = gardenView(390, 844).hidden;
   assert.equal(wide, true);
   assert.equal(portrait, false);
-  for (const focus of ['reading', 'chess']) {
-    assert.equal(behindCamera(1440, 900, 2.5, focus), false);
-  }
   let frame = createStreetSimulation(4470, day);
   for (let tick = 0; tick < 20; tick++) {
     frame = advanceStreetSimulation(frame, { ...day, speed: 8 });

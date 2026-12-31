@@ -42,17 +42,19 @@ Open **Общение жителей** in the development panel. **Запуст�
 
 Choose an encounter type in the one-time pause selector to zoom in automatically when it happens. The panel shows the six most recent encounters, each resident’s activity, personality and contacts. Labels are optional. Residents can greet each other while walking, stop to chat away from crossings, talk while waiting for the bus and share a bench. A greeting can continue as a conversation at a table. New acquaintances become friends after three conversations. Each city restart clears these memories and any plans to meet.
 
-In the example, look for a group of three at the bus stop in the first second and residents 4 and 6 at the café around 20 seconds. They arrange a walk, head home briefly and meet again in the park. Friends can also leave a bench together or agree to meet after passing on the path. Rain frees their seats. If the benches dry before the plan expires, they can try again once.
+In the example, look for a group of three at the bus stop in the first second and residents 4 and 6 at the café around 20 seconds. They arrange a walk, head home briefly and meet again in the park. Friends can also leave a bench together or agree to meet after passing on the path. If rain interrupts the trip to a shared bench, friends release their seats and head home. They can try again once if both get home and the benches dry before the plan expires.
 
 Try these scenes at the example's fixed date, weather and time. Enter a different city number and press **Начать заново** to keep those settings. Each **+5 с** step advances the city while paused.
 
 | City | Elapsed time | What to look for |
 |---|---|---|
-| 4470 | 20 s | At 2.5× zoom or higher, switch **Фокус** between **Чтение**, **Шахматы** and **Музыка и мяч** to see a reader, a chess game and a guitarist with two listeners. |
+| 4470 | 20 s | Switch **Фокус** between **Чтение** and **Шахматы** at any zoom above 1×. Try **Музыка и мяч** at 2.5× for the guitarist and two listeners. |
 | 4471 | 15 s | Two children play catch on the lawn while an adult watches. |
 | 531021 | 50 s | Resident 12 brings fruit to resident 4. Press **Рассмотреть** during the greeting, then step forward to see them go inside. |
 
-The resident panel tracks hunger, fatigue, need for company and discomfort. Residents remember where they last ate or bought fruit. They can rest longer at home, meet a friend or visit a familiar place when their schedule allows. The last tray triggers a delivery request. Patient customers can wait for an approaching van, and others can try the café. These choices and memories reset with the city.
+The resident panel tracks hunger, fatigue, need for company and discomfort. Residents remember where they last ate or bought fruit, including lunch breaks during a shift. A resident who brings fruit home at bedtime can eat it after waking up. At the bus stop, the roof offers shelter and sitting on the bench helps residents rest.
+
+A visitor waits at the door if either friend has just finished another conversation. The walk counts toward the eight-second pause. The last tray at the stall triggers a delivery request. Patient customers can wait for an approaching van, and others can try the café. These choices and memories reset with the city.
 
 Work and school follow the local calendar. Open a weekday at noon to see colleagues take a coffee break. The fruit stall opens at 08:00, accepts shoppers from 09:00 and closes after serving its last queue at 18:00. Delivery vans restock it through the receiving hatch.
 

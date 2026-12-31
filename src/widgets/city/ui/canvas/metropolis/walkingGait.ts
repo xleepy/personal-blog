@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import type { Position } from './actorPainter';
+import type { Actor, Position } from './actorPainter';
 
 const CYCLE_DISTANCE = 0.60;
 // A shorter stride needs a proportionally faster cycle to keep paws planted.
@@ -7,6 +7,13 @@ export const DOG_STRIDE_SCALE = 0.5;
 
 export function walkingPhase(distance: number) {
   return distance * 2 * Math.PI / CYCLE_DISTANCE;
+}
+
+// Backing into a chair or away from the stall reverses the gait while route distance still increases.
+export function signedStepDistance(before: Actor, after: Actor) {
+  const stepX = after.x - before.x;
+  const stepZ = after.z - before.z;
+  return stepX * Math.cos(after.heading) - stepZ * Math.sin(after.heading);
 }
 
 export function walkingFoot(phase: number, side: -1 | 1) {

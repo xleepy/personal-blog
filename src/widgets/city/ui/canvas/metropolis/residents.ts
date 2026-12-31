@@ -23,7 +23,7 @@ import {
   type LocalPlace,
 } from './residentRoutes';
 import { advanceWalkSegment, redSecondsLeft, streetDepth, walkerPose } from './street';
-import { walkingPhase } from './walkingGait';
+import { signedStepDistance, walkingPhase } from './walkingGait';
 import type { SidewalkWalker } from './sidewalkActivity';
 import { BOARD_SECONDS, EXIT_SECONDS, alightingPose, boardingPose, type BusVisit } from './transit';
 import { busWeight, queueOrder, secondsToStop, serveStop, tiredOfWaiting } from './busStop';
@@ -46,6 +46,7 @@ type Activity =
   | { kind: 'out' | 'back' }
   | ({ kind: 'local'; restUntil: number | null; shoppingBag?: boolean } & LocalVisit)
   | { kind: 'park'; seat: number; restUntil: number | null; alongside?: number }
+  | { kind: 'parkReturn'; route: number; turnAt: number }
   | { kind: 'stop'; joinedAt: number | null; hurrying?: boolean }
   | { kind: 'leaving'; place: number }
   | { kind: 'returning' }
@@ -190,6 +191,10 @@ export function residentPose(person: Resident) {
       const pose = PARK_ROUTES[activity.seat].pose(distance, activity.alongside);
       return { ...step, ...pose, stride: stride * (1 - pose.sit), umbrella: 1 - pose.sit };
     }
+    case 'parkReturn': {
+      const pose = PARK_ROUTES[activity.route].pose(activity.turnAt - distance);
+      return { ...step, ...pose, heading: pose.heading + Math.PI };
+    }
     case 'shelter':
       return shelterPose(activity, distance, phase, stride);
     case 'commute':
@@ -311,7 +316,7 @@ function chooseDestination(person: Resident, people: readonly Resident[], condit
   }
   const planned = outingFor(person.id, conditions.social);
   if (planned && !planned.returning) {
-    if (person.activity.kind === 'park') {
+    if (person.activity.kind === 'park' || !canRestOutside(conditions)) {
       return start(person, { kind: 'back' });
     }
     return start({ ...person, purpose: 'walk' }, { kind: 'park', seat: planned.seat, restUntil: null });
@@ -464,6 +469,11 @@ function visitPark(
   const goodWeatherForRest = canRestOutside(conditions);
   const restInProgress = activity.restUntil !== null && time < activity.restUntil;
   const outing = outingFor(person.id, conditions.social);
+  // Retrace the same lane when a shower interrupts a shared walk. A dry spell
+  // on the way home must not revive the abandoned seat reservation.
+  if (outing && !outing.returning && conditions.benchesWet && person.distance < path.approach) {
+    return start(person, { kind: 'parkReturn', route: activity.seat, turnAt: person.distance });
+  }
   const resting = outing ? activity.restUntil !== null && !outing.returning : restInProgress;
   if (resting && goodWeatherForRest) {
     return person;
@@ -528,12 +538,7 @@ function visitLocalPlace(
   const finished = leg.distance >= length;
   const distance = finished ? limit : from + leg.distance;
 
-  // By the chair the visitor turns and steps back, so drive the feet along the body's facing axis.
-  const before = path.pose(person.distance);
-  const after = path.pose(distance);
-  const stepX = after.x - before.x;
-  const stepZ = after.z - before.z;
-  const stepDistance = stepX * Math.cos(after.heading) - stepZ * Math.sin(after.heading);
+  const stepDistance = signedStepDistance(path.pose(person.distance), path.pose(distance));
   const next = moveAlongRoute(person, distance, leg.speed / pace, stepDistance);
 
   if (!finished) {
@@ -543,12 +548,12 @@ function visitLocalPlace(
     return next;
   }
   if (!approaching) {
-    if (person.purpose === 'work' && person.lastWorkDay !== undefined) {
-      return atWork(next, person.lastWorkDay);
-    }
     const successful = activity.place === 'cafe' || activity.shoppingBag;
-    const usualStop = successful ? activity.place : person.usualStop;
-    return homeStay({ ...next, usualStop }, conditions);
+    const returning = successful ? { ...next, usualStop: activity.place } : next;
+    if (person.purpose === 'work' && person.lastWorkDay !== undefined) {
+      return atWork(returning, person.lastWorkDay);
+    }
+    return homeStay(returning, conditions);
   }
 
   const minimumStay = activity.place === 'cafe' ? 9 : 4;
@@ -654,7 +659,8 @@ function planDeparture(
     // Preserve a planned rest across midnight. Stagger overdue departures even
     // in the fastest preview, where an entire day lasts just 24 city seconds.
     const readyAt = time + 1 + preference(seed, id, trip, 'departure') * 5;
-    return start(person, { kind: 'home', since: activity.since, until: Math.max(activity.until, readyAt) });
+    const { since, until, hasFruit } = activity;
+    return start(person, { kind: 'home', since, until: Math.max(until, readyAt), hasFruit });
   }
   const meeting = meetingAtHome(id, people, conditions);
   const dueAtMarket = routine.marketSeller && isMarketShift(localHour);
@@ -774,6 +780,11 @@ function advancePerson(person: Resident, people: Resident[], conditions: Conditi
       return visitLocalPlace(person, activity, people, conditions);
     case 'park':
       return visitPark(person, activity, people, conditions);
+    case 'parkReturn': {
+      const limit = approachFork(activity.turnAt, people);
+      const next = walk(person, limit, walkingPace(person, conditions), delta);
+      return next.distance >= activity.turnAt ? start(next, { kind: 'back' }) : next;
+    }
     case 'commute': {
       const next = walk(person, WALK_TO_WORK, walkingPace(person, conditions), delta);
       return next.distance >= WALK_TO_WORK ? arriveAway(next, conditions) : next;

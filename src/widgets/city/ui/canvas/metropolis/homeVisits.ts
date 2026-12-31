@@ -4,12 +4,12 @@ import { preference } from './choices';
 import type { SocialLife } from './interactions';
 import { hasShoppingBag } from './market';
 import { hasParkPlans } from './parkOutings';
-import { pairId, relationship } from './relationships';
+import { pairId, relationship, waitingToTalk } from './relationships';
 import { frontagePath, LOCAL_ROUTES, roundedPavementRoute } from './residentRoutes';
 import type { Resident } from './residents';
 import { freeForVisit } from './routines';
 import { advanceWalkSegment, SIDEWALK_Y } from './street';
-import { walkingPhase } from './walkingGait';
+import { signedStepDistance, walkingPhase } from './walkingGait';
 
 type Visit = { kind: 'visit'; hostId: number; bringingFruit: boolean };
 export type VisitActivity = Visit & (
@@ -168,7 +168,10 @@ export function advanceVisit(
   const path = visitRoute(person.id, visit);
   const limit = phase === 'approach' && available ? path.length - DOORSTEP : path.length;
   const walk = advanceWalkSegment({ distance: person.distance, length: limit, pace, delta });
-  const step = walk.distance - person.distance;
+  let step = walk.distance - person.distance;
+  if (phase === 'approach' && visit.bringingFruit) {
+    step = signedStepDistance(path.pose(person.distance), path.pose(walk.distance));
+  }
   const moved = { ...person, distance: walk.distance, phase: person.phase + walkingPhase(step), stride: walk.speed / pace };
   if (phase === 'welcome' && available && host.activity.kind === 'home') {
     people[index] = { ...host, activity: { ...host.activity, welcoming: false } };
@@ -184,6 +187,11 @@ export function advanceVisit(
     return leaveHost(moved, hostId);
   }
   if (phase === 'approach') {
+    // Let the walk count towards the pause. Start the full welcome and hand
+    // over the fruit only once both neighbours can talk.
+    if (conditions.social && waitingToTalk(conditions.social.availableAt, person.id, hostId, time)) {
+      return moved;
+    }
     const hasFruit = host.activity.hasFruit || visit.bringingFruit;
     people[index] = { ...host, activity: { ...host.activity, welcoming: true, hasFruit } };
     return { ...moved, stride: 0, activity: { ...visit, phase: 'welcome', until: time + 3 } };

@@ -1,9 +1,13 @@
 import { APARTMENTS_PER_HOME, RESIDENT_COUNT } from './buildings';
 import { preference } from './choices';
-import type { Interaction } from './interactions';
+import type { Interaction, SocialLife } from './interactions';
 
 export function pairId(a: number, b: number) {
   return Math.min(a, b) * RESIDENT_COUNT + Math.max(a, b);
+}
+
+export function waitingToTalk(availableAt: SocialLife['availableAt'], a: number, b: number, time: number) {
+  return availableAt[a] > time || availableAt[b] > time;
 }
 
 export type PairMemory = Readonly<Record<number, {

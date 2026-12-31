@@ -7,7 +7,7 @@ import { partnerOf, type SocialLife } from './interactions';
 import { parkPathDepth, parkPlaza, parkWalkerPose, PARK_WALKWAY_Y } from './parkRoutes';
 import type { ParkVisitor } from './parkVisitors';
 import { PARK_ROUTES } from './residentRoutes';
-import type { Resident } from './residents';
+import { residentPose, type Resident } from './residents';
 import { WALK_RAMP, walkSegment } from './street';
 import { walkingPhase } from './walkingGait';
 import { SNOWMAN } from './winterPark';
@@ -238,10 +238,13 @@ function leaveTracks(previous: ParkLife, conditions: ParkConditions, people: Par
   for (const { pose, kind } of visitors) {
     recordFootprint(kind, pose);
   }
-  for (const { id, activity, phase, stride, distance } of residents) {
-    if (activity.kind === 'park' && stride > 0) {
-      const pose = PARK_ROUTES[activity.seat].pose(distance, activity.alongside);
-      recordFootprint(String(id), { ...pose, phase, stride });
+  for (const person of residents) {
+    const { kind } = person.activity;
+    if ((kind === 'park' || kind === 'parkReturn') && person.stride > 0) {
+      const pose = residentPose(person);
+      if (pose) {
+        recordFootprint(String(person.id), pose);
+      }
     }
   }
   return tracks.length > MAX_TRACKS ? tracks.slice(-MAX_TRACKS) : tracks;

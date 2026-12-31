@@ -3,7 +3,9 @@ import { preference } from './choices';
 import { timeToWalkTogether } from './companions';
 import { advanceOutings, afterConversation, hasParkPlans, outingFor, type OutingConditions, type ParkPlans } from './parkOutings';
 import type { WalkingResident } from './pedestrianSpacing';
-import { canResumeGreeting, metRecently, pairId, relationship, rememberEncounter, type PairMemory } from './relationships';
+import {
+  canResumeGreeting, metRecently, pairId, relationship, rememberEncounter, waitingToTalk, type PairMemory,
+} from './relationships';
 import { PARK_ROUTES } from './residentRoutes';
 import { localResidentRoute } from './localVisits';
 import { homeRoutes, type Resident } from './residents';
@@ -142,7 +144,7 @@ function propose(a: Candidate, b: Candidate, context: Context, history: History)
     }
   }
   const continuing = canResumeGreeting(lastMeeting, place, time);
-  const coolingDown = availableAt[first] > time || availableAt[second] > time;
+  const coolingDown = waitingToTalk(availableAt, first, second, time);
   const justMet = metRecently(lastMeeting, time);
   if (!planned && !continuing && (coolingDown || justMet)) {
     return;

@@ -5,7 +5,7 @@ const { loadCanvas } = require('./load-source.cjs');
 const { SOCIAL_DEMO_SEED } = loadCanvas('debug');
 const { createStreetSimulation, advanceStreetSimulation } = loadCanvas('metropolis/streetSimulation');
 const { PARK_ROUTES, STOP_ROUTE } = loadCanvas('metropolis/residentRoutes');
-const { homeRoutes } = loadCanvas('metropolis/residents');
+const { homeRoutes, reservedParkSeat, residentPose } = loadCanvas('metropolis/residents');
 const { pairId, rememberEncounter } = loadCanvas('metropolis/relationships');
 const { hasParkPlans, reservedForOuting } = loadCanvas('metropolis/parkOutings');
 const day = {
@@ -116,6 +116,40 @@ test('a shower frees both seats, friends wait indoors and reserve a dry bench on
   assert.ok(!hasParkPlans(second, work.social));
   const expired = until(wet, (frame) => !hasParkPlans(first, frame.social), 85, rain);
   assert.equal(expired.social.postponedOutings.length, 0);
+});
+
+test('a shower on the way to a shared bench frees the seat and sends both friends home before a retry', () => {
+  let frame = createStreetSimulation(SOCIAL_DEMO_SEED, day);
+  for (let i = 0; i < 500; i++) {
+    frame = advanceStreetSimulation(frame, day);
+  }
+  const [outing] = frame.social.outings;
+  assert.equal(outing.bench, 2);
+  assert.equal(reservedParkSeat(frame.residents[5]), 5);
+  const home = new Set();
+  for (let i = 0; i < 550; i++) {
+    const before = residentPose(frame.residents[5]);
+    frame = advanceStreetSimulation(frame, i < 50 ? rain : day);
+    const after = residentPose(frame.residents[5]);
+    if (before && after) {
+      assert.ok(Math.hypot(after.x - before.x, after.z - before.z) < 0.13, 'turn around without jumping lanes');
+    }
+    const retry = frame.social.outings.find((plan) => plan.first === outing.first && plan.second === outing.second);
+    if (retry) {
+      assert.ok(retry.resumed);
+      assert.deepEqual(home, new Set([3, 5]));
+      assert.ok(frame.trafficSeconds >= frame.benchesDryAt);
+      return;
+    }
+    for (const id of [3, 5]) {
+      const person = frame.residents[id];
+      assert.equal(reservedParkSeat(person), undefined, 'neither friend keeps a seat on the way home');
+      if (person.activity.kind === 'home') {
+        home.add(id);
+      }
+    }
+  }
+  assert.fail('the friends missed their retry after a five-second shower');
 });
 
 test('rain during a crossing sends a friend home only once they reach the far pavement', () => {

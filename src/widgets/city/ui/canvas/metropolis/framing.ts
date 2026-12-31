@@ -72,16 +72,19 @@ function positionCity(district: Group, view: CityFraming) {
   // Move towards the selected spot in camera space. Pivot around it as the
   // view tilts down so nearby trees don't hide the people at street level.
   const target = view.target ?? targets[focus];
-  const zoomBlend = MathUtils.smoothstep(zoom, 1, 2.5);
-  district.translateX(target.x * scale);
-  district.translateY(target.y * scale);
-  district.translateZ(target.z * scale);
-
   const position = district.position;
-  // On wide screens the garden path starts behind the overview camera.
-  if (!view.target && (focus === 'reading' || focus === 'chess')) {
-    position.z = MathUtils.lerp(position.z, -12 * scale, zoomBlend);
+  // The garden can be behind the overview camera. Frame it from the first
+  // zoom step so interpolating toward the bench never takes us underground.
+  const gardenFocus = !view.target && (focus === 'reading' || focus === 'chess');
+  const zoomBlend = gardenFocus ? 1 : MathUtils.smoothstep(zoom, 1, 2.5);
+  if (gardenFocus) {
+    position.z = -12 * scale;
+  } else {
+    district.translateX(target.x * scale);
+    district.translateY(target.y * scale);
+    district.translateZ(target.z * scale);
   }
+
   const panelOffset = 0.14 * landscapeFactor * position.z / projectionX;
   position.x = MathUtils.lerp(position.x, panelOffset, zoomBlend);
   position.y = MathUtils.lerp(position.y, 0, zoomBlend);

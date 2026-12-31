@@ -48,9 +48,9 @@ function seatRoute(bench: number, side: Direction) {
   const front = { x, z: z + 0.34, height: PARK_WALKWAY_Y };
   const walk = roundedPavementRoute([...path, { ...front, x: aisle }, front]);
   const duration = walk.length / PACE + WALK_RAMP;
-  const seated = -Math.PI / 2;
-  const facing = bench === READER ? seated + 0.18 : seated - side * 0.42;
-  return { walk, z, duration, facing };
+  const turnAngle = shortestTurn(walk.pose(walk.length).heading, -Math.PI / 2);
+  const seatedTurn = bench === READER ? 0.18 : -side * 0.42;
+  return { walk, z, duration, turnAngle, seatedTurn };
 }
 
 const readingSeat = seatRoute(READER, -1);
@@ -85,10 +85,11 @@ function progressAt(visit: Visit, time: number) {
   return { edge, outbound: MathUtils.smoothstep(turn, 0, 1), speed: Math.abs(1 - 2 * turn) };
 }
 
-function facingAt(heading: number, target: number, turn: number, outbound: number) {
-  const approach = heading + shortestTurn(heading, target) * turn;
-  const returning = heading + Math.PI + shortestTurn(heading + Math.PI, target) * turn;
-  return approach + shortestTurn(approach, returning) * outbound;
+function facingAt(heading: number, turnAngle: number, turn: number, outbound: number) {
+  // A half-turn has two equally short directions. Keep the one that passes
+  // through the destination heading, even when rain reverses a partial turn.
+  const reverse = turnAngle < 0 ? -Math.PI : Math.PI;
+  return heading + MathUtils.lerp(reverse * outbound, turnAngle, turn);
 }
 
 // All times in a visit refer to the activity itself. The approach starts before
@@ -105,7 +106,7 @@ function atSeat(route: ReturnType<typeof seatRoute>, visit: Visit, time: number,
   const pose = route.walk.pose(moving.distance);
   const turn = MathUtils.smoothstep(progress, -0.5, 0.32);
   const step = MathUtils.smoothstep(progress, 0.32, SEATING_SECONDS);
-  const heading = facingAt(pose.heading, -Math.PI / 2, turn, outbound) + (route.facing + Math.PI / 2) * step;
+  const heading = facingAt(pose.heading, route.turnAngle, turn, outbound) + route.seatedTurn * step;
   const sit = MathUtils.smoothstep(step, 0.32, 1);
   const direction = outbound > 0.5 ? -1 : 1;
   return {
@@ -158,7 +159,7 @@ function lawnVisitor(index: number, show: Show, time: number) {
     x: parkPlaza.x + dx * walk.distance / length,
     z: lawnZ + dz * walk.distance / length,
     height: MathUtils.lerp(PARK_WALKWAY_Y, 0.018, MathUtils.smoothstep(walk.distance, 0.15, 0.65)),
-    heading: facingAt(along, facing, turn, progress.outbound),
+    heading: facingAt(along, shortestTurn(along, facing), turn, progress.outbound),
     phase: walkingPhase(progress.outbound > 0.5 ? -walk.distance : walk.distance),
     stride: progress.speed * walk.speed / PACE,
     settled: MathUtils.smoothstep(edge, 0, SETTLE_SECONDS),

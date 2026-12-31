@@ -66,6 +66,33 @@ test('exposure and shelter change comfort on city seconds, including fast playba
   assert.equal(person.needs.discomfort, 0);
 });
 
+test('a passenger is exposed walking to and from the bus shelter and rests on its bench', () => {
+  const rain = {
+    ...day, localDay: day.localDay - 1, weekend: false, localHour: 8.5, solarHour: 8.5,
+    grip: 0.78, parkActivity: 0.52, raining: true, seekShelter: true,
+  };
+  const approach = advance(createStreetSimulation(0, rain), 100, rain);
+  const walker = approach.residents[5];
+  assert.equal(walker.activity.kind, 'shelter');
+  assert.equal(residentPose(walker).umbrella, 1);
+  const outside = advance(approach, 10, rain);
+  assert.ok(outside.residents[5].needs.discomfort > walker.needs.discomfort);
+
+  const bench = advance(outside, 30, rain);
+  const seated = bench.residents[5];
+  assert.equal(residentPose(seated).sit, 1);
+  const resting = advance(bench, 10, rain);
+  assert.ok(resting.residents[5].needs.discomfort < seated.needs.discomfort);
+  assert.ok(resting.residents[5].needs.fatigue < seated.needs.fatigue);
+
+  const departure = advance(resting, 240, rain);
+  const leaving = advance(departure, 10, rain).residents[5];
+  assert.equal(leaving.activity.kind, 'shelter');
+  assert.ok(leaving.activity.leaving);
+  assert.equal(residentPose(leaving).umbrella, 1);
+  assert.ok(leaving.needs.discomfort > departure.residents[5].needs.discomfort);
+});
+
 test('a lonely friend visits from home and the shared entrance stays busy throughout the welcome', () => {
   const frame = atHome(4470, 0, 8);
   frame.residents[0].needs.company = 1;
@@ -128,6 +155,13 @@ test('a jump to bedtime frees the host immediately and the buyer keeps the undel
   const home = advance(returning, 190, night);
   assert.ok(home.residents[11].activity.hasFruit);
   assert.equal(home.residents[3].activity.hasFruit, shopping.residents[3].activity.hasFruit);
+  assert.ok(home.residents[11].activity.asleep);
+  const sleeping = advance(home, 20, night);
+  assert.equal(sleeping.residents[11].needs.hunger, home.residents[11].needs.hunger);
+  const awake = advance(sleeping, 10).residents[11];
+  assert.ok(!awake.activity.asleep);
+  assert.ok(awake.activity.hasFruit);
+  assert.ok(awake.needs.hunger < sleeping.residents[11].needs.hunger);
 });
 
 test('only one friend can arrange a welcome at a shared entrance at a time', () => {

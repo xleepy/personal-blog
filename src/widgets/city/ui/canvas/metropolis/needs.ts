@@ -2,6 +2,7 @@ import { MathUtils } from 'three';
 import { preference } from './choices';
 import { partnerOf, type SocialLife } from './interactions';
 import type { Resident } from './residents';
+import { shelterStatus } from './shelter';
 
 // Each value measures an unmet need. Update once per whole city second, even
 // when playback groups many ticks into one rendered frame.
@@ -34,14 +35,15 @@ export function advanceNeeds(person: Resident, conditions: Conditions): Needs {
   const visiting = activity.kind === 'visit' && activity.phase === 'inside';
   const hosting = home && activity.receiving;
   const cafe = activity.kind === 'local' && activity.place === 'cafe' && activity.restUntil !== null;
-  const seated = activity.kind === 'park' && activity.restUntil !== null;
-  const sheltered = home || visiting || cafe || activity.kind === 'shelter' || activity.kind === 'away';
+  const shelter = shelterStatus(person);
+  const seated = shelter?.seated || (activity.kind === 'park' && activity.restUntil !== null);
+  const sheltered = home || visiting || cafe || shelter?.underRoof || activity.kind === 'away';
   const exposed = !sheltered && (conditions.hot || conditions.seekShelter || conditions.parkActivity < 0.6);
   const socializing = visiting || hosting || conditions.social?.active.some((event) =>
     event.kind !== 'wave' && partnerOf(event, person.id) !== undefined,
   );
   const sharingMeal = visiting && activity.bringingFruit;
-  const eating = cafe || sharingMeal || (home && activity.hasFruit);
+  const eating = cafe || sharingMeal || (home && !sleeping && activity.hasFruit);
   const resting = home || visiting || cafe || seated;
   const tiredness = person.stride > 0 ? 0.006 : 0.002;
   const hunger = sleeping ? 0 : 0.004;
