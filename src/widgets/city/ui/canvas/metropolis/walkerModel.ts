@@ -44,6 +44,7 @@ type Pose = WalkerAction & {
   umbrella?: { paint: AddPart; opening: number };
   carrying?: boolean;
   walkingDog?: boolean;
+  hands?: { left?: Position; right?: Position };
 };
 
 // Upper bound for torso, head and winter layers, bag, two articulated
@@ -181,7 +182,7 @@ function drawShoe(part: AddPart, [x, y, z]: Position, pitch: number) {
 }
 
 export function drawWalker(part: AddPart, {
-  phase, stride, index, outfit, umbrella, sit = 0, gesture, carrying, running, walkingDog,
+  phase, stride, index, outfit, umbrella, sit = 0, gesture, carrying, running, walkingDog, hands,
   browsing = 0, bend = browsing * 0.35, stretch = 0, shoppingBag, sip, wind = 0, windAlong = wind, waiting = 0,
 }: Pose) {
   const look = LOOKS[index % LOOKS.length];
@@ -219,7 +220,7 @@ export function drawWalker(part: AddPart, {
     shoulder, nod: gesture?.nod ?? watch, hood: outfit === 'raincoat' && !umbrella,
     winter, clothing, accent: wardrobe.accent,
   });
-  if (!running && !carrying && !shoppingBag) {
+  if (!running && !carrying && !shoppingBag && !hands) {
     drawBag(torso, look.bag, shoulder, sit, swing);
   }
 
@@ -251,7 +252,9 @@ export function drawWalker(part: AddPart, {
     const canopy = side === 1 ? umbrella : undefined;
     let grip: Position | undefined;
     let reach = canopy?.opening;
-    if (side === -1 && sip !== undefined) {
+    if (hands) {
+      grip = side === -1 ? hands.left : hands.right;
+    } else if (side === -1 && sip !== undefined) {
       grip = [0.123 - 0.048 * sip, shoulder - 0.058 + 0.074 * sip, -across + 0.055 * sip];
     } else if (side === -1 && shoppingBag) {
       grip = [0.037 - swing * 0.035, shoulder - 0.147, -across - 0.028];

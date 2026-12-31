@@ -71,6 +71,7 @@ test('a weekday starts mid-shift, colleagues meet for coffee then return to work
         coffee.add(id);
       }
       if (coffee.has(id) && activity.kind === 'away') {
+        assert.equal(frame.residents[id].usualStop, 'cafe');
         back.add(id);
       }
     }

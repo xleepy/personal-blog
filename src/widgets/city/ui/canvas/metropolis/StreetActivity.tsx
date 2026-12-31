@@ -8,6 +8,7 @@ import { shadowCasterLayers } from '../citySunlight';
 import { projectWind } from '../precipitationFrame';
 import { createContactShadowGeometry, sideStreetIncline, vehicleShadow, walkerShadow } from './contactShadows';
 import { DOG_PARTS } from './dogModel';
+import { gardenBehindCamera } from './gardenModels';
 import { residentAction, umbrellaOpening, type VisibleResident } from './residentMotion';
 import { createPartPainter, type Actor } from './actorPainter';
 import { feedingGesture } from './parkLife';
@@ -139,6 +140,7 @@ export function StreetActivity(props: StreetProps) {
     headlamps: number;
     outfit: Outfit;
     reducedMotion: boolean;
+    hideGardenPath: boolean;
   } | null>(null);
 
   useEffect(() => () => {
@@ -158,6 +160,7 @@ export function StreetActivity(props: StreetProps) {
     const mesh = actors.current;
     const vehicleBodies = vehicleBodiesRef.current;
     const shadowMesh = shadows.current;
+    const hideGardenPath = mesh?.parent ? gardenBehindCamera(mesh.parent.matrix) : false;
     const width = state?.size.width;
     const height = state?.size.height;
     const paused = isStreetPaused(props);
@@ -165,7 +168,8 @@ export function StreetActivity(props: StreetProps) {
     // A committed prop change (including a manual step) gets a fresh draw.
     const previous = pausedFrame.current;
     const sameViewport = previous?.width === width && previous?.height === height;
-    const samePausedFrame = paused && previous?.props === props && sameViewport;
+    const samePausedFrame = paused && previous?.props === props && sameViewport
+      && painted.current?.hideGardenPath === hideGardenPath;
     if (!mesh || !vehicleBodies || !shadowMesh || samePausedFrame) {
       return;
     }
@@ -224,6 +228,7 @@ export function StreetActivity(props: StreetProps) {
     const yaw = wind ? state.camera.rotation.y : 0;
     const drift = projectWind(1, props.windDirection ?? 0, yaw, wind);
     const canReuseActorPaint = sameAnimationState
+      && last.hideGardenPath === hideGardenPath
       && last.wind === wind
       && last.windX === drift.x
       && last.windZ === drift.z
@@ -306,13 +311,15 @@ export function StreetActivity(props: StreetProps) {
       paintPedestrian({ x: pose.x, z, heading, height: boulevardWalkingHeight(pose.x) }, pose, index, canopy);
     }
 
-    for (const index of frame.parkWalkers) {
-      const pose = parkWalkerPose(PARK_WALKERS[index], frame.walkingSeconds);
-      paintPedestrian(
-        { x: pose.x, z: pose.z, heading: pose.heading, height: PARK_WALKWAY_Y },
-        pose,
-        WALKERS.length + index,
-      );
+    if (!hideGardenPath) {
+      for (const index of frame.parkWalkers) {
+        const pose = parkWalkerPose(PARK_WALKERS[index], frame.walkingSeconds);
+        paintPedestrian(
+          { x: pose.x, z: pose.z, heading: pose.heading, height: PARK_WALKWAY_Y },
+          pose,
+          WALKERS.length + index,
+        );
+      }
     }
 
     const sideStreetIndex = WALKERS.length + PARK_WALKERS.length;
@@ -327,7 +334,7 @@ export function StreetActivity(props: StreetProps) {
       paintPedestrian({ ...pose, heading: facing }, pose, lookIndex, pose.umbrella, movement, action);
     }
 
-    drawParkLife(frame.parkLife, frame.parkVisitors, paint);
+    drawParkLife(frame.parkLife, frame.parkVisitors, { ...paint, hideGardenPath });
 
     const { offset, paint: bulbPaint } = SIGNAL_BULB[frame.signal];
     for (const direction of [-1, 1]) {
@@ -363,6 +370,7 @@ export function StreetActivity(props: StreetProps) {
       headlamps,
       outfit,
       reducedMotion,
+      hideGardenPath,
     };
   }, { priority: CITY_FRAME_PRIORITY.streetActivity });
 
@@ -401,7 +409,7 @@ export function StreetActivity(props: StreetProps) {
       <instancedMesh
         ref={shadows}
         name="street-contact-shadows"
-        args={[shadowGeometry, undefined, CITY_VEHICLE_COUNT + MAX_PEDESTRIANS + PARK_BIRDS + 1]}
+        args={[shadowGeometry, undefined, CITY_VEHICLE_COUNT + MAX_PEDESTRIANS + PARK_BIRDS + 2]}
         count={0}
         frustumCulled={false}
       >

@@ -33,7 +33,15 @@ test('residents reach the stop on foot, cross safely and board in arrival order 
         const old = previous.residents[id];
         const current = frame.residents[id];
         if (old.activity.kind === 'home') {
-          assert.ok(['out', 'local', 'selling', 'marketQueue'].includes(current.activity.kind));
+          if (current.activity.kind === 'home') {
+            assert.ok(current.activity.welcoming);
+            assert.equal(frame.residents[current.activity.guestId].activity.phase, 'welcome');
+          } else if (current.activity.kind === 'visit') {
+            assert.equal(current.activity.phase, 'approach');
+            assert.equal(frame.residents[current.activity.hostId].activity.guestId, id);
+          } else {
+            assert.ok(['out', 'local', 'selling', 'marketQueue'].includes(current.activity.kind));
+          }
           origins.add(Math.round(pose.x / 2));
         }
         const startedStopApproach = current.activity.kind === 'stop' && old.activity.kind !== 'stop' && tick > 0;

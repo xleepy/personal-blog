@@ -1,6 +1,7 @@
 import { MathUtils, type Group, type Object3D } from 'three';
 import { NIGHT_PITCH } from '../celestial';
-import { PARK_BENCHES, PARK_WALKWAY_Y, benchDepth } from './parkRoutes';
+import { CHESS_BENCH, LAWN_STAGE } from './garden';
+import { GARDEN_BENCHES, PARK_BENCHES, PARK_WALKWAY_Y, benchDepth, gardenBenchDepth } from './parkRoutes';
 import { CAFE_TABLE, market } from './residentRoutes';
 import { CROSSING_X, streetDepth } from './street';
 import { BUS_STOP, QUEUE_CAPACITY, curbPose, queuePosition } from './transit';
@@ -12,11 +13,15 @@ const DOWNTOWN_WIDTH = 29;
 const frontBenchDepth = Math.max(...PARK_BENCHES.map(benchDepth));
 const queueCentre = (queuePosition(QUEUE_CAPACITY - 1) + BUS_STOP.x) / 2;
 const bench = PARK_BENCHES[1];
+const readingBench = GARDEN_BENCHES[0];
 const targets = {
   stop: { x: queueCentre, y: 0.32, z: curbPose(queueCentre).z },
   crossing: { x: CROSSING_X, y: 0.25, z: streetDepth(CROSSING_X) },
   park: { x: bench, y: 0.3, z: benchDepth(bench) },
   lawn: { ...SNOWMAN, y: 0.26 },
+  stage: { ...LAWN_STAGE, y: 0.3 },
+  reading: { x: readingBench, y: 0.3, z: gardenBenchDepth(readingBench) },
+  chess: { x: CHESS_BENCH, y: 0.3, z: gardenBenchDepth(CHESS_BENCH) },
   cafe: { ...CAFE_TABLE, y: 0.3 },
   market: { x: market.shopCenter, y: 0.32, z: market.front + 0.45 },
   homes: { x: CROSSING_X, y: 0.95, z: 1.7 },
@@ -67,12 +72,19 @@ function positionCity(district: Group, view: CityFraming) {
   // Move towards the selected spot in camera space. Pivot around it as the
   // view tilts down so nearby trees don't hide the people at street level.
   const target = view.target ?? targets[focus];
-  const zoomBlend = MathUtils.smoothstep(zoom, 1, 2.5);
-  district.translateX(target.x * scale);
-  district.translateY(target.y * scale);
-  district.translateZ(target.z * scale);
-
   const position = district.position;
+  // The garden can be behind the overview camera. Frame it from the first
+  // zoom step so interpolating toward the bench never takes us underground.
+  const gardenFocus = !view.target && (focus === 'reading' || focus === 'chess');
+  const zoomBlend = gardenFocus ? 1 : MathUtils.smoothstep(zoom, 1, 2.5);
+  if (gardenFocus) {
+    position.z = -12 * scale;
+  } else {
+    district.translateX(target.x * scale);
+    district.translateY(target.y * scale);
+    district.translateZ(target.z * scale);
+  }
+
   const panelOffset = 0.14 * landscapeFactor * position.z / projectionX;
   position.x = MathUtils.lerp(position.x, panelOffset, zoomBlend);
   position.y = MathUtils.lerp(position.y, 0, zoomBlend);

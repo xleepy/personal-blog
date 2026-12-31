@@ -23,6 +23,19 @@ const bend = new CubicBezierCurve(
 const bendLength = bend.getLength();
 const seatDistance = entry + bendLength;
 const entryClearance = 0.48;
+const coveredDistance = 0.29;
+
+function distanceFromBench({ leaving }: ShelterActivity, distance: number) {
+  return leaving ? distance : seatDistance - distance;
+}
+
+export function shelterStatus({ activity, distance }: Resident) {
+  if (activity.kind !== 'shelter') {
+    return;
+  }
+  const gap = distanceFromBench(activity, distance);
+  return { underRoof: gap <= coveredDistance, seated: gap === 0 };
+}
 
 export function stopDestination(people: readonly Resident[], { seekShelter, bus, time }: StopConditions) {
   const canWait = seekShelter && bus.visit.phase !== 'stopped' && secondsToStop(bus, time) > 18;
@@ -32,12 +45,13 @@ export function stopDestination(people: readonly Resident[], { seekShelter, bus,
   return { kind: 'stop', joinedAt: null } as const;
 }
 
-export function shelterPose({ leaving }: ShelterActivity, distance: number, phase: number, stride: number) {
+export function shelterPose(activity: ShelterActivity, distance: number, phase: number, stride: number) {
+  const { leaving } = activity;
   if (!leaving && distance < entry) {
     return { ...STOP_ROUTE.pose(distance), stride, phase, sit: 0, umbrella: 1 };
   }
 
-  const gap = leaving ? distance : seatDistance - distance;
+  const gap = distanceFromBench(activity, distance);
   const progress = 1 - gap / bendLength;
   const point = bend.getPointAt(progress);
   const tangent = bend.getTangentAt(progress);
@@ -51,7 +65,7 @@ export function shelterPose({ leaving }: ShelterActivity, distance: number, phas
     heading += shortestTurn(heading, junction.heading) * atEntry;
   }
   const sit = 1 - MathUtils.smoothstep(gap, 0, 0.22);
-  const umbrella = MathUtils.smoothstep(gap, 0.29, 0.72);
+  const umbrella = MathUtils.smoothstep(gap, coveredDistance, 0.72);
   return { x: point.x, z: point.y, height: SIDEWALK_Y, heading, stride: stride * (1 - sit), phase, sit, umbrella };
 }
 

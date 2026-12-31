@@ -25,12 +25,18 @@ type ServicePaint = {
   market?: MarketState;
 };
 
-function drawStall(part: AddPart, { opening, display }: MarketState) {
+function drawStall(part: AddPart, { opening, display, supply }: MarketState) {
   const { shopSpan: span } = marketSite;
   if (opening < 1) {
     const height = 0.43 * (1 - opening);
     part([0, 0.60 - height / 2, 0.065], [span * 0.89, height, 0.03], '#4c7771');
     part([0, 0.60 - height, 0.085], [span * 0.90, 0.025, 0.052], '#e6c894');
+    return;
+  }
+  if (supply === 0) {
+    // Hang a sold-out sign from the awning until the next delivery.
+    part([0, 0.48, 0.26], [0.55, 0.26, 0.032], '#bb4030');
+    part([0, 0.48, 0.28], [0.35, 0.056, 0.013], '#fff0d3');
     return;
   }
   for (let i = 0; i < display; i++) {

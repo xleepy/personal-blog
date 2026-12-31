@@ -35,6 +35,7 @@ test('the city demo replays meetings on manual steps and resumes at normal speed
     await step.click();
   }
   await expect(clock).toHaveText('Город 4470 · 20 с');
+  await expect(page.getByText(/Чтение в саду .*Партия в шахматы .*Уличный музыкант/)).toBeVisible();
   await expect(page.getByText('0.5 с · Разговор на остановке · №9, №8 и №10')).toBeVisible();
   await expect(page.getByText('9.5 с · Разговор на скамейке · №1 и №12')).toBeVisible();
   await expect(page.getByText('Разговор в кафе · №4 и №6 · друзья')).toBeVisible();
@@ -42,7 +43,7 @@ test('the city demo replays meetings on manual steps and resumes at normal speed
   const focus = page.getByRole('combobox', { name: 'Фокус' });
   await page.getByRole('button', { name: 'Рассмотреть', exact: true }).click();
   await expect(focus).toHaveValue('resident');
-  for (const label of ['Кафе', 'Лавка', 'Поляна']) {
+  for (const label of ['Кафе', 'Лавка', 'Поляна', 'Чтение', 'Шахматы', 'Музыка и мяч']) {
     await focus.selectOption({ label });
     await expect(clock).toHaveText('Город 4470 · 20 с');
   }
@@ -57,4 +58,23 @@ test('the city demo replays meetings on manual steps and resumes at normal speed
   await expect(clock).toHaveText(/^Город 4470 · [1-9]\d* с$/);
   const messages = await page.consoleMessages();
   expect(messages.map((message) => message.text())).not.toContainEqual(expect.stringContaining('THREE.Clock:'));
+});
+
+test('a visit can be inspected at the door and followed inside', async ({ page }) => {
+  await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+  await page.goto('/');
+  await page.getByText(/^Общение жителей · сейчас/).click();
+  await page.getByRole('button', { name: 'Запустить пример встреч' }).click();
+  await page.getByRole('spinbutton', { name: /Номер города/ }).fill('531021');
+  await page.getByRole('button', { name: 'Начать заново' }).click();
+  const step = page.getByRole('button', { name: '+5 с', exact: true });
+  for (let i = 0; i < 10; i++) {
+    await step.click();
+  }
+  await expect(page.getByText('Разговор у подъезда · №12 и №4 · друзья')).toBeVisible();
+  await page.getByRole('button', { name: 'Рассмотреть', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Фокус' })).toHaveValue('resident');
+  await step.click();
+  await expect(page.getByText(/№12 · Студент · в гостях у №4/)).toBeVisible();
+  await expect(page.getByText('Привычное место · фруктовая лавка')).toBeVisible();
 });

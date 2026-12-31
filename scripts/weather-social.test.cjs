@@ -55,6 +55,43 @@ test('relationships are mutual and personal traits persist across trips and weat
   assert.equal(relationship(42, 0, 1), 'neighbors');
 });
 
+test('a doorstep welcome waits for both neighbours to be free before handing over the fruit', () => {
+  const initial = createStreetSimulation(2, day);
+  const buyer = initial.residents[1];
+  const purchase = { kind: 'local', place: 'market', restUntil: initial.trafficSeconds + 0.68, shoppingBag: true };
+  const guest = {
+    ...buyer, purpose: 'market', activity: purchase, distance: localResidentRoute(buyer, purchase).stopAt, stride: 0,
+  };
+  // The host greets another neighbour on the last steps home, just before the buyer leaves the stall.
+  const neighbours = [9, 11].map((id, index) => ({
+    ...initial.residents[id], purpose: 'errands', activity: { kind: 'back' }, stride: 1,
+    distance: homeRoutes(id).back.length - [0.45, 1.08][index],
+  }));
+  let frame = { ...initial, residents: [guest, ...neighbours] };
+  for (let i = 0; i < 6; i++) {
+    frame = advanceStreetSimulation(frame, day);
+  }
+  assert.equal(frame.social.recent[0].kind, 'wave');
+  const freeAt = frame.social.availableAt[9];
+  assert.ok(freeAt > frame.trafficSeconds);
+  for (let i = 0; i < 90; i++) {
+    frame = advanceStreetSimulation(frame, day);
+    const host = frame.residents[1].activity;
+    if (frame.trafficSeconds < freeAt) {
+      assert.ok(!host.welcoming && !host.hasFruit);
+    }
+    const greeting = frame.social.active.find((event) => event.place === 'door');
+    if (greeting) {
+      assert.ok(greeting.start >= freeAt);
+      assert.ok(greeting.end - greeting.start >= 2.5);
+      assert.equal(host.guestId, guest.id);
+      assert.ok(host.hasFruit);
+      return;
+    }
+  }
+  assert.fail('the friends did not meet after the previous greeting');
+});
+
 test('the demo produces all encounters, keeps one meeting per person and leaves crossings and doors clear', () => {
   let frame = createStreetSimulation(SOCIAL_DEMO_SEED, day);
   const seen = new Set();
@@ -125,7 +162,9 @@ test('the demo produces all encounters, keeps one meeting per person and leaves 
       }
     }
   }
-  assert.deepEqual(seen, new Set(['bench-talk', 'street-wave', 'street-talk', 'stop-talk', 'street-walk', 'cafe-talk']));
+  assert.deepEqual(seen, new Set([
+    'bench-talk', 'street-wave', 'street-talk', 'stop-talk', 'street-walk', 'cafe-talk', 'door-talk',
+  ]));
   assert.ok(groupMeeting);
   assert.ok(meetings.size > 6);
   assert.deepEqual(Array.from(frame.social.recent), Array.from(meetings).reverse().slice(0, 6));

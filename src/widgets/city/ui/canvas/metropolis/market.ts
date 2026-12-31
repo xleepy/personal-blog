@@ -4,6 +4,7 @@ import {
   LOCAL_EXIT_CLEARANCE, LOCAL_ROUTES, frontagePath, market as marketSite, roundedPavementRoute,
 } from './residentRoutes';
 import type { Resident } from './residents';
+import { isMarketShift } from './routines';
 import { SIDEWALK_Y, advanceWalkSegment } from './street';
 import type { LaneTraffic } from './traffic';
 import { walkingPhase } from './walkingGait';
@@ -39,8 +40,19 @@ export function createMarket(): MarketState {
   return { opening: 0, display: 0, supply: 1, lastDeliveryTrip: null };
 }
 
-export function isMarketShift(hour: number) {
-  return hour >= 8 && hour < 18;
+export function needsDelivery(market: MarketState) {
+  return market.supply <= 1;
+}
+
+export function canShop(person: Resident, market: MarketState, traffic: readonly LaneTraffic[]) {
+  if (market.supply > 0) {
+    return true;
+  }
+  // A request alone doesn't promise fresh fruit. The van may miss its turn or stop for the night.
+  return person.routine.patience >= 0.5 && traffic.some(({ turning, vehicles }) =>
+    (turning?.delivery && turning.delivery.phase !== 'departed')
+    || vehicles.some((vehicle) => vehicle.kind === 'car' && vehicle.route === 'delivery'),
+  );
 }
 
 export function sellerDeparture(person: Resident): Resident {
@@ -58,6 +70,9 @@ export function marketQueueVisit(people: readonly Resident[]) {
 }
 
 export function hasShoppingBag({ activity }: Resident) {
+  if (activity.kind === 'visit') {
+    return (activity.phase === 'approach' || activity.phase === 'return') && activity.bringingFruit;
+  }
   return activity.kind === 'local' && activity.place === 'market' && !!activity.shoppingBag;
 }
 
@@ -121,15 +136,42 @@ export function advanceMarketWalk(person: Resident, activity: MarketActivity, pa
 
 type MarketFrame = { localHour: number; time: number; delta: number; traffic: readonly LaneTraffic[] };
 
-function customerAtCounter({ id, activity, distance }: Resident) {
+export function reservesCounter(person: Resident) {
+  const { id, activity, distance } = person;
+  if (activity.kind === 'visit') {
+    // The guest starts a new route at the counter, so distance is measured from the stall.
+    return activity.phase === 'approach' && activity.bringingFruit && distance < LOCAL_EXIT_CLEARANCE;
+  }
   return activity.kind === 'local' && activity.place === 'market'
     && distance < customerRoute(id).stopAt + LOCAL_EXIT_CLEARANCE;
 }
 
+function serveCustomer(person: Resident, market: MarketState, { time, traffic }: MarketFrame) {
+  const { activity } = person;
+  if (activity.kind !== 'local' || activity.place !== 'market' || activity.restUntil === null || activity.shoppingBag) {
+    return;
+  }
+  if (market.supply === 0 && activity.waitingSince === undefined) {
+    // The previous customer may have taken the last tray. Set one deadline even if the van gets stuck.
+    const wait = canShop(person, market, traffic) ? 7 + 12 * person.routine.patience : 1;
+    return { ...activity, waitingSince: time, restUntil: time + wait };
+  }
+  if (market.display < 1) {
+    return;
+  }
+  if (activity.waitingSince !== undefined) {
+    // Inspect the newly displayed fruit before accepting the bag.
+    return { ...activity, waitingSince: undefined, restUntil: time + 1.6 };
+  }
+  if (activity.restUntil - time <= 0.7) {
+    return { ...activity, shoppingBag: true };
+  }
+}
+
 export function advanceMarket(previous: MarketState, people: Resident[], frame: MarketFrame) {
-  const { delta, time, localHour, traffic } = frame;
+  const { delta, localHour, traffic } = frame;
   const seller = people.find(isAtStall);
-  const buyer = people.find(customerAtCounter);
+  const buyer = people.find(reservesCounter);
   const waiting = people.find(({ activity }) => activity.kind === 'marketQueue');
   const serving = seller && (isMarketShift(localHour) || buyer || waiting);
   const packing = !serving && previous.display > 0;
@@ -145,9 +187,8 @@ export function advanceMarket(previous: MarketState, people: Resident[], frame: 
     }
   }
   const called = !buyer && waiting?.activity.kind === 'marketQueue' && !waiting.activity.called;
-  const checkout = !!serving && buyer?.activity.kind === 'local' && buyer.activity.restUntil !== null
-    && buyer.activity.restUntil - time <= 0.7 && !buyer.activity.shoppingBag && market.display >= 1;
-  if (checkout) {
+  const customerActivity = seller && buyer && serveCustomer(buyer, market, frame);
+  if (customerActivity?.shoppingBag) {
     market.supply--;
     market.display--;
   }
@@ -160,7 +201,7 @@ export function advanceMarket(previous: MarketState, people: Resident[], frame: 
   const arranging = Math.sin(Math.PI * (market.display % 1));
   const leaving = !serving && opening === 0;
   const moving = seller?.activity.kind === 'selling' && (leaving || seller.activity.arranging !== arranging);
-  if (!moving && !called && !checkout) {
+  if (!moving && !called && !customerActivity) {
     return { market, people };
   }
   const updated = people.map((person): Resident => {
@@ -171,8 +212,8 @@ export function advanceMarket(previous: MarketState, people: Resident[], frame: 
     if (called && person === waiting) {
       return { ...person, activity: { kind: 'marketQueue', called: true } };
     }
-    if (checkout && person === buyer && person.activity.kind === 'local') {
-      return { ...person, activity: { ...person.activity, shoppingBag: true } };
+    if (customerActivity && person === buyer) {
+      return { ...person, activity: customerActivity };
     }
     return person;
   });

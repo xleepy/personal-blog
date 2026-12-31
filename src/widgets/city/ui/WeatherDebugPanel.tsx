@@ -105,6 +105,9 @@ function CityControls({ city, onChange, reducedMotion, seconds }: {
             <option value="crossing">Переход</option>
             <option value="park">Парк</option>
             <option value="lawn">Поляна</option>
+            <option value="stage">Музыка и мяч</option>
+            <option value="reading">Чтение</option>
+            <option value="chess">Шахматы</option>
             <option value="cafe">Кафе</option>
             <option value="market">Лавка</option>
             <option value="homes">Жилые дома</option>

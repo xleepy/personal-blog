@@ -3,6 +3,7 @@ import { limb, type Actor, type AddPart, type Position } from './actorPainter';
 import type { Outfit } from './appearance';
 import { walkerShadow } from './contactShadows';
 import { drawDog } from './dogModel';
+import { drawGarden, GARDEN_PARTS, GARDEN_PEOPLE } from './gardenModels';
 import {
   FLIGHT_SECONDS, LEAF_PILE, MAX_TRACKS, SNOWBALL_PLACED, TOSS_SECONDS, TRACK_SECONDS, type ParkLife,
 } from './parkLife';
@@ -12,11 +13,12 @@ import { shortestTurn } from './residentRoutes';
 import { drawWalker } from './walkerModel';
 import { SNOWMAN } from './winterPark';
 
-type ParkPaint = {
+export type ParkPaint = {
   place: (actor: Actor) => AddPart;
   shadow: (actor: Actor) => AddPart;
   outfit: Outfit;
   reducedMotion: boolean;
+  hideGardenPath?: boolean;
 };
 
 const PIGEONS = [
@@ -26,11 +28,11 @@ const PIGEONS = [
 ];
 const PARK_LOOK = { pet: 33, clear: 37, build: 38, leaves: 38 };
 
-export const PARK_PEOPLE = 3; // A passer, the snowman builder and the groundskeeper.
+export const PARK_PEOPLE = GARDEN_PEOPLE + 3; // A passer, the snowman builder and the groundskeeper.
 export const PARK_BIRDS = PIGEONS.length;
 // Eight parts per bird, three crumbs, five shovel and uniform parts, and up to
 // four leaves and basket parts or three layers of packed snow.
-export const PARK_PARTS = MAX_TRACKS + PARK_BIRDS * 8 + 3 + 5 + 4;
+export const PARK_PARTS = GARDEN_PARTS + MAX_TRACKS + PARK_BIRDS * 8 + 3 + 5 + 4;
 
 function drawFlock({ flock, time }: ParkLife, { place, shadow }: ParkPaint) {
   if (!flock) {
@@ -184,6 +186,9 @@ export function drawParkLife(life: ParkLife, visitors: readonly ParkVisitor[], p
     }
   }
   drawFlock(life, paint);
+  if (life.garden) {
+    drawGarden(life.garden, life.time, paint);
+  }
   for (const track of life.tracks) {
     const size = 1 - MathUtils.smoothstep(life.time - track.born, 2, TRACK_SECONDS);
     const mark: Position = [0.093 * size, 0.004, 0.05 * size];

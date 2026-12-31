@@ -23,18 +23,18 @@ export function residentAction(person: Resident, time: number): WalkerAction | u
   if (activity.kind === 'selling' && activity.arranging) {
     return { browsing: activity.arranging };
   }
-  if (activity.kind !== 'local') {
-    return;
-  }
   if (hasShoppingBag(person)) {
     return { shoppingBag: true };
   }
-  if (activity.restUntil === null) {
+  if (activity.kind !== 'local' || activity.restUntil === null) {
     return;
   }
   const remaining = activity.restUntil - time;
   if (activity.place === 'cafe') {
     return { sip: Math.max(0, Math.sin(remaining * 1.24)) ** 2 };
+  }
+  if (activity.waitingSince !== undefined) {
+    return { waiting: time - activity.waitingSince };
   }
   // Browse the trays, then lower the hand before taking the bag.
   const inspecting = 0.6 + 0.4 * Math.cos(remaining * 2.8);

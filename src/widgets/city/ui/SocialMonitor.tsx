@@ -13,7 +13,7 @@ import { getCarOnSideStreet } from './canvas/metropolis/traffic';
 import styles from './WeatherDebugPanel.module.css';
 
 const namesList = new Intl.ListFormat('ru');
-const places = { bench: 'на скамейке', street: 'на прогулке', stop: 'на остановке', cafe: 'в кафе' };
+const places = { bench: 'на скамейке', street: 'на прогулке', stop: 'на остановке', cafe: 'в кафе', door: 'у подъезда' };
 const occupations = {
   office: 'Офисный сотрудник',
   shopkeeper: 'Продавец',
@@ -24,6 +24,7 @@ const occupations = {
 const bonds = { friends: 'друзья', neighbors: 'соседи', acquaintances: 'знакомые', strangers: 'незнакомы' };
 const activities = {
   home: 'дома',
+  visit: 'в гостях',
   selling: 'работает в лавке',
   marketQueue: 'в очереди за покупками',
   taxiHome: 'возвращается домой из такси',
@@ -32,6 +33,7 @@ const activities = {
   back: 'возвращается домой',
   local: 'по делам',
   park: 'в парке',
+  parkReturn: 'возвращается из парка',
   stop: 'идёт на остановку',
   shelter: 'идёт под навес',
   commute: 'идёт на работу пешком',
@@ -88,6 +90,30 @@ function describe(event: Interaction) {
 }
 
 function describeActivity({ activity, purpose, routine }: Resident) {
+  if (activity.kind === 'visit') {
+    const host = '№' + (activity.hostId + 1);
+    if (activity.phase === 'return') {
+      return activity.bringingFruit ? 'несёт фрукты домой' : 'возвращается из гостей';
+    }
+    if (activity.phase === 'inside') {
+      return 'в гостях у ' + host;
+    }
+    if (activity.phase === 'welcome' || activity.phase === 'enter') {
+      return 'у подъезда с ' + host;
+    }
+    const action = activity.bringingFruit ? 'несёт фрукты' : 'идёт в гости к';
+    return action + ' ' + host;
+  }
+  if (activity.kind === 'home' && activity.guestId !== undefined) {
+    if (activity.welcoming) {
+      return 'встречает у подъезда №' + (activity.guestId + 1);
+    }
+    const action = activity.receiving ? 'принимает гостя' : 'ждёт гостя';
+    return action + ' №' + (activity.guestId + 1);
+  }
+  if (activity.kind === 'local' && activity.place === 'market' && activity.waitingSince !== undefined) {
+    return activity.restUntil === null ? 'возвращается без покупок' : 'ждёт поставку фруктов';
+  }
   if (activity.kind === 'home' && activity.asleep) {
     return 'спит';
   }
@@ -145,6 +171,16 @@ function streetSummary(frame: StreetReading['frame']) {
   }
   if (frame.parkLife.flock) {
     events.push('Голуби');
+  }
+  const { garden, time } = frame.parkLife;
+  if (garden?.reading && time >= garden.reading.start && time < garden.reading.end) {
+    events.push('Чтение в саду');
+  }
+  if (garden?.chess && time >= garden.chess.start && time < garden.chess.end) {
+    events.push('Партия в шахматы');
+  }
+  if (garden?.show && time >= garden.show.start && time < garden.show.end) {
+    events.push(garden.show.kind === 'music' ? 'Уличный музыкант' : 'Игра в мяч');
   }
   for (const visit of frame.parkVisitors) {
     events.push(visit.kind === 'run' ? 'Пробежка' : 'Прогулка с собакой');
@@ -280,6 +316,7 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
   const person = frame.residents[selected];
   const { routine } = person;
   const outing = frame.social.outings.find(({ first, second }) => first === selected || second === selected);
+  const later = frame.social.postponedOutings.find(({ first, second }) => first === selected || second === selected);
   const meeting = active.find((event) => partnerOf(event, selected) !== undefined);
   const seatedUnderRoof = person.activity.kind === 'shelter'
     && frame.walkingResidents.some((walker) => walker.id === selected && walker.pose.sit === 1);
@@ -297,6 +334,8 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
   const sociability = Math.round(routine.sociability * 100);
   const friendliness = Math.round(routine.friendliness * 100);
   const patience = Math.round(routine.patience * 100);
+  const { hunger, fatigue, company, discomfort } = person.needs;
+  const usualStop = person.usualStop === 'cafe' ? 'кафе' : 'фруктовая лавка';
 
   function inspect(ids: readonly number[]) {
     if (!snapshot) {
@@ -355,6 +394,7 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
             <option value="stop">Разговор на остановке</option>
             <option value="bench">Разговор на скамейке</option>
             <option value="cafe">Разговор в кафе</option>
+            <option value="door">Встреча у подъезда</option>
             <option value="walk">Совместная прогулка</option>
             <option value="street">Разговор на прогулке</option>
             <option value="wave">Приветствие</option>
@@ -387,7 +427,11 @@ export function SocialMonitor({ displayStreet, onSeconds, city, onChange, onDemo
         </label>
         <span>№{selected + 1} · {occupations[routine.occupation]} · {status}</span>
         {outing && <span>Прогулка №{outing.first + 1} и №{outing.second + 1} · скамейка №{outing.bench + 1}</span>}
+        {later && <span>Отложенная прогулка №{later.first + 1} и №{later.second + 1}</span>}
         <span>Общительность {sociability}% · Дружелюбие {friendliness}% · Терпение {patience}%</span>
+        <span>Голод {Math.round(hunger * 100)}% · Усталость {Math.round(fatigue * 100)}%</span>
+        <span>Потребность в общении {Math.round(company * 100)}% · Дискомфорт {Math.round(discomfort * 100)}%</span>
+        {person.usualStop && <span>Привычное место · {usualStop}</span>}
         <span>{contacts.join(', ')}</span>
         <button
           type="button"
