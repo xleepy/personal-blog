@@ -119,3 +119,56 @@ test('Paint fits the mobile workspace and preserves ink across maximize and rest
   await expect(page.locator('#paint-window .win98-resize-handle')).toBeVisible();
   expect(await drawing()).toBe(ink);
 });
+
+test('city frames pause only while maximized Paint covers the background', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 650 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const city = page.locator('canvas');
+  await expect(city).toHaveJSProperty('width', 900);
+
+  // Follow the original WebGL context across window changes, including minimize and restore.
+  const draws = await city.evaluateHandle((canvas: HTMLCanvasElement) => {
+    const gl = canvas.getContext('webgl2')!;
+    const clear = gl.clear.bind(gl);
+    let count = 0;
+    gl.clear = (mask) => {
+      count += 1;
+      clear(mask);
+    };
+    return () => count;
+  });
+  const drawCount = () => draws.evaluate((read) => read());
+  async function expectDrawing() {
+    const before = await drawCount();
+    await expect.poll(drawCount).toBeGreaterThan(before + 6);
+  }
+  async function expectPaused() {
+    // Let the final requested frame drain, then require a quiet interval spanning ~12 frames.
+    await expect.poll(async () => {
+      const before = await drawCount();
+      await page.waitForTimeout(500);
+      return await drawCount() - before;
+    }).toBe(0);
+  }
+
+  await expectDrawing();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('button', { name: /Paint Draw/ }).click();
+  await expectDrawing();
+  await page.getByRole('button', { name: 'Maximize Paint' }).press('Enter');
+  await expectPaused();
+  await page.evaluate(() => document.documentElement.style.setProperty('--safe-area-left', '20px'));
+  await page.setViewportSize({ width: 940, height: 650 });
+  await expect(page.locator('#paint-window')).toHaveCSS('width', '920px');
+  await expectDrawing();
+  await page.evaluate(() => document.documentElement.style.removeProperty('--safe-area-left'));
+  await page.setViewportSize({ width: 900, height: 650 });
+  await expectPaused();
+  await page.getByRole('button', { name: 'Minimize Paint' }).press('Enter');
+  await expectDrawing();
+  await page.getByRole('button', { name: 'Paint', exact: true }).click();
+  await expectPaused();
+  await page.getByRole('button', { name: 'Close Paint' }).press('Enter');
+  await expectDrawing();
+});

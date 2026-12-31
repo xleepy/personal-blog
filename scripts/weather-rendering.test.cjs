@@ -596,6 +596,7 @@ test('street colors follow changing light without tinting lamps or mutating shar
 
 test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) => {
   let step;
+  let prepareMeshes;
   let cursor = 0;
   const slots = [];
   const cleanups = [];
@@ -605,6 +606,9 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
       useState: (initialize) => slots[cursor++] ??= [initialize()],
       useEffect: (effect) => {
         slots[cursor++] ??= cleanups.push(effect());
+      },
+      useLayoutEffect: (effect) => {
+        prepareMeshes = effect;
       },
     },
     '../cityFrame': {
@@ -654,6 +658,10 @@ test('a full street scene fits all vehicle parts and pedestrian umbrellas', (t) 
     props.ref.current = mesh;
     return mesh;
   });
+  prepareMeshes();
+  for (const mesh of [actors, vehicleBodies, umbrellas, shadows]) {
+    assert.ok(mesh.instanceColor, 'compile the same variant before and after the first frame');
+  }
   function checkUploads(mesh) {
     for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
       const expected = mesh.count ? [{ start: 0, count: mesh.count * attribute.itemSize }] : [];
@@ -963,7 +971,7 @@ test('solar composite follows clear → fog → clear with independent R3F scala
   assert.deepEqual(composite.uniforms.outputResolution.value.toArray(), [3024, 1506]);
 });
 
-test('only clear, settled skies reuse the texture across frames', (t) => {
+test('a settled clear sky reuses its texture until a view or sky change', (t) => {
   const { getSolarVisuals } = load('solar.ts');
   const { render, state, draws, gl, step } = createSkySimulation(t);
   render('clear');
@@ -999,6 +1007,61 @@ test('only clear, settled skies reuse the texture across frames', (t) => {
   step(5);
   step(1 / 24);
   assert.equal(draws.length, 11, 'moving clouds keep updating sunlight transmission');
+});
+
+test('fallback and calm clouds reuse their texture until the sky changes or wind resumes', (t) => {
+  const { getAtmosphere } = load('atmosphere.ts');
+  const { render, draws, step, gl } = createSkySimulation(t);
+  render(undefined, { visuals: getAtmosphere(null) });
+  step(0);
+  step(5);
+  step(1 / 24);
+  assert.equal(draws.length, 2, 'the fallback clouds have no drift');
+
+  const visuals = render('partly-cloudy', { windSpeed: 0 });
+  step(1 / 24);
+  step(5);
+  step(1 / 24);
+  assert.equal(draws.length, 4, 'finish the forecast transition before reusing the texture');
+
+  step(1 / 24, () => 0.13);
+  step(1 / 24);
+  assert.equal(draws.length, 5, 'redraw the cloud horizon at the new city tilt');
+  gl.domElement.dispatchEvent(new Event('webglcontextrestored'));
+  step(0);
+  assert.equal(draws.length, 6, 'restore the calm sky after losing the texture');
+
+  for (const windDirection of [90, 270]) {
+    const before = draws.length;
+    render('partly-cloudy', { visuals, windSpeed: 20, windDirection });
+    step(5);
+    step(1 / 24);
+    assert.equal(draws.length, before + 2, 'drift in either direction keeps the texture moving');
+    render('partly-cloudy', { visuals, windSpeed: 0 });
+    step(5);
+    step(1 / 24);
+    assert.equal(draws.length, before + 3, 'cache the settled sky again when the wind stops');
+  }
+});
+
+test('a calm sky follows the camera and sampling changes even at the same target resolution', (t) => {
+  const { render, state, draws, step } = createSkySimulation(t);
+  state.size = { width: 599, height: 1198 };
+  state.camera.aspect = 0.5;
+  state.camera.updateProjectionMatrix();
+  render('overcast', { windSpeed: 0 });
+  step(0);
+  step(5);
+  const { width, height } = draws.at(-1).target;
+  state.size = { width: 600, height: 1200 };
+  step(1 / 24);
+  assert.equal(draws.length, 3, 'switch to desktop cloud samples');
+  assert.equal(draws.at(-1).target.width, width);
+  assert.equal(draws.at(-1).target.height, height);
+  state.camera.position.x = 1;
+  step(1 / 24);
+  step(1 / 24);
+  assert.equal(draws.length, 4, 'draw once from the new camera position');
 });
 
 test('only broken lower clouds in daylight use the smaller sky texture', (t) => {

@@ -2,6 +2,67 @@ import { expect, test } from '@playwright/test';
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'Europe/Prague' });
 
+test('a missing WebGL context leaves a usable desktop with the CSS sky', async ({ page }) => {
+  await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+  await page.addInitScript(() => {
+    const canvas = HTMLCanvasElement.prototype;
+    canvas.getContext = new Proxy(canvas.getContext, {
+      apply(getContext, element, args) {
+        if (args[0] === 'webgl2') {
+          document.documentElement.dataset.webgl = 'unavailable';
+          return null;
+        }
+        return Reflect.apply(getContext, element, args);
+      },
+    });
+  });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-webgl', 'unavailable');
+  await expect(page.locator('canvas')).toHaveCount(0);
+  await expect(page.locator('body > div[aria-hidden="true"]').filter({ visible: true }).first())
+    .toHaveCSS('background-image', /linear-gradient/);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.locator('#start-menu')).toBeVisible();
+});
+
+test('Start works while shaders are pending and reduced motion gets its first frame', async ({ page }) => {
+  await page.route('https://api.open-meteo.com/**', (route) => route.abort());
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    // Hold the completion signal even if the driver has already cached the shaders.
+    const completion = 0x91B1;
+    gl.getExtension = new Proxy(gl.getExtension, {
+      apply(getExtension, context, args) {
+        if (args[0] === 'KHR_parallel_shader_compile') {
+          return { COMPLETION_STATUS_KHR: completion };
+        }
+        return Reflect.apply(getExtension, context, args);
+      },
+    });
+    const getParameter = gl.getProgramParameter;
+    gl.getProgramParameter = function (program, parameter) {
+      if (parameter === completion) {
+        document.documentElement.dataset.compiling = 'true';
+        return document.documentElement.dataset.release === 'true';
+      }
+      return getParameter.call(this, program, parameter);
+    };
+    const clear = gl.clear;
+    gl.clear = function (mask) {
+      document.documentElement.dataset.drawn = 'true';
+      clear.call(this, mask);
+    };
+  });
+  await page.goto('/');
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-compiling', 'true');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.locator('#start-menu')).toBeVisible();
+  await expect(root).not.toHaveAttribute('data-drawn', 'true');
+  await root.evaluate((element) => element.setAttribute('data-release', 'true'));
+  await expect(root).toHaveAttribute('data-drawn', 'true');
+});
+
 test.describe('high-density screens', () => {
   test.use({ deviceScaleFactor: 2, viewport: { width: 390, height: 844 } });
 

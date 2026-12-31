@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   BoxGeometry, type Camera, Color, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh,
   type MeshBasicMaterial, SphereGeometry,
@@ -149,11 +149,18 @@ export function StreetActivity(props: StreetProps) {
     shadowGeometry.dispose();
   }, [actorGeometry, umbrellaGeometry, shadowGeometry]);
 
-  useEffect(() => {
-    shadows.current?.instanceMatrix.setUsage(DynamicDrawUsage);
-    actors.current?.instanceMatrix.setUsage(DynamicDrawUsage);
-    vehicleBodiesRef.current?.instanceMatrix.setUsage(DynamicDrawUsage);
-    umbrellas.current?.instanceMatrix.setUsage(DynamicDrawUsage);
+  useLayoutEffect(() => {
+    // Allocate colors before shader preparation so it compiles the instanced-color variant.
+    for (const { current: mesh } of [actors, vehicleBodiesRef, umbrellas, shadows]) {
+      if (!mesh) {
+        continue;
+      }
+      if (!mesh.instanceColor) {
+        mesh.setColorAt(0, new Color());
+      }
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      mesh.instanceColor?.setUsage(DynamicDrawUsage);
+    }
   }, [vehicleBodiesRef]);
 
   useCityFrame((state, delta) => {

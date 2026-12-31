@@ -6,20 +6,23 @@ import type { desktopAppTitles } from "./shortcuts";
 export type DesktopAppId = keyof typeof desktopAppTitles;
 export type DesktopWindowId = DesktopAppId | "page";
 
-export type OpenWindow = {
-  id: DesktopWindowId;
+export type WindowState = {
   minimized: boolean;
+  maximized: boolean;
 };
 
+export type OpenWindow = WindowState & { id: DesktopWindowId };
+
 export function bringToFront(windows: OpenWindow[], id: DesktopWindowId): OpenWindow[] {
-  return [...windows.filter((entry) => entry.id !== id), { id, minimized: false }];
+  const maximized = windows.find((entry) => entry.id === id)?.maximized ?? false;
+  return [...windows.filter((entry) => entry.id !== id), { id, minimized: false, maximized }];
 }
 
 type DesktopWindows = {
   windows: OpenWindow[];
   activeWindowId: DesktopWindowId | undefined;
   activateWindow: (id: DesktopWindowId) => void;
-  minimizeWindow: (id: DesktopWindowId) => void;
+  updateWindow: (id: DesktopWindowId, changes: Partial<WindowState>) => void;
 };
 
 export const DesktopWindowsContext = createContext<DesktopWindows | null>(null);

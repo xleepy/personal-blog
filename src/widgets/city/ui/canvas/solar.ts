@@ -1,4 +1,4 @@
-import { MathUtils } from 'three';
+import { smoothstep } from 'three/src/math/MathUtils.js';
 import { WEATHER_FALLBACK_LOCATION } from '@/entities/weather';
 import type { TimeOfDay, TimeVisuals } from './types';
 import { blendTimeVisuals } from './utils';
@@ -127,7 +127,7 @@ function cityTime(solar: ReturnType<typeof getSolarPosition>, calendar: Date) {
     solarHour: solar.solarHour,
     localDay,
     localHour: (calendar.getTime() - localDay * 86_400_000) / 3_600_000,
-    daylight: MathUtils.smoothstep(solar.elevation, -9, 6),
+    daylight: smoothstep(solar.elevation, -9, 6),
     weekend: day === 0 || day === 6,
   };
 }

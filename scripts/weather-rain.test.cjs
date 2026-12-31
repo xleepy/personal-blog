@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { applyProps } = require('@react-three/fiber/legacy');
-const { Group, MathUtils, Matrix4, PerspectiveCamera, ShaderMaterial, Vector3 } = require('three');
+const { DoubleSide, Group, MathUtils, Matrix4, PerspectiveCamera, ShaderMaterial, Vector3 } = require('three');
 
 const { loadCanvas } = require('./load-source.cjs');
 const { setupFiber } = require('./setup-fiber.cjs');
@@ -66,6 +66,7 @@ function simulate(precipitation, amount, windSpeed = 0, windDirection = 0, {
       seeds = geometry.props.children[2].props.args[0];
       applyProps(mesh.material, { uniforms: material.props.uniforms });
     }
+    return tree;
   }
   render(amount);
 
@@ -157,6 +158,14 @@ for (const [kind, amount, startY, expectedSpeed] of [['rain', 2, 7.5, 20], ['sno
   });
 }
 
+test('flat snowflakes keep both sides visible in one transparent pass', () => {
+  const scene = simulate('snow', 0.2);
+  const [flake, material] = scene.render(1).props.children;
+  assert.equal(flake.type, 'circleGeometry');
+  assert.equal(material.props.transparent, true);
+  assert.equal(material.props.side, DoubleSide);
+  assert.equal(material.props.forceSinglePass, true);
+});
 
 test('changing intensity does not change the trajectory of existing drops', () => {
   for (const kind of ['rain', 'snow']) {
